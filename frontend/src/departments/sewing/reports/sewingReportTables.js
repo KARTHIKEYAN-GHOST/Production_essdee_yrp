@@ -63,7 +63,7 @@ function dprTable(lot, group) {
 		}
 	}
 	const columns = [
-		{ key: "index", label: "#", numeric: true }, { key: "lot", label: "Lot" }, { key: "item", label: "Item", wrap: true },
+		{ key: "index", label: "#", numeric: true }, { key: "lot", label: "Lot", doctype: "SD YRP Lot" }, { key: "item", label: "Item", wrap: true, doctype: "Item" },
 		{ key: "colour", label: "Colour", wrap: true }, { key: "station", label: "Line" }, { key: "type", label: "Type" },
 		...partColumn(group.is_set_item, group.set_attr), ...sizeColumns(group.primary_values),
 		{ key: "remarks", label: "Remarks" }, { key: "total", label: "Total", numeric: true },

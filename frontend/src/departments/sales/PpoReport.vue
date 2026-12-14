@@ -65,8 +65,8 @@
 						<template v-for="(order, index) in sortedOrders" :key="order.name">
 							<tr>
 								<td class="erp-number ppo-report__index">{{ index + 1 }}</td>
-								<th scope="row" class="ppo-report__ppo"><RouterLink :to="`/sales/production-orders/${encodeURIComponent(order.name)}`">{{ order.name }}</RouterLink></th>
-								<td class="ppo-report__item"><strong>{{ order.item || "—" }}</strong><small v-if="order.production_term">{{ order.production_term }}</small></td>
+								<th scope="row" class="ppo-report__ppo"><ReportDocumentLink doctype="YRP Production Order" :name="order.name" /></th>
+								<td class="ppo-report__item"><strong><ReportDocumentLink v-if="order.item" doctype="Item" :name="order.item" /><template v-else>—</template></strong><small v-if="order.production_term">{{ order.production_term }}</small></td>
 								<td v-if="showFabric">{{ order.fabric || "—" }}</td>
 								<td v-if="showDia">{{ order.dia || "—" }}</td>
 								<td v-if="showGsm" class="erp-number">{{ displayNumber(order.gsm) }}</td>
@@ -86,7 +86,7 @@
 							<tr v-else-if="isExpanded(order.name) && !dispatchRows(order.name).length" class="ppo-report__summary-status"><td :colspan="columnCount">No submitted dispatches for this Production Order.</td></tr>
 							<template v-else-if="isExpanded(order.name)">
 								<tr v-for="(row, rowIndex) in dispatchRows(order.name)" :key="`dispatch-${order.name}-${rowIndex}`" class="ppo-report__summary-row">
-									<td :colspan="fixedBeforeGroup + 1" class="ppo-report__summary-label">{{ formatDate(row.date) }} · {{ row.lot || "—" }}</td>
+									<td :colspan="fixedBeforeGroup + 1" class="ppo-report__summary-label">{{ formatDate(row.date) }} · <ReportDocumentLink v-if="row.lot" doctype="SD YRP Lot" :name="row.lot" /><template v-else>—</template></td>
 									<td v-for="position in maxColumns" :key="`dispatch-${order.name}-${rowIndex}-${position}`" class="erp-number ppo-report__summary-quantity">{{ displayQuantity(row.sizes?.[order.group_sizes?.[position - 1]]) }}</td>
 									<td class="erp-number ppo-report__summary-total">{{ number(row.total) }}</td><td></td><td></td>
 								</tr>
@@ -125,6 +125,7 @@ import { downloadPpoReport, getPpoDispatchSummary, getPpoDispatchSummaryBulk, ge
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
+import ReportDocumentLink from "../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../components/reports/ReportShell.vue"
 import { formatDate, number } from "../../components/reports/reportUtils.js"
 import { formatDatesInText } from "../../utils/dateFormat.js"
@@ -300,8 +301,8 @@ useReportQueryPrefill(filters, ["items"], generate)
 .ppo-report__matrix tfoot th { color: #087654; text-align: right; text-transform: uppercase; }
 .ppo-report__index { color: var(--erp-text-muted); }
 .ppo-report__ppo { min-width: 132px !important; }
-.ppo-report__ppo a { color: #076c51; font-weight: 800; text-decoration: none; }
-.ppo-report__ppo a:hover { text-decoration: underline; }
+.ppo-report__ppo :deep(a) { color: #076c51; font-weight: 800; text-decoration: none; }
+.ppo-report__ppo :deep(a:hover) { text-decoration: underline; }
 .ppo-report__item { min-width: 185px !important; }
 .ppo-report__group-label { min-width: 112px !important; color: #315147; font-weight: 750; }
 .ppo-report__size-column { text-align: center; }

@@ -68,6 +68,7 @@ test("Supplier Pending Report renders lot rows, totals and DD-MM-YYYY dates", as
 		"../../../composables/useReportQueryPrefill.js": { useReportQueryPrefill() {} },
 		"../../../api/planning.js": { getSupplierPendingReport: async (...args) => { calls.push(args); return payload } },
 		"../../../components/common/LinkField.vue": (props) => Vue.h("link", props),
+		"../../../components/reports/ReportDocumentLink.vue": (props) => Vue.h("report-link", props, String(props.label ?? props.name ?? "")),
 		"../../../components/reports/ReportShell.vue": (props, { slots, attrs }) => { shell = { props, attrs }; return Vue.h("shell", props, [slots.filters?.(), slots.default?.()]) },
 	})
 	const root = mountComponent(component, {})
@@ -81,7 +82,7 @@ test("Supplier Pending Report renders lot rows, totals and DD-MM-YYYY dates", as
 		await tick()
 		assert.deepEqual(calls, [["S-1", "Sewing"]])
 		const text = findNodes(root, () => true).map((node) => node.text).join("|")
-		for (const expected of ["Unit One", "Item: Shirt", "LOT-1", "Red", "04-01-2026", "03-02-2026", "Difference", "Total", "-8", "25"]) assert.ok(text.includes(expected), expected)
+		for (const expected of ["Unit One", "Item: ", "Shirt", "LOT-1", "Red", "04-01-2026", "03-02-2026", "Difference", "Total", "-8", "25"]) assert.ok(text.includes(expected), expected)
 		assert.ok(!text.includes("2026-01-04"), "dates show as DD-MM-YYYY")
 	} finally { root.__vue_app__.unmount() }
 })

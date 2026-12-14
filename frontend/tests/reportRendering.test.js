@@ -9,6 +9,8 @@ import { useCopyFeedback } from "../src/composables/useCopyFeedback.js"
 import { useReportColumns } from "../src/composables/useReportColumns.js"
 import { useWebReport } from "../src/composables/useWebReport.js"
 import { formatDisplayByFieldtype } from "../src/utils/dateFormat.js"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
+import * as linkTarget from "../src/utils/linkTarget.js"
 
 const tick = async () => { await new Promise(done => setImmediate(done)); await Vue.nextTick() }
 const nodes = (root, type) => findNodes(root, node => node.type === type)
@@ -200,6 +202,7 @@ test("Cut Bundle Balance mounts rows in steps and hands ReportShell a full rende
 	const sourceRows = Vue.shallowRef(Array.from({ length: 450 }, (_, index) => ({ lot: `L-${index}`, qty: 1 })))
 	let shellProps
 	const report = loadComponent(resolve(import.meta.dirname, "../src/departments/cut-panel-store/CutBundleBalanceReport.vue"), {
+		"vue-router": { useRoute: () => ({ path: "/cut-panel-store/reports" }), useRouter: () => undefined },
 		"primevue/button": props => Vue.h("button", props),
 		"../../composables/useIncrementalRows.js": incrementalRows, "../../composables/useInlineFilters.js": inlineFilters,
 		"../../composables/useWebReport.js": { useWebReport: () => ({ state: Vue.ref("ready"), sourceColumns: Vue.ref(columns), sourceRows, job: Vue.ref(null), activeFilters: Vue.ref(null), generate: async () => {}, filtersChanged() {}, clear() {} }) },
@@ -209,6 +212,8 @@ test("Cut Bundle Balance mounts rows in steps and hands ReportShell a full rende
 		} },
 		"../../components/common/LinkField.vue": () => null, "../../components/reports/ReportColumnPicker.vue": () => null,
 		"../../components/reports/ReportFilterRow.vue": () => null, "../../components/reports/ReportRunStatus.vue": () => null,
+		"../../components/reports/reportCellLink.js": reportCellLink, "./reportCellLink.js": reportCellLink,
+		"../../utils/linkTarget.js": linkTarget,
 		"../../components/reports/reportFilterState.js": { cutBundleFormFilters: request => request },
 		"../../components/reports/ReportShell.vue": (props, { slots }) => { shellProps = props; return Vue.h("report-shell", props, [slots.metrics?.(), slots.default?.()]) },
 		"../../components/reports/reportUtils.js": { number: value => String(value) },

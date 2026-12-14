@@ -41,9 +41,10 @@ def aggregate(context, processes, sizes, supplier_labels=None):
 		for label, process in process_rows:
 			if order["process_name"] not in context["expanded"].get(process, []):
 				continue
-			supplier = (supplier_labels or {}).get(order.get("supplier")) or order.get("supplier_name") or order.get("supplier")
+			supplier_id = order.get("supplier") or ""
+			supplier = (supplier_labels or {}).get(supplier_id) or order.get("supplier_name") or supplier_id
 			if supplier:
-				suppliers[colour][label].setdefault(supplier, None)
+				suppliers[colour][label].setdefault(supplier, supplier_id)
 			if label == "Cut Qty":
 				continue
 			groups[colour][label + " Sent"][size] += row.get("delivered_quantity") or 0
@@ -91,7 +92,14 @@ def aggregate(context, processes, sizes, supplier_labels=None):
 		values["Finishing Inward"] = values["Sewing Received"]
 		labels += selected["cut"] + [("Sewing Sent", "Sewing"), ("Cut to Sew Diff", ""), ("Finishing Inward", ""), ("In Sew", "")] + selected["piece"]
 		for label, supplier_key in labels:
-			result.append(quantities.numeric_row({"number": number, "colour": colour, "supplier": ",".join(suppliers[colour][supplier_key]), "process": label}, values[label], sizes))
+			supplier_map = suppliers[colour][supplier_key]
+			result.append(quantities.numeric_row({
+				"number": number,
+				"colour": colour,
+				"supplier": ",".join(supplier_map),
+				"supplier_links": [{"id": sid, "label": slabel} for slabel, sid in supplier_map.items()],
+				"process": label,
+			}, values[label], sizes))
 	return result
 
 

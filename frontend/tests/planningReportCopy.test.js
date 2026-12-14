@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import * as reportColumns from "../src/composables/reportColumns.js"
 import * as incrementalRows from "../src/composables/useIncrementalRows.js"
 import * as inlineFilters from "../src/composables/useInlineFilters.js"
@@ -24,7 +25,7 @@ test("Copy Report on planning quantity reports captures the whole shell with the
 	assert.match(table, /class="finishing-scroll planning-report-scroll"/, "the only clipping box is the scroll frame the copy expands")
 })
 
-const tableModules = { "vue-router": { RouterLink: () => null }, "primevue/button": (props) => Vue.h("button", props), "../../../composables/useIncrementalRows.js": incrementalRows, "../../../composables/useInlineFilters.js": inlineFilters, "../../../composables/reportColumns.js": reportColumns }
+const tableModules = { "vue-router": { RouterLink: () => null, useRoute: () => ({ path: "/planning/reports" }) }, "primevue/button": (props) => Vue.h("button", props), "../../../components/reports/ReportDocumentLink.vue": (props) => Vue.h("a", props, String(props.label ?? props.name ?? "")), "../../../components/reports/reportCellLink.js": reportCellLink, "../../../composables/useIncrementalRows.js": incrementalRows, "../../../composables/useInlineFilters.js": inlineFilters, "../../../composables/reportColumns.js": reportColumns }
 const bodyRows = (root) => findNodes(root, (node) => node.type === "tbody")[0].children.filter((child) => child.type === "tr" && child.props.class !== "planning-report-more")
 const moreRow = (root) => findNodes(root, (node) => node.type === "tr" && node.props.class === "planning-report-more")[0]
 

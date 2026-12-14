@@ -6,11 +6,11 @@
 			<small v-if="hint" class="erp-help-text" role="status">{{ hint }}</small>
 		</template>
 		<div class="supplier-pending">
-			<h3 class="supplier-pending__supplier">{{ report.supplier_name || report.supplier }}</h3>
+			<h3 class="supplier-pending__supplier"><ReportDocumentLink doctype="Supplier" :name="report.supplier" :label="report.supplier_name || report.supplier" /></h3>
 			<section v-for="item in report.items" :key="item.item" class="supplier-pending__item" :aria-label="`Item ${item.item}`">
-				<h4>Item: {{ item.item }}</h4>
+				<h4>Item: <ReportDocumentLink doctype="Item" :name="item.item" /></h4>
 				<article v-for="lot in item.lots" :key="lot.lot" class="supplier-pending__lot">
-					<p class="supplier-pending__lot-heading"><span>Lot</span> <strong>{{ lot.lot }}</strong> <small>{{ lot.rows.length }} pending {{ lot.rows.length === 1 ? "row" : "rows" }}</small></p>
+					<p class="supplier-pending__lot-heading"><span>Lot</span> <strong><ReportDocumentLink doctype="SD YRP Lot" :name="lot.lot" /></strong> <small>{{ lot.rows.length }} pending {{ lot.rows.length === 1 ? "row" : "rows" }}</small></p>
 					<div class="finishing-scroll" role="region" :aria-label="`Lot ${lot.lot}`" tabindex="0">
 						<table class="finishing-table report-table">
 							<thead><tr>
@@ -52,6 +52,7 @@ import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefil
 import { computed, reactive, ref, watch } from "vue"
 import { getSupplierPendingReport } from "../../../api/planning.js"
 import LinkField from "../../../components/common/LinkField.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
 import { differenceTone, supplierPendingHint } from "./supplierPending.js"

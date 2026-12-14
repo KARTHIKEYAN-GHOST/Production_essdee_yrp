@@ -52,7 +52,7 @@ def aggregate(items, attributes, detail, sizes, orders, statuses=None, supplier_
 			dates[field] = reducer(values) if values else None
 		for row_type in ("Delivered", "Received", "Difference"):
 			values = group[row_type.lower()] if row_type != "Difference" else {size: group["received"][size] - group["delivered"][size] for size in sizes}
-			row = quantities.numeric_row({"number": number, "colour": colour, "part": part, "supplier": (supplier_labels or {}).get(supplier) or supplier, "type": row_type}, values, sizes)
+			row = quantities.numeric_row({"number": number, "colour": colour, "part": part, "supplier": (supplier_labels or {}).get(supplier) or supplier, "supplier_id": supplier, "type": row_type}, values, sizes)
 			for size, amount in values.items():
 				footers[part][row_type][size] += amount
 			prefix = {"Delivered": "dc", "Received": "grn"}.get(row_type)

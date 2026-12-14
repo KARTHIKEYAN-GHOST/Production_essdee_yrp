@@ -3,7 +3,7 @@
 		<table class="erp-table report-table" :data-column-layout="layoutKey || label" data-column-order>
 			<caption>{{ label }}</caption>
 			<thead><tr><th v-for="(column, index) in orderedColumns" :key="column.key" scope="col" :class="[cellClass(column, index), { nowrap: !String(column.label).includes(' ') }]" :style="cellStyle(index)">{{ column.label }}</th></tr><ReportFilterRow v-if="inlineFilters" :columns="orderedColumns" :filter="inlineFilter" :cell-class="cellClass" :cell-style="(column, index) => cellStyle(index)" /></thead>
-			<tbody><tr v-for="(row, rowIndex) in visibleRows" :key="row.key ?? rowIndex"><td v-for="(column, index) in orderedColumns" :key="column.key" :class="[cellClass(column, index), cellTone?.(row, column)]" :style="cellStyle(index)" :title="column.width ? format(row[column.key], column) : undefined"><slot :name="`cell-${column.key}`" :row="row">{{ format(row[column.key], column) }}</slot></td></tr></tbody>
+			<tbody><tr v-for="(row, rowIndex) in visibleRows" :key="row.key ?? rowIndex"><td v-for="(column, index) in orderedColumns" :key="column.key" :class="[cellClass(column, index), cellTone?.(row, column)]" :style="cellStyle(index)" :title="column.width ? format(row[column.key], column) : undefined"><slot :name="`cell-${column.key}`" :row="row"><ReportDocumentLink v-if="isLinkableCell(row, column)" :doctype="column.doctype" :name="row[column.key]" :label="format(row[column.key], column)" /><template v-else>{{ format(row[column.key], column) }}</template></slot></td></tr></tbody>
 			<tfoot v-if="footerTotals"><tr class="report-total-row"><th v-for="(column, index) in orderedColumns" :key="column.key" :class="cellClass(column, index)" :style="cellStyle(index)" :scope="index === totalLabelIndex ? 'row' : undefined">{{ index === totalLabelIndex ? totalLabel : format(footerTotals[column.key]) }}</th></tr></tfoot>
 		</table>
 	</div>
@@ -13,6 +13,7 @@
 import { computed } from "vue"
 
 import { columnTotal } from "../../../components/reports/inlineFilters.js"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportFilterRow from "../../../components/reports/ReportFilterRow.vue"
 import { cellTypeClass } from "../../../composables/reportColumns.js"
 import { useInlineFilters } from "../../../composables/useInlineFilters.js"
@@ -64,6 +65,14 @@ function cellStyle(index) {
 	if (!column.width) return undefined
 	const width = `${column.width}px`
 	return { width, minWidth: width, maxWidth: width, left: index < frozenOffsets.value.length ? `${frozenOffsets.value[index]}px` : undefined }
+}
+function isSummaryRow(row) {
+	return Boolean(row?.is_total || row?.is_total_row || row?.isTotal)
+}
+function isLinkableCell(row, column) {
+	if (!column?.doctype || isSummaryRow(row)) return false
+	const value = row?.[column.key]
+	return value !== null && value !== undefined && String(value).trim() !== ""
 }
 function format(value, column) {
 	if (typeof value === "number") return value.toLocaleString(undefined, { maximumFractionDigits: 3 })

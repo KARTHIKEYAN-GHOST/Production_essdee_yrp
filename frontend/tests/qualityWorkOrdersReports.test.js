@@ -1,5 +1,6 @@
 import { webDocumentPath } from "../src/router/webDocumentRoutes.js"
 import * as reportConfig from "../src/components/reports/deskReportConfig.js"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import { reconcileReportLayout, reportCellValue, cellAlign } from "../src/composables/reportColumns.js"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -297,6 +298,8 @@ test("DeskBackedReport generates RFT with empty filters and renders all dynamic 
 		"./ReportShell.vue": (props, { slots }) => Vue.h("report-shell", props, [slots.filters?.(), slots.default?.()]),
 		"./ReportColumnPicker.vue": () => null, "./ReportRunStatus.vue": () => null,
 		"./deskReportConfig.js": reportConfig,
+		"./reportCellLink.js": reportCellLink,
+		"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
 		"./reportUtils.js": { todayIso: () => "2026-10-21", stockCellValue: (value) => value },
 		"../../composables/useIncrementalRows.js": incrementalRows, "../../composables/useInlineFilters.js": inlineFilters,
 		"../../composables/useWebReport.js": { useWebReport: () => ({ sourceColumns, sourceRows, activeFilters: Vue.ref(null), filtersChanged() {}, generate: async (filters) => requests.push(filters) }) },

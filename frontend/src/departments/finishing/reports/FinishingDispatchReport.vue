@@ -34,8 +34,8 @@
 						<tbody>
 							<tr>
 								<td rowspan="3" class="finishing-table__index report-cell--num">{{ index + 1 }}</td>
-								<td rowspan="3" class="finishing-table__colour">{{ row.lot }}</td>
-								<td rowspan="3" class="report-cell--text">{{ row.item }}</td>
+								<td rowspan="3" class="finishing-table__colour"><ReportDocumentLink v-if="!row.is_total_row" doctype="SD YRP Lot" :name="row.lot" /><template v-else>{{ row.lot }}</template></td>
+								<td rowspan="3" class="report-cell--text"><ReportDocumentLink v-if="!row.is_total_row" doctype="Item" :name="row.item" /><template v-else>{{ row.item }}</template></td>
 								<td class="finishing-type--packed report-cell--text">Packed</td>
 								<td v-for="size in row.sizes" :key="size" class="erp-number report-cell--num">{{ blank(row.packed_qty?.[size]) }}</td>
 								<td class="erp-number report-cell--num finishing-table__row-total">{{ blank(row.packed_total_boxes) }}</td>
@@ -69,6 +69,7 @@ import { computed, reactive, ref } from "vue"
 import { getDispatchReport } from "../../../api/finishing.js"
 import DateField from "../../../components/common/DateField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { firstDayOfMonthIso, formatDate, todayIso } from "../../../components/reports/reportUtils.js"
 import AsyncLinkMultiSelect from "../../cutting/reports/AsyncLinkMultiSelect.vue"

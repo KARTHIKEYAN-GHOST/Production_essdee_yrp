@@ -21,7 +21,7 @@
 				<section v-for="group in groups" :key="group.date" class="finishing-section" :aria-label="`Ironing on ${formatDate(group.date)}`">
 					<p v-if="resultSummary" class="finishing-report-date"><strong>{{ formatDate(group.date) }}</strong> {{ group.rows.length }} lots · {{ formatQuantity(group.rows.reduce((sum, report) => sum + sumBy(report.rows, "total_qty"), 0)) }} qty</p>
 					<article v-for="report in group.rows" :key="`${group.date}-${report.lot}`" class="finishing-section">
-						<h3 class="ironing-dpr__lot">LOT: {{ report.lot }} <small>Item: {{ report.item }}</small></h3>
+						<h3 class="ironing-dpr__lot">LOT: <ReportDocumentLink doctype="SD YRP Lot" :name="report.lot" /> <small>Item: <ReportDocumentLink doctype="Item" :name="report.item" /></small></h3>
 						<div class="finishing-scroll" role="region" tabindex="0" :aria-label="`Ironing quantities for ${report.lot}`">
 							<table class="finishing-table report-table">
 								<thead>
@@ -64,6 +64,7 @@ import { computed, reactive, ref } from "vue"
 import { getIroningDpr } from "../../../api/finishing.js"
 import DateField from "../../../components/common/DateField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { formatDate, todayIso } from "../../../components/reports/reportUtils.js"
 import AsyncLinkMultiSelect from "../../cutting/reports/AsyncLinkMultiSelect.vue"

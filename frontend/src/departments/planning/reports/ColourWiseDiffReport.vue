@@ -6,7 +6,8 @@
 			<small v-if="hint" class="erp-help-text" role="status">{{ hint }}</small>
 		</template>
 		<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
-		<PlanningReportTable title="Colour-wise Diff" :columns="columns" :rows="rows" inline-filters :cell-align="cellAlign" :formatted-cell="formattedCell" />
+		<h3 v-if="payload?.summary?.item">Item: <ReportDocumentLink doctype="Item" :name="payload.summary.item" /></h3>
+		<PlanningReportTable title="Colour-wise Diff" :columns="columns" :rows="rows" inline-filters :cell-align="cellAlign" :formatted-cell="formattedCell" :cell-document="cellDocument" />
 	</ReportShell>
 </template>
 
@@ -15,6 +16,7 @@ import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefil
 import Button from "primevue/button"
 import { computed, reactive, watch } from "vue"
 import LinkField from "../../../components/common/LinkField.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import ReportRunStatus from "../../../components/reports/ReportRunStatus.vue"
 import { useWebReport } from "../../../composables/useWebReport.js"
@@ -26,8 +28,12 @@ import { populatedFilters } from "./productionReportFilters.js"
 function defaultFilters() { return { lot: "", process_list: [] } }
 const filters = reactive(defaultFilters())
 const hint = computed(() => filters.lot ? "" : "Lot is required.")
-const { state, sourceColumns, sourceRows, job, generatedAt, reused, error: reportError, trackingStartedAt, loading, isBusy, generated, statusOnly, activeFilters, generate: generateReport, filtersChanged, clear } = useWebReport({ reportKey: "planning-colour-wise-diff" })
+const { state, sourceColumns, sourceRows, job, generatedAt, reused, error: reportError, trackingStartedAt, loading, isBusy, generated, statusOnly, activeFilters, payload, generate: generateReport, filtersChanged, clear } = useWebReport({ reportKey: "planning-colour-wise-diff" })
 const { columns, rows, cellAlign, formattedCell } = usePlanningQuantityColumns("planning-colour-wise-diff", sourceColumns, sourceRows)
+function cellDocument(column, row) {
+	if (column.fieldname !== "supplier" || !Array.isArray(row.supplier_links) || !row.supplier_links.length) return null
+	return row.supplier_links.map((entry) => ({ doctype: "Supplier", name: entry.id, label: entry.label || entry.id }))
+}
 function requestFilters() { return populatedFilters({ ...filters, process_list: JSON.stringify(filters.process_list) }) }
 function generate() { if (!hint.value) return generateReport(requestFilters()) }
 function rebuild() { if (!hint.value) return generateReport(requestFilters(), { refresh: true }) }

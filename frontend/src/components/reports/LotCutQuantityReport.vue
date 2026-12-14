@@ -34,9 +34,9 @@
 				<header class="lot-cut-quantity-report__lot-header">
 					<div>
 						<span>Lot</span>
-						<h2>{{ lot.lot }}</h2>
+						<h2><ReportDocumentLink doctype="SD YRP Lot" :name="lot.lot" /></h2>
 					</div>
-					<p><span>Item</span><strong>{{ firstPlanItem(lot) || "—" }}</strong></p>
+					<p><span>Item</span><strong><ReportDocumentLink v-if="firstPlanItem(lot)" doctype="Item" :name="firstPlanItem(lot)" /><template v-else>—</template></strong></p>
 				</header>
 
 				<div v-if="!lot.cutting_plans?.length" class="lot-cut-quantity-report__no-plan">
@@ -48,10 +48,10 @@
 						<header class="lot-cut-quantity-report__plan-header">
 							<div>
 								<span>Cutting Plan</span>
-								<RouterLink v-if="canReadCuttingPlan" :to="{ name: 'cutting-plan', params: { cuttingPlanId: plan.name } }">{{ plan.name }}</RouterLink>
+								<ReportDocumentLink v-if="canReadCuttingPlan" doctype="SD YRP Cutting Plan" :name="plan.name" />
 								<strong v-else>{{ plan.name }}</strong>
 							</div>
-							<p v-if="plan.item && plan.item !== firstPlanItem(lot)">{{ plan.item }}</p>
+							<p v-if="plan.item && plan.item !== firstPlanItem(lot)"><ReportDocumentLink doctype="Item" :name="plan.item" /></p>
 						</header>
 						<CuttingCompletedReport
 							:doc="planDoc(lot, plan)"
@@ -76,6 +76,7 @@ import { getLotCutQuantity } from "../../api/purchaseReports.js"
 import CuttingCompletedReport from "../../departments/cutting/CuttingCompletedReport.vue"
 import { normaliseCompletedGroups } from "../../departments/cutting/cuttingCompletedReport.js"
 import AsyncLinkMultiSelect from "../../departments/cutting/reports/AsyncLinkMultiSelect.vue"
+import ReportDocumentLink from "./ReportDocumentLink.vue"
 import ReportShell from "./ReportShell.vue"
 import { errorMessage, number } from "./reportUtils.js"
 import { formatDisplayDatetime } from "../../utils/dateFormat.js"
@@ -186,8 +187,9 @@ useReportQueryPrefill(linkedLot, ["lot"], () => { selectedLots.value = [...linke
 	margin: 0;
 }
 
-.lot-cut-quantity-report__lot-header span,
-.lot-cut-quantity-report__plan-header div > span {
+.lot-cut-quantity-report__lot-header > div > span,
+.lot-cut-quantity-report__lot-header > p > span,
+.lot-cut-quantity-report__plan-header > div > span {
 	color: var(--erp-text-muted);
 	font-size: var(--erp-font-size-min);
 	font-weight: 750;
@@ -216,6 +218,7 @@ useReportQueryPrefill(linkedLot, ["lot"], () => { selectedLots.value = [...linke
 
 .lot-cut-quantity-report__plan-header { margin-bottom: var(--erp-space-3); }
 .lot-cut-quantity-report__plan-header a,
+.lot-cut-quantity-report__plan-header :deep(a),
 .lot-cut-quantity-report__plan-header strong { color: var(--erp-accent-hover); font-weight: 750; }
 .lot-cut-quantity-report__plan-header p { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 
@@ -241,7 +244,9 @@ useReportQueryPrefill(linkedLot, ["lot"], () => { selectedLots.value = [...linke
 }
 
 .report-capture-print .lot-cut-quantity-report__lot-header h2,
+.report-capture-print .lot-cut-quantity-report__lot-header :deep(a),
 .report-capture-print .lot-cut-quantity-report__plan-header a,
+.report-capture-print .lot-cut-quantity-report__plan-header :deep(a),
 .report-capture-print .lot-cut-quantity-report__plan-header strong { color: #000000; }
 
 @media (max-width: 640px) {

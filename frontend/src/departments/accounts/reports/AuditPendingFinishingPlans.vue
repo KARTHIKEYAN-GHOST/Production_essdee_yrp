@@ -65,9 +65,9 @@
                             >
                                 <td>
                                     <dl class="plan-identity">
-                                        <div><dt>Item</dt><dd class="identity-value identity-value--item">{{ plan.item || '—' }}</dd></div>
-                                        <div><dt>Lot</dt><dd class="identity-value identity-value--lot">{{ plan.lot || '—' }}</dd></div>
-                                        <div><dt>Plan</dt><dd class="identity-plan"><a class="plan-link master-plan-link" :href="planUrl(plan.name)" @click.stop>{{ plan.name }}</a></dd></div>
+                                        <div><dt>Item</dt><dd class="identity-value identity-value--item"><ReportDocumentLink v-if="plan.item" doctype="Item" :name="plan.item" stop-propagation /><template v-else>—</template></dd></div>
+                                        <div><dt>Lot</dt><dd class="identity-value identity-value--lot"><ReportDocumentLink v-if="plan.lot" doctype="SD YRP Lot" :name="plan.lot" stop-propagation /><template v-else>—</template></dd></div>
+                                        <div><dt>Plan</dt><dd class="identity-plan"><ReportDocumentLink class="plan-link master-plan-link" doctype="SD YRP Finishing Plan" :name="plan.name" stop-propagation /></dd></div>
                                     </dl>
                                 </td>
                                 <td>
@@ -102,9 +102,9 @@
                         <div class="detail-title-row">
                             <div class="detail-title-main">
                                 <dl class="detail-identity">
-                                    <div><dt>Item</dt><dd class="identity-value identity-value--item">{{ selectedPlan.item || '—' }}</dd></div>
-                                    <div><dt>Lot</dt><dd class="identity-value identity-value--lot">{{ selectedPlan.lot || '—' }}</dd></div>
-                                    <div><dt>Plan</dt><dd class="identity-plan"><a class="plan-link detail-plan-link" :href="planUrl(selectedPlan.name)">{{ selectedPlan.name }}</a></dd></div>
+                                    <div><dt>Item</dt><dd class="identity-value identity-value--item"><ReportDocumentLink v-if="selectedPlan.item" doctype="Item" :name="selectedPlan.item" stop-propagation /><template v-else>—</template></dd></div>
+                                    <div><dt>Lot</dt><dd class="identity-value identity-value--lot"><ReportDocumentLink v-if="selectedPlan.lot" doctype="SD YRP Lot" :name="selectedPlan.lot" stop-propagation /><template v-else>—</template></dd></div>
+                                    <div><dt>Plan</dt><dd class="identity-plan"><ReportDocumentLink class="plan-link detail-plan-link" doctype="SD YRP Finishing Plan" :name="selectedPlan.name" stop-propagation /></dd></div>
                                 </dl>
                             </div>
                             <div class="detail-status">
@@ -230,7 +230,7 @@
                     <div>
                         <span class="eyebrow">Dispatch Document</span>
                         <h2 id="dispatch-detail-title">Size-wise Dispatch Detail</h2>
-                        <button v-if="detailModal.data.document" type="button" class="document-link modal-document" @click="openDispatchDocument(detailModal)">{{ detailModal.data.document }}</button>
+                        <ReportDocumentLink v-if="detailModal.data.document" class="document-link modal-document" :doctype="dispatchDocumentDoctype" :name="detailModal.data.document" />
                     </div>
                     <button type="button" class="modal-close" aria-label="Close dispatch detail" @click="closeDetail">×</button>
                 </header>
@@ -239,7 +239,7 @@
                 <div v-else-if="detailModal.error" class="pending-state pending-error" role="alert">{{ detailModal.error }}<button type="button" class="secondary-button" @click="showDispatchDetail(detailModal.plan, detailModal.history)">Try again</button></div>
                 <template v-else>
                     <div class="meta-grid">
-                        <div><span>Finishing Plan</span><strong>{{ detailModal.data.finishing_plan || '—' }}</strong></div>
+                        <div><span>Finishing Plan</span><strong><ReportDocumentLink v-if="detailModal.data.finishing_plan" doctype="SD YRP Finishing Plan" :name="detailModal.data.finishing_plan" /><template v-else>—</template></strong></div>
                         <div><span>Posting Date</span><strong>{{ formatDate(detailModal.data.posting_date) }}</strong></div>
                         <div><span>Destination</span><strong>{{ detailModal.data.destination || '—' }}</strong></div>
                         <div><span>Item Detail</span><strong>{{ detailModal.data.item_detail || '—' }}</strong></div>
@@ -268,6 +268,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import ReportDocumentLink from '../../../components/reports/ReportDocumentLink.vue'
 import ReportShell from '../../../components/reports/ReportShell.vue'
 import { formatDate } from '../../../components/reports/reportUtils.js'
 import { getAuditPendingDashboard, getAuditPendingBreakdown, getAuditPendingDispatchDetail } from '../../../api/accounts.js'
@@ -310,7 +311,11 @@ const formatNumber = value => new Intl.NumberFormat(undefined, { maximumFraction
 const formatMatrixNumber = value => quantityOrDash(value) === '—' ? '—' : formatNumber(quantityOrDash(value))
 const statusClass = status => status === 'Fully Dispatched' ? 'status-fully' : status === 'Partially Dispatched' ? 'status-partial' : 'status-dispatched'
 const isPendingLoading = name => pendingLoading.value.has(name)
-const planUrl = name => `/web/finishing/plans/${encodeURIComponent(name)}`
+const dispatchDocumentDoctype = computed(() =>
+    detailModal.history?.source_doctype === 'SD YRP Finishing Plan Dispatch'
+        ? 'SD YRP Finishing Plan Dispatch'
+        : 'YRP Stock Entry',
+)
 
 function selectPlan(name) {
     if (!name) return
@@ -400,14 +405,6 @@ async function showDispatchDetail(plan, history) {
     } finally {
         if (generation === detailGeneration) detailModal.loading = false
     }
-}
-function openDispatchDocument(modal) {
-    const history = modal.history
-    if (!history) return
-    const isDispatch = history.source_doctype === 'SD YRP Finishing Plan Dispatch'
-    const doctype = isDispatch ? history.source_doctype : 'YRP Stock Entry'
-    const name = isDispatch ? history.source_name : history.stock_entry
-    if (name) window.open(`/app/${doctype.toLowerCase().replaceAll(' ', '-')}/${encodeURIComponent(name)}`, '_blank', 'noopener')
 }
 function closeDetail() {
     const wasOpen = detailModal.open
@@ -502,6 +499,8 @@ onBeforeUnmount(() => { dashboardGeneration += 1; pendingGeneration.value += 1; 
 .plan-link { display: block; color: var(--primary); }
 .master-plan-link { color: var(--muted); font-size: 10px; font-weight: 500; line-height: 1.3; }
 .document-link:hover, .plan-link:hover { color: var(--erp-accent-hover); text-decoration: underline; }
+.identity-value :deep(.document-link), .meta-grid :deep(.document-link) { color: var(--erp-accent-ink, var(--blue)); }
+.modal-document { color: var(--erp-accent-ink, var(--blue)); }
 .identity-secondary { display: block; margin-top: 2px; }
 .identity-secondary { color: var(--secondary); font-size: 11px; }
 .plan-identity, .detail-identity { display: grid; gap: 2px; margin: 0; }
