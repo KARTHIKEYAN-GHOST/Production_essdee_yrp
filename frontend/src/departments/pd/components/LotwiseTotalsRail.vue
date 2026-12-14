@@ -1,43 +1,36 @@
 <template>
 	<aside class="lotwise-totals" aria-label="Lotwise totals">
 		<header>
-			<span>Live summary</span>
-			<h2>Costing totals</h2>
+			<div>
+				<span>Live summary</span>
+				<h2>Costing totals</h2>
+			</div>
+			<label class="lotwise-totals__per-piece">
+				<Checkbox v-model="perPiece" binary input-id="lotwise-per-piece" />
+				<span>Per Piece</span>
+			</label>
 		</header>
 		<div class="lotwise-totals__items">
 			<div v-for="metric in metrics" :key="metric.fieldname" class="lotwise-totals__metric">
-				<span>{{ metric.label }}</span>
-				<strong>{{ formatLotwiseValue(values[metric.fieldname], metric.type) }}</strong>
+				<span :title="metric.label">{{ metric.label }}</span>
+				<strong>{{ metric.display }}</strong>
 			</div>
 		</div>
 	</aside>
 </template>
 
 <script setup>
-import { formatLotwiseValue } from "../lotwiseTotals.js"
+import Checkbox from "primevue/checkbox"
+import { computed, ref } from "vue"
 
-defineProps({
+import { lotwiseSummaryMetrics } from "../lotwiseTotals.js"
+
+const props = defineProps({
 	values: { type: Object, default: () => ({}) },
 })
 
-const metrics = [
-	{ fieldname: "total_qty", label: "Total Qty", type: "number" },
-	{ fieldname: "total_selling_value", label: "Total Selling Value", type: "currency" },
-	{ fieldname: "total_weight", label: "Total Weight", type: "number" },
-	{ fieldname: "total_cloth_value", label: "Total Cloth Value", type: "currency" },
-	{ fieldname: "cloth_value_per_piece", label: "Cloth Value / Piece", type: "currency" },
-	{ fieldname: "production_cost_per_piece", label: "Production Cost / Piece", type: "currency" },
-	{ fieldname: "production_cost", label: "Production Cost", type: "currency" },
-	{ fieldname: "total_trade_discount", label: "Trade Discount", type: "currency" },
-	{ fieldname: "total_other_cost", label: "Other Cost", type: "currency" },
-	{ fieldname: "gst_value", label: "GST Value", type: "currency" },
-	{ fieldname: "cost_price", label: "Cost Price", type: "currency" },
-	{ fieldname: "avg_cost_per_piece", label: "Avg Cost / Piece", type: "currency" },
-	{ fieldname: "avg_rate_per_piece", label: "Avg Rate / Piece", type: "currency" },
-	{ fieldname: "profit", label: "Profit", type: "currency" },
-	{ fieldname: "profit_percent", label: "Profit % (Markup)", type: "percent" },
-	{ fieldname: "profit_percent_markdown", label: "Profit % (Markdown)", type: "percent" },
-]
+const perPiece = ref(false)
+const metrics = computed(() => lotwiseSummaryMetrics(props.values, perPiece.value))
 </script>
 
 <style scoped>
@@ -54,6 +47,10 @@ const metrics = [
 }
 
 .lotwise-totals header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
 	padding: 13px 14px 11px;
 	border-bottom: 1px solid var(--erp-border);
 	background: var(--erp-surface-soft);
@@ -65,6 +62,25 @@ const metrics = [
 	font-weight: 760;
 	letter-spacing: 0.05em;
 	text-transform: uppercase;
+}
+
+.lotwise-totals header .lotwise-totals__per-piece {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--erp-text);
+	cursor: pointer;
+	font-size: var(--erp-font-size-min);
+	font-weight: 680;
+	white-space: nowrap;
+}
+
+.lotwise-totals header .lotwise-totals__per-piece span {
+	color: inherit;
+	font-size: inherit;
+	font-weight: inherit;
+	letter-spacing: 0;
+	text-transform: none;
 }
 
 .lotwise-totals h2 {

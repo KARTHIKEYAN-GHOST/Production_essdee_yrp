@@ -74,6 +74,7 @@ def record_payload(doc) -> tuple[dict, dict[str, str]]:
 	for table in SIZE_TABLES:
 		for row in record.get(table) or []:
 			row["size"] = labels.get(row.get("size"), row.get("size"))
+	record["per_piece_totals"] = lotwise_costing.per_piece_totals(doc)
 	return record, labels
 
 
