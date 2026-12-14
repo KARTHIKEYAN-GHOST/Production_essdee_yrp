@@ -15,7 +15,7 @@ from essdee_yrp.finishing_allocation.allocation import (
 )
 from essdee_yrp.finishing_allocation.sources import get_lot_column_qty, get_row_facts, get_row_key
 from essdee_yrp.time_and_action.create import TIME_AND_ACTION
-from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
+from essdee_yrp.time_and_action.sheet import DETAIL, OPEN_STATUS, get_pending_counts, get_sheet_tab_rows
 
 REMOVED_FIELD = "removed_from_finishing_allocation"
 
@@ -33,6 +33,13 @@ def get_allocations() -> dict:
 		"unassigned": get_unassigned(listed),
 		"pending_counts": get_pending_counts(listed),
 	}
+
+
+@frappe.whitelist()
+def get_unassigned_lots() -> dict:
+	"""Unassigned rows and the page's pending counts, refreshed after a row is deleted from a unit."""
+	listed = get_listed_rows(get_sheet_tab_rows())
+	return {"unassigned": get_unassigned(listed), "pending_counts": get_pending_counts(listed)}
 
 
 @frappe.whitelist()
@@ -166,7 +173,8 @@ def merge_back(
 
 @frappe.whitelist(methods=["POST"])
 def delete_row(name: str, modified: str, row: str) -> dict:
-	"""Remove one row; its Lot's or Production Order's T&A is marked deleted, so it is not listed in Unassigned again."""
+	"""Remove one row. A T&A with every action dated is marked deleted for good; any other goes back to Unassigned
+	once its Lot or Production Order is on no unit."""
 	doc = get_latest(name, modified)
 	deleting = next((item for item in doc.rows if item.name == row), None)
 	if not deleting:
@@ -174,7 +182,10 @@ def delete_row(name: str, modified: str, row: str) -> dict:
 	doc.remove(deleting)
 	renumber(doc)
 	doc.save()
-	mark_removed({"against_id": get_row_key(deleting), "status": "In Progress"})
+	for time_and_action in frappe.get_all(
+		TIME_AND_ACTION, filters={"against_id": get_row_key(deleting), "status": OPEN_STATUS}, pluck="name"
+	):
+		set_removed(time_and_action, is_every_action_dated(time_and_action))
 	return get_allocation_view(doc)
 
 
@@ -182,12 +193,25 @@ def delete_row(name: str, modified: str, row: str) -> dict:
 def delete_unassigned(time_and_action: str) -> None:
 	"""Remove an Unassigned row: its T&A is marked deleted."""
 	frappe.has_permission(ALLOCATION, "write", throw=True)
-	mark_removed({"name": time_and_action})
+	set_removed(time_and_action, True)
 
 
-def mark_removed(filters):
-	for name in frappe.get_all(TIME_AND_ACTION, filters=filters, pluck="name"):
-		frappe.db.set_value(TIME_AND_ACTION, name, REMOVED_FIELD, 1, update_modified=False)
+def set_removed(time_and_action, is_removed):
+	frappe.db.set_value(
+		TIME_AND_ACTION, time_and_action, REMOVED_FIELD, int(is_removed), update_modified=False
+	)
+
+
+def is_every_action_dated(time_and_action) -> bool:
+	return not frappe.db.exists(
+		DETAIL,
+		{
+			"parenttype": TIME_AND_ACTION,
+			"parentfield": "details",
+			"parent": time_and_action,
+			"actual_date": ["is", "not set"],
+		},
+	)
 
 
 @frappe.whitelist(methods=["POST"])

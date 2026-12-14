@@ -46,7 +46,7 @@ import { useConfirm } from "primevue/useconfirm"
 import { computed, onActivated, reactive, ref } from "vue"
 
 import {
-	addAllocationLots, createAllocation, deleteAllocationRow, deleteUnassigned, freezeDispatchDates, getAllocations, getPendingTabCounts, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
+	addAllocationLots, createAllocation, deleteAllocationRow, deleteUnassigned, freezeDispatchDates, getAllocations, getPendingTabCounts, getUnassignedLots, mergeBackAllocationRow, moveAllocationRow, saveAllocation,
 } from "../../../../api/finishingAllocation.js"
 import LinkField from "../../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../../components/common/WorkspaceLoadError.vue"
@@ -174,7 +174,9 @@ function deleteRow(unit, row) {
 			unit.saving = true
 			try {
 				applyResult(unit, await deleteAllocationRow(unit.allocation, row.name), unit.version)
-				setCounts(await getPendingTabCounts())
+				const listed = await getUnassignedLots()
+				unassigned.lots = listed?.unassigned || []
+				setCounts(listed?.pending_counts || null)
 			} catch (reason) {
 				unit.error = reason?.message || `Could not delete ${rowName(row)}.`
 			} finally {

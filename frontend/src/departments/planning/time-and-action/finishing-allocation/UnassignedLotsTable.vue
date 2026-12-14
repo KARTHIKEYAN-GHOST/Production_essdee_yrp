@@ -43,7 +43,7 @@ import { computed, ref } from "vue"
 import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { formatQty, rowName } from "./finishingAllocation.js"
 
-/** Machine and Manual tab T&As (Lots, and Production Orders with no Lot yet) on no unit; picking a unit appends the row there, Delete removes it for good. */
+/** Machine and Manual tab T&As (Lots, and Production Orders with no Lot yet) on no unit; picking a unit appends the row there, Delete removes it for good (a unit row deleted with an action undated comes back here). */
 const props = defineProps({
 	lots: { type: Array, required: true },
 	units: { type: Array, required: true },

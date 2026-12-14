@@ -60,7 +60,8 @@ test("the Finishing Allocation tab shows the page Total as a badge like Machine 
 	assert.ok(page.includes(`@counts="finishingPending = pendingTotal($event)"`))
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	assert.ok(tab.includes('emit("counts", counts)'))
-	assert.equal(tab.match(/setCounts\(await getPendingTabCounts\(\)\)/g).length, 2)
+	assert.equal(tab.match(/setCounts\(await getPendingTabCounts\(\)\)/g).length, 1)
+	assert.ok(tab.includes("setCounts(listed?.pending_counts || null)"))
 	assert.ok(page.includes('<Tab value="leave-allocation">Leave Allocation</Tab>'))
 })
 
@@ -108,6 +109,16 @@ test("every row offers Delete; Unassigned rows, Production Orders too, get a uni
 	assert.ok(card.includes(`<Select :model-value="null"`) && !card.includes("canWrite && lot.lot"))
 	assert.ok(card.includes(`emit('assign', lot, $event)`) && card.includes(`emit('delete', lot)`))
 	assert.ok(tab.includes("{ lot: lot.lot, production_order: lot.production_order, target: lastTarget(unit) }"))
+})
+
+test("deleting a unit row reloads Unassigned and the counts from the server", () => {
+	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
+	const api = readFileSync(new URL("../src/api/finishingAllocation.js", import.meta.url), "utf8")
+	const deleteRow = tab.slice(tab.indexOf("function deleteRow("), tab.indexOf("function deleteUnassignedRow("))
+	assert.ok(deleteRow.includes("const listed = await getUnassignedLots()"))
+	assert.ok(deleteRow.includes("unassigned.lots = listed?.unassigned || []"))
+	assert.ok(deleteRow.includes("setCounts(listed?.pending_counts || null)"))
+	assert.ok(api.includes("callMethod(`${WEB}.get_unassigned_lots`)"))
 })
 
 test("chip tones", () => {
