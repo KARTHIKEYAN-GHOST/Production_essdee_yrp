@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import { offersSecondaryQuantity } from "../src/utils/stockItemComposer.js"
 
@@ -10,4 +11,10 @@ test("secondary qty is offered on stock and purchase editors when the Item has a
 	assert.equal(offersSecondaryQuantity("work_order", fabric), false)
 	assert.equal(offersSecondaryQuantity("stock_entry", { uoms: [] }), false)
 	assert.equal(offersSecondaryQuantity("stock_entry", null), false)
+})
+
+test("added items list every secondary rule UOM of a filled cell, zeros included", () => {
+	const composer = readFileSync(new URL("../src/components/stock/StockItemComposer.vue", import.meta.url), "utf8")
+	assert.match(composer, /rowSecondaryText\(row, row\.values\?\.default\)/)
+	assert.match(composer, /secondaryEntries\(cell, row\.secondary_uoms\)\.map\(\(entry\) => `\$\{formatQty\(entry\.qty\)\} \$\{entry\.uom\}`\)/)
 })
