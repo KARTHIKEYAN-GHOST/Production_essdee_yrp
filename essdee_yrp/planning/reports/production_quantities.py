@@ -106,7 +106,10 @@ def quantity_context(filters):
 	authorize_filter_values("YRP Process", [filters["process"]])
 	detail = frappe.get_cached_doc("YRP Item Production Detail", lot.production_detail)
 	sizes = get_ipd_primary_values(detail.name) or get_attribute_details(lot.item)["primary_attribute_values"]
-	orders = work_orders({"lot": lot.name, "process_name": ["in", expand_processes(filters["process"])]})
+	conditions = {"lot": lot.name, "process_name": ["in", expand_processes(filters["process"])]}
+	if filters.get("supplier"):
+		conditions["supplier"] = filters["supplier"]
+	orders = work_orders(conditions)
 	items = calculated_items(orders)
 	attributes = variant_attributes({row["item_variant"] for row in items})
 	return lot, detail, sizes, orders, items, attributes
