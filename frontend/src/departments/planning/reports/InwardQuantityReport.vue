@@ -8,7 +8,7 @@
 			</template>
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
 			
-			<h3 v-if="payload?.summary?.item">Item: {{ payload.summary.item }}</h3>
+			<h3 v-if="payload?.summary?.item">Item: <ReportDocumentLink doctype="Item" :name="payload.summary.item" /></h3>
 			<PlanningReportTable title="Inward Quantity" :columns="columns" :rows="rows" :cell-align="cellAlign" :formatted-cell="formattedCell" />
 		</ReportShell>
 
@@ -19,6 +19,7 @@
 import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefill.js"
 import Button from "primevue/button"
 import { computed, reactive, watch } from "vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import ReportRunStatus from "../../../components/reports/ReportRunStatus.vue"
 import { useWebReport } from "../../../composables/useWebReport.js"

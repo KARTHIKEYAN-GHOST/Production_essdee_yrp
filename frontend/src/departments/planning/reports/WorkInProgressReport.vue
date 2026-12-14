@@ -14,7 +14,7 @@
 			</template>
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="isBackgroundResult || reused" :has-linked-columns="hasLinkedColumns" :error="reportError" determinate @rebuild="rebuild" /></template>
 			<template #metrics><div v-for="metric in reportSummary" :key="metric.label" class="report-metric"><span>{{ metric.label }}</span><strong>{{ metric.value }}</strong></div></template>
-			<PlanningReportTable title="Work In Progress" :columns="columns" :rows="rows" :cell-value="cellValue" inline-filters :cell-align="cellAlign" :formatted-cell="formattedCell" :cell-link="progressCellLink" />
+			<PlanningReportTable title="Work In Progress" :columns="columns" :rows="rows" :cell-value="cellValue" inline-filters :cell-align="cellAlign" :formatted-cell="formattedCell" :cell-link="reportCellLink" :cell-document="cellDocument" />
 		</ReportShell>
 		<PasteListDialog v-model:visible="pasteVisible" @apply="paste" />
 		<ReportColumnPicker v-model:visible="pickerVisible" :columns="allColumns" :link-sources="linkSources" :fields-by-source="fieldsBySource" :load-field-options="loadFieldOptions" :apply-layout="applyLayout" :save-layout="saveLayout" :reset-layout="resetLayout" :error="layoutError" />
@@ -25,6 +25,7 @@
 import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefill.js"
 import Select from "primevue/select"
 import { computed, reactive, ref, watch } from "vue"
+import { useRoute } from "vue-router"
 import LinkField from "../../../components/common/LinkField.vue"
 import DateField from "../../../components/common/DateField.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
@@ -45,7 +46,15 @@ const hint = computed(() => wipHint(filters))
 const pasteVisible = ref(false)
 const { state, sourceColumns, sourceRows, job, generatedAt, reused, error: reportError, trackingStartedAt, loading, isBusy, generated, statusOnly, activeFilters, reportSummary, isBackgroundResult, download, generate: generateReport, filtersChanged, clear } = useWebReport({ reportKey: "planning-work-in-progress" })
 const { columns: allColumns, displayColumns: columns, rows: layoutRows, linkSources, fieldsBySource, hasLinkedColumns, layoutError, loadFieldOptions, applyLayout, saveLayout, resetLayout, cellValue, cellAlign, pickerVisible, formattedCell } = usePlanningReportColumns("planning-work-in-progress", sourceColumns, sourceRows, { cellValue: progressCellValue })
+const route = useRoute()
 const rows = computed(() => progressTotals(layoutRows.value, columns.value, cellValue))
+const reportCellLink = (column, row) => progressCellLink(column, row, route?.path)
+function cellDocument(column, row) {
+	if (column.kind === "linked" || row.is_total_row) return null
+	if (column.fieldname === "item" && row.item) return { doctype: "Item", name: row.item }
+	if (column.fieldname === "lot" && row.lot) return { doctype: "SD YRP Lot", name: row.lot }
+	return null
+}
 function requestFilters() { return populatedFilters({ ...filters, process_list: JSON.stringify(filters.process_list) }) }
 function generate() { if (!hint.value) return generateReport(requestFilters()) }
 function rebuild() { if (!hint.value) return generateReport(requestFilters(), { refresh: true }) }

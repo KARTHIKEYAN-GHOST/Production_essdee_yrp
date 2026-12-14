@@ -14,7 +14,7 @@
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
 			
 			<template #metrics><div v-for="metric in reportSummary || []" :key="metric.label" class="report-metric"><span>{{ metric.label }}</span><strong>{{ metric.value }}</strong></div></template>
-			<PlanningReportTable title="Process Pending" :columns="columns" :rows="rows" inline-filters :cell-link="(column, row) => column.fieldname === 'lot' && row.lot && !row.is_total_row ? '/planning/lots/' + encodeURIComponent(row.lot) : ''" :cell-align="cellAlign" :formatted-cell="formattedCell">
+			<PlanningReportTable title="Process Pending" :columns="columns" :rows="rows" inline-filters :cell-document="cellDocument" :cell-align="cellAlign" :formatted-cell="formattedCell">
 				<template #annotation="{ column, row }"><small v-if="pendingAnnotation(column, row)" class="pending-days" :title="pendingAnnotation(column, row).title">{{ pendingAnnotation(column, row).label }}</small></template>
 			</PlanningReportTable>
 		</ReportShell>
@@ -49,6 +49,13 @@ const {
 	generate: generateReport, filtersChanged, clear,
 } = useWebReport({ reportKey: "planning-process-pending" })
 const { columns, rows, cellAlign, formattedCell } = usePlanningQuantityColumns("planning-process-pending", sourceColumns, sourceRows)
+
+function cellDocument(column, row) {
+	if (row.is_total_row) return null
+	if (column.fieldname === "lot" && row.lot) return { doctype: "SD YRP Lot", name: row.lot }
+	if (column.fieldname === "item" && row.item) return { doctype: "Item", name: row.item }
+	return null
+}
 
 function requestFilters() { return populatedFilters(filters) }
 function generate() { if (!hint.value) return generateReport(requestFilters()) }

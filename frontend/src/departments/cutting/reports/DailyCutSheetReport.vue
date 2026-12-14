@@ -31,7 +31,7 @@
 		<div class="cut-sheet-stack">
 			<article v-for="(group, groupIndex) in rows" :key="`${group.style_no}-${group.lot_no}-${groupIndex}`" class="cut-sheet-card">
 				<header class="erp-section-header cut-sheet-card__header">
-					<div><h3>{{ group.style_no || "Unspecified item" }}</h3><span>{{ group.lot_no || "No lot" }} · {{ group.location || "No location" }}</span></div>
+					<div><h3><ReportDocumentLink v-if="group.style_no" doctype="Item" :name="group.style_no" /><template v-else>Unspecified item</template></h3><span><ReportDocumentLink v-if="group.lot_no" doctype="SD YRP Lot" :name="group.lot_no" /><template v-else>No lot</template> · {{ group.location || "No location" }}</span></div>
 					<span class="erp-count-badge">{{ group.items?.length || 0 }} rows</span>
 				</header>
 				<div class="erp-table-wrap cut-sheet-card__table">
@@ -60,6 +60,7 @@ import { computed, reactive, ref } from "vue"
 
 import { getDailyCutSheetReport } from "../../../api/cuttingReports.js"
 import DateField from "../../../components/common/DateField.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { attributeValue, errorMessage, formatDate, number, quantity, reportRowCount, todayIso } from "../../../components/reports/reportUtils.js"
 
@@ -123,7 +124,7 @@ function reset() {
 	white-space: nowrap;
 }
 
-.cut-sheet-card__header span:not(.erp-count-badge) {
+.cut-sheet-card__header > div > span {
 	display: block;
 	max-width: min(720px, 58vw);
 	margin-top: 3px;
@@ -186,7 +187,7 @@ function reset() {
 
 @media (max-width: 640px) {
 	.cut-sheet-card__header h3,
-	.cut-sheet-card__header span:not(.erp-count-badge) {
+	.cut-sheet-card__header > div > span {
 		max-width: 100%;
 	}
 }

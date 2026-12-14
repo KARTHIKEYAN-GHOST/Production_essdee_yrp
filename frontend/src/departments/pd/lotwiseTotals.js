@@ -54,3 +54,32 @@ export function lotwiseTableTotals(table, rows) {
 	}
 	return footer
 }
+
+/** Summary rail metrics; `perPieceLabel` marks a whole-sheet total the server also sends per piece. */
+export const LOTWISE_SUMMARY_METRICS = [
+	{ fieldname: "total_qty", label: "Total Qty", type: "number" },
+	{ fieldname: "total_selling_value", label: "Total Selling Value", perPieceLabel: "Selling Value / Piece", type: "currency" },
+	{ fieldname: "total_weight", label: "Total Weight", perPieceLabel: "Weight / Piece", type: "number" },
+	{ fieldname: "total_cloth_value", label: "Total Cloth Value", perPieceLabel: "Total Cloth Value / Piece", type: "currency" },
+	{ fieldname: "cloth_value_per_piece", label: "Cloth Value / Piece", type: "currency" },
+	{ fieldname: "production_cost_per_piece", label: "Production Cost / Piece", type: "currency" },
+	{ fieldname: "production_cost", label: "Production Cost", perPieceLabel: "Total Production Cost / Piece", type: "currency" },
+	{ fieldname: "total_trade_discount", label: "Trade Discount", perPieceLabel: "Trade Discount / Piece", type: "currency" },
+	{ fieldname: "total_other_cost", label: "Other Cost", perPieceLabel: "Other Cost / Piece", type: "currency" },
+	{ fieldname: "gst_value", label: "GST Value", perPieceLabel: "GST Value / Piece", type: "currency" },
+	{ fieldname: "cost_price", label: "Cost Price", perPieceLabel: "Cost Price / Piece", type: "currency" },
+	{ fieldname: "avg_cost_per_piece", label: "Avg Cost / Piece", type: "currency" },
+	{ fieldname: "avg_rate_per_piece", label: "Avg Rate / Piece", type: "currency" },
+	{ fieldname: "profit", label: "Profit", perPieceLabel: "Profit / Piece", type: "currency" },
+	{ fieldname: "profit_percent", label: "Profit % (Markup)", type: "percent" },
+	{ fieldname: "profit_percent_markdown", label: "Profit % (Markdown)", type: "percent" },
+]
+
+/** Labelled, formatted summary values; per piece reads the server's `per_piece_totals`. */
+export function lotwiseSummaryMetrics(values, perPiece) {
+	return LOTWISE_SUMMARY_METRICS.map(({ fieldname, label, perPieceLabel, type }) => {
+		const converted = perPiece && perPieceLabel
+		const value = converted ? values?.per_piece_totals?.[fieldname] : values?.[fieldname]
+		return { fieldname, label: converted ? perPieceLabel : label, display: formatLotwiseValue(value, type) }
+	})
+}

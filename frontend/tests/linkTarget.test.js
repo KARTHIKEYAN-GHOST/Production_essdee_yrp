@@ -9,7 +9,8 @@ test("F-B38 Work Order links use existing department detail routes and masters s
 	for (const department of ["sewing", "cut-panel-store", "accessory-store"]) {
 		for (const path of [`/web/${department}`, `/web/${department}/work-orders/WO-1`]) {
 			assert.equal(documentLinkTarget("YRP Work Order", "WO/1", path).route, `/${department}/work-orders/WO%2F1`)
-			for (const doctype of ["YRP Process", "Supplier", "Address"]) {
+			assert.equal(documentLinkTarget("Supplier", "A/B", path).route, "/merch/suppliers/A%2FB")
+			for (const doctype of ["YRP Process", "Address"]) {
 				assert.deepEqual(documentLinkTarget(doctype, "A/B", path), { href: deskDocumentPath(doctype, "A/B"), route: null })
 			}
 		}

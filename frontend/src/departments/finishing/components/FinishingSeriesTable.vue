@@ -28,9 +28,9 @@
 						</td>
 						<td class="series-table__sticky" :class="seriesStickyClass"><strong>{{ row.series }}</strong></td>
 						<td class="report-cell--date">{{ formatDate(row.detail.date) }}</td>
-						<td><button type="button" class="series-table__link" @click="emit('open-grn', row.detail.grn_number)">{{ row.detail.grn_number }}</button></td>
-						<td>{{ row.detail.lot }}</td>
-						<td class="report-cell--text">{{ row.detail.item }}</td>
+						<td><ReportDocumentLink doctype="YRP Goods Received Note" :name="row.detail.grn_number" stop-propagation /></td>
+						<td><ReportDocumentLink doctype="SD YRP Lot" :name="row.detail.lot" stop-propagation /></td>
+						<td class="report-cell--text"><ReportDocumentLink doctype="Item" :name="row.detail.item" stop-propagation /></td>
 						<td class="report-cell--text">{{ row.colour }}</td>
 						<td v-for="type in types" :key="type" class="erp-number report-cell--num">{{ formatQuantity(row.values[type] || 0) }}</td>
 						<td class="erp-number report-cell--num finishing-table__row-total report-cell--last-column">{{ formatQuantity(row.total) }}</td>
@@ -47,6 +47,7 @@
 <script setup>
 import { computed } from "vue"
 
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import { formatDate } from "../../../components/reports/reportUtils.js"
 import { isRowToggleClick, isRowToggleKey } from "../../../utils/rowToggle.js"
 import { formatQuantity } from "../finishingViews.js"
@@ -60,7 +61,7 @@ const props = defineProps({
 	/** Opens every detail row and drops the toggle columns, for Copy Report. */
 	expandAll: { type: Boolean, default: false },
 })
-const emit = defineEmits(["toggle", "open-grn", "print"])
+const emit = defineEmits(["toggle", "print"])
 const isOpen = row => props.expandAll || props.expanded === row.series
 const seriesStickyClass = computed(() => props.expandAll ? "" : props.printable ? "series-table__sticky--after-two" : "series-table__sticky--after-one")
 
@@ -88,8 +89,6 @@ thead th.series-table__sticky { z-index: 3; background: var(--erp-surface-muted)
 .series-table__expand { display: grid; width: 32px; height: 32px; place-items: center; color: var(--erp-text-secondary); background: none; border: 0; border-radius: var(--erp-control-radius); cursor: pointer; }
 .series-table__expand:hover, .series-table__expand:focus-visible { color: var(--erp-accent-dark); background: var(--erp-accent-soft); }
 .series-table__row.is-open > td { background: color-mix(in srgb, var(--erp-accent-soft) 45%, var(--erp-surface)); }
-.series-table__link { padding: 0; color: var(--erp-accent-dark); background: none; border: 0; font: inherit; font-weight: 650; cursor: pointer; }
-.series-table__link:hover, .series-table__link:focus-visible { text-decoration: underline; }
 .series-table__detail > td { padding: 10px 12px !important; white-space: normal !important; background: var(--erp-surface-soft); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

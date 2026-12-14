@@ -89,7 +89,13 @@ export function sizeMatrixColumns(columns, row) {
 	return [...identity, ...sizes.map((size) => columns.find((column) => column.fieldname.startsWith("size_") && column.label === String(size))).filter(Boolean), ...columns.filter((column) => column.fieldname === "total")]
 }
 
-export function progressCellLink(column, row) {
+function resolveReportsPath(currentPath = globalThis.location?.pathname) {
+	const cleaned = String(currentPath || "").replace(/^\/web(?=\/|$)/, "")
+	const match = cleaned.match(/^(\/[^/]+\/reports)(?:\/|$)/)
+	return match ? match[1] : "/planning/reports"
+}
+
+export function progressCellLink(column, row, currentPath) {
 	const process = row.process_links?.[column.fieldname]
-	return !row.is_total_row && row.lot && process ? { path: "/planning/reports", query: { report: "inhouse-quantity", lot: row.lot, process } } : ""
+	return !row.is_total_row && row.lot && process ? { path: resolveReportsPath(currentPath), query: { report: "inhouse-quantity", lot: row.lot, process } } : ""
 }

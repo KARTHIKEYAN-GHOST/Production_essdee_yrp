@@ -3,6 +3,8 @@ import test from "node:test"
 import { readFileSync } from "node:fs"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
 import * as utils from "../src/departments/accounts/reports/auditPendingDashboardUtils.mjs"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
+import * as linkTarget from "../src/utils/linkTarget.js"
 import { formatDate } from "../src/components/reports/reportUtils.js"
 import { getAuditPendingDashboard, getAuditPendingBreakdown, getAuditPendingDispatchDetail } from "../src/api/accounts.js"
 
@@ -20,10 +22,17 @@ const shell = Vue.defineComponent({
 })
 function mount(api) {
 	const previousWindow = globalThis.window, previousDocument = globalThis.document
-	globalThis.window = { addEventListener() {}, removeEventListener() {} }
+	globalThis.window = {
+		addEventListener() {},
+		removeEventListener() {},
+		frappe: { boot: { user: { can_read: ["Item", "SD YRP Lot", "SD YRP Finishing Plan", "SD YRP Finishing Plan Dispatch", "YRP Stock Entry"] } } },
+	}
 	globalThis.document = { activeElement: { focus() {} }, querySelector: () => null, querySelectorAll: () => [] }
 	const component = loadComponent(new URL("../src/departments/accounts/reports/AuditPendingFinishingPlans.vue", import.meta.url).pathname, {
 		vue: { ...Vue, vModelSelect: {}, vModelCheckbox: {} },
+		"vue-router": { useRoute: () => ({ path: "/accounts/reports" }), useRouter: () => ({ push() {} }) },
+		"./reportCellLink.js": reportCellLink,
+		"../../utils/linkTarget.js": linkTarget,
 		"../../../components/reports/ReportShell.vue": shell,
 		"../../../components/reports/reportUtils.js": { formatDate },
 		"../../../api/accounts.js": api,

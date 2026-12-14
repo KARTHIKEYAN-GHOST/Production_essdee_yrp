@@ -25,12 +25,30 @@ const recordRoutes = {
 	"SD YRP Bulk Work Order": (name) => `/web/merch/bulk-work-orders/${encodeURIComponent(name)}`,
 	"SD YRP Fabric Bill": (name) => `/web/merch/fabric-bills/${encodeURIComponent(name)}`,
 	"SD YRP PO Material Request": (name) => `/web/merch-purchase/po-material-requests/${encodeURIComponent(name)}`,
+	"Supplier": (name) => `/web/merch/suppliers/${encodeURIComponent(name)}`,
+	"YRP Stock Entry": (name) => `/web/fabric-store/stock-transfers?operation=stock_entry&name=${encodeURIComponent(name)}`,
+	"YRP Stock Reconciliation": (name) => `/web/fabric-store/stock-transfers?operation=stock_reconciliation&name=${encodeURIComponent(name)}`,
+	"YRP Stock Update": (name) => `/web/fabric-store/stock-transfers?operation=stock_update&name=${encodeURIComponent(name)}`,
+	"SD YRP Lot Transfer": (name) => `/web/fabric-store/stock-transfers?operation=lot_transfer&name=${encodeURIComponent(name)}`,
+	"SD YRP Item Conversion": (name) => `/web/fabric-store/item-conversions?name=${encodeURIComponent(name)}`,
 }
 
 /** Delivery Challan and GRN pages a Work Orders department owns under `basePath`. */
 const documentRoutes = (basePath) => ({
 	"YRP Delivery Challan": (name) => `/web${basePath}/delivery-challans/${encodeURIComponent(name)}`,
 	"YRP Goods Received Note": (name) => `/web${basePath}/goods-received-notes/${encodeURIComponent(name)}`,
+})
+
+/** Stock Transfer modal routes a department owns under `basePath`. */
+const stockTransferRoutes = (basePath) => ({
+	"YRP Stock Entry": (name) => `/web${basePath}/stock-transfers?operation=stock_entry&name=${encodeURIComponent(name)}`,
+	"YRP Stock Reconciliation": (name) => `/web${basePath}/stock-transfers?operation=stock_reconciliation&name=${encodeURIComponent(name)}`,
+	"YRP Stock Update": (name) => `/web${basePath}/stock-transfers?operation=stock_update&name=${encodeURIComponent(name)}`,
+	"SD YRP Lot Transfer": (name) => `/web${basePath}/stock-transfers?operation=lot_transfer&name=${encodeURIComponent(name)}`,
+})
+
+const itemConversionRoutes = (basePath) => ({
+	"SD YRP Item Conversion": (name) => `/web${basePath}/item-conversions?name=${encodeURIComponent(name)}`,
 })
 
 const PLANNING_RECORD_ROUTES = {
@@ -88,6 +106,10 @@ export const DEPARTMENT_RECORD_ROUTES = {
 		"YRP Delivery Challan": (name) => `/web/sewing/delivery-challans/${encodeURIComponent(name)}`,
 		"YRP Goods Received Note": (name) => `/web/sewing/goods-received-notes/${encodeURIComponent(name)}`,
 		"SD YRP Finishing Plan": (name) => `/web/sewing/finishing-plans/${encodeURIComponent(name)}`,
+		...stockTransferRoutes("/sewing"),
+	},
+	"/cutting": {
+		...stockTransferRoutes("/cutting"),
 	},
 	"/finishing": {
 		"YRP Work Order": (name) => `/web/finishing/work-orders/${encodeURIComponent(name)}`,
@@ -96,6 +118,8 @@ export const DEPARTMENT_RECORD_ROUTES = {
 	"/accessory-store": {
 		"YRP Work Order": (name) => `/web/accessory-store/work-orders/${encodeURIComponent(name)}`,
 		...documentRoutes("/accessory-store"),
+		...stockTransferRoutes("/accessory-store"),
+		...itemConversionRoutes("/accessory-store"),
 	},
 	"/cut-panel-store": {
 		"YRP Work Order": (name) => `/web/cut-panel-store/work-orders/${encodeURIComponent(name)}`,
@@ -109,9 +133,12 @@ export const DEPARTMENT_RECORD_ROUTES = {
 		...PLANNING_RECORD_ROUTES,
 		"YRP Item Production Detail": (name) => `/web/planning/item-production-details/${encodeURIComponent(name)}`,
 		"YRP Process Cost": (name) => `/web/planning/process-costs/${encodeURIComponent(name)}`,
+		...stockTransferRoutes("/planning"),
 	},
 	"/fabric-store": {
 		"SD YRP Fabric Bill": (name) => `/web/fabric-store/fabric-bills/${encodeURIComponent(name)}`,
+		...stockTransferRoutes("/fabric-store"),
+		...itemConversionRoutes("/fabric-store"),
 	},
 	"/purchase": {
 		"SD YRP Fabric Bill": (name) => `/web/purchase/fabric-bills/${encodeURIComponent(name)}`,
@@ -121,6 +148,8 @@ export const DEPARTMENT_RECORD_ROUTES = {
 		"YRP Bill Tracking": (name) => `/web/purchase/bill-tracking/${encodeURIComponent(name)}`,
 		"YRP Purchase Invoice": (name) => `/web/purchase/purchase-invoices/${encodeURIComponent(name)}`,
 		"YRP Goods Received Note": (name) => `/web/purchase/goods-received-notes/${encodeURIComponent(name)}`,
+		...stockTransferRoutes("/purchase"),
+		...itemConversionRoutes("/purchase"),
 	},
 	"/pd": {
 		"SD YRP Cutting Laysheet Planner": (name) => `/web/pd/lay-sheet-planner/${encodeURIComponent(name)}`,

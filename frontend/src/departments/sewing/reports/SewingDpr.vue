@@ -49,7 +49,7 @@ const { supplier, beginRequest, isCurrent } = useSewingContext()
 const result = ref({}), loading = ref(false), generated = ref(false), error = ref(""), remarks = ref({})
 let mounted = true
 const inputTypeFilters = { name: ["!=", "Order Qty"] }
-const blockerColumns = [{ key: "lot", label: "Lot" }, { key: "colour", label: "Colour" }, { key: "part", label: "Part" }]
+const blockerColumns = [{ key: "lot", label: "Lot", doctype: "SD YRP Lot" }, { key: "colour", label: "Colour" }, { key: "part", label: "Part" }]
 const reports = computed(() => result.value.reports || (result.value.date ? [result.value] : []))
 const blockers = computed(() => {
 	const entries = [...(result.value.pending_fi || []), ...reports.value.flatMap(report => report.pending_fi || [])]

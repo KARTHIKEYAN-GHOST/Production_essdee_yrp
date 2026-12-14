@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import test from "node:test"
 import vm from "node:vm"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import * as incrementalRows from "../src/composables/useIncrementalRows.js"
 import * as inlineFilters from "../src/composables/useInlineFilters.js"
 const reportExportModule = await import(new URL("../src/components/reports/reportExport.js", import.meta.url))
@@ -12,6 +13,8 @@ const deskReportModules = {
 	"../../composables/useSingleOptionAutofill.js": { getSingleLocationOptions: async () => ({}) },
 	"../common/LinkMultiSelectField.vue": () => null,
 	"../../api/frappe.js": { searchLinkQuery: async () => [] },
+	"./reportCellLink.js": reportCellLink,
+	"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
 }
 
 const configUrl = new URL("../src/components/reports/deskReportConfig.js", import.meta.url)

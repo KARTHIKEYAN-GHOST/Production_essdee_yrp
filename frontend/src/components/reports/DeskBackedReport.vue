@@ -15,7 +15,7 @@
 			<table class="erp-data-table report-table desk-report-table" data-column-layout="results" data-column-order>
 				<thead><tr><th v-for="column in columns" :key="column.key" :class="[cellAlign(column), cellTypeClass(column)]" :style="{ minWidth: `${column.width}px` }">{{ column.label }}</th></tr><ReportFilterRow :columns="columns" :filter="inlineFilter" /></thead>
 				<tbody>
-					<tr v-for="(row, index) in displayedRows" :key="index" :class="{ 'report-total-row': row.is_total_row }"><td v-for="(column, columnIndex) in columns" :key="column.key" :class="[cellAlign(column), cellTypeClass(column), cellToneClass(row, column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]">{{ stockCellValue(cellValue(row, column), column) }}<a v-if="column.fieldname === 'item_variant' && ledgerUrl(row)" class="desk-report-link" :href="ledgerUrl(row)" target="_blank" rel="noopener" title="Open Stock Ledger">Ledger</a></td></tr>
+					<tr v-for="(row, index) in displayedRows" :key="index" :class="{ 'report-total-row': row.is_total_row }"><template v-for="(column, columnIndex) in columns" :key="column.key"><td v-if="cellLinkTargets(row, column).length || (column.fieldname === 'item_variant' && ledgerUrl(row))" :class="[cellAlign(column), cellTypeClass(column), cellToneClass(row, column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]"><template v-if="cellLinkTargets(row, column).length"><template v-for="(target, targetIndex) in cellLinkTargets(row, column)" :key="`${target.doctype}:${target.name}:${targetIndex}`"><template v-if="targetIndex > 0">, </template><ReportDocumentLink :doctype="target.doctype" :name="target.name" :label="target.label" :current-path="currentWebPath" /></template></template><template v-else>{{ stockCellValue(cellValue(row, column), column) }}</template><a v-if="column.fieldname === 'item_variant' && ledgerUrl(row)" class="desk-report-link" :href="ledgerUrl(row)" target="_blank" rel="noopener" title="Open Stock Ledger">Ledger</a></td><td v-else :class="[cellAlign(column), cellTypeClass(column), cellToneClass(row, column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]">{{ stockCellValue(cellValue(row, column), column) }}</td></template></tr>
 					<tr v-if="unrenderedCount" ref="moreRowsSentinel" class="desk-report-more"><td class="report-cell--last-column" :colspan="columns.length"><div class="desk-report-more__inner"><span>Showing {{ renderedRows.length.toLocaleString() }} of {{ inlineFilter.filteredRows.value.length.toLocaleString() }} rows</span><Button label="Show more rows" size="small" severity="secondary" text @click="renderMoreRows" /></div></td></tr>
 				</tbody>
 			</table>
@@ -43,6 +43,8 @@ import DateField from "../common/DateField.vue"
 import LinkField from "../common/LinkField.vue"
 import LinkMultiSelectField from "../common/LinkMultiSelectField.vue"
 import { deskReportConfig, deskReportDefaults, deskReportQueryFilters } from "./deskReportConfig.js"
+import { normalizeWebPath, reportColumnLinkTarget } from "./reportCellLink.js"
+import ReportDocumentLink from "./ReportDocumentLink.vue"
 import { appliedFilterLabels, deskExportSource } from "./reportExport.js"
 import ReportColumnPicker from "./ReportColumnPicker.vue"
 import ReportFilterRow from "./ReportFilterRow.vue"
@@ -84,6 +86,20 @@ const displayedRows = computed(() => {
 	return unrenderedCount.value && last?.is_total_row ? [...renderedRows.value, last] : renderedRows.value
 })
 const ledgerUrl = row => config.ledgerUrl?.(row, activeFilters.value || filters) || ""
+const currentWebPath = computed(() => normalizeWebPath(route?.path))
+
+function cellLinkTargets(row, column) {
+	if (!row || row.is_total_row) return []
+	const raw = cellValue(row, column)
+	const override = config.cellLinks?.(column, row, currentWebPath.value)
+	if (override !== undefined) {
+		if (!override) return []
+		return Array.isArray(override) ? override : [override]
+	}
+	const target = reportColumnLinkTarget(column, row, raw, currentWebPath.value)
+	if (!target) return []
+	return [{ ...target, label: stockCellValue(raw, column) }]
+}
 // Supplier limits Warehouse to its own locations.
 function fieldFilters(field) {
 	if (config.supplierWarehouse && field.fieldname === "warehouse") return filters.supplier ? { supplier: filters.supplier, disabled: 0 } : { disabled: 0 }

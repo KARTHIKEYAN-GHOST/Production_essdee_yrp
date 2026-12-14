@@ -10,7 +10,7 @@
 			</template>
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
 			
-			<section v-for="group in itemGroups" :key="group.item" class="finishing-stack"><h3>{{ group.item }}</h3>
+			<section v-for="group in itemGroups" :key="group.item" class="finishing-stack"><h3><ReportDocumentLink doctype="Item" :name="group.item" /></h3>
 			<PlanningReportTable title="Month-wise Detail" :columns="columns" :rows="group.rows" :cell-align="cellAlign" :formatted-cell="formattedCell" />
 			</section>
 		</ReportShell>
@@ -21,6 +21,7 @@
 <script setup>
 import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefill.js"
 import { computed, reactive, ref, watch } from "vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import ReportRunStatus from "../../../components/reports/ReportRunStatus.vue"
 import { useWebReport } from "../../../composables/useWebReport.js"

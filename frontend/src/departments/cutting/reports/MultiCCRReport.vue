@@ -23,17 +23,41 @@
 		</template>
 
 		<section class="selection-summary">
-			<div><span>Requested lots</span><p>{{ selected.lots.length ? selected.lots.join(", ") : "Category / item selection" }}</p></div>
-			<div><span>Returned lots</span><p>{{ result.output_lots?.join(", ") || "—" }}</p></div>
-			<div><span>Requested items</span><p>{{ selected.items.length ? selected.items.join(", ") : "Category / lot selection" }}</p></div>
-			<div><span>Returned items</span><p>{{ result.output_items?.join(", ") || "—" }}</p></div>
+			<div>
+				<span>Requested lots</span>
+				<p>
+					<template v-if="selected.lots.length"><template v-for="(lot, index) in selected.lots" :key="lot"><template v-if="index">, </template><ReportDocumentLink doctype="SD YRP Lot" :name="lot" /></template></template>
+					<template v-else>Category / item selection</template>
+				</p>
+			</div>
+			<div>
+				<span>Returned lots</span>
+				<p>
+					<template v-if="result.output_lots?.length"><template v-for="(lot, index) in result.output_lots" :key="lot"><template v-if="index">, </template><ReportDocumentLink doctype="SD YRP Lot" :name="lot" /></template></template>
+					<template v-else>—</template>
+				</p>
+			</div>
+			<div>
+				<span>Requested items</span>
+				<p>
+					<template v-if="selected.items.length"><template v-for="(item, index) in selected.items" :key="item"><template v-if="index">, </template><ReportDocumentLink doctype="Item" :name="item" /></template></template>
+					<template v-else>Category / lot selection</template>
+				</p>
+			</div>
+			<div>
+				<span>Returned items</span>
+				<p>
+					<template v-if="result.output_items?.length"><template v-for="(item, index) in result.output_items" :key="item"><template v-if="index">, </template><ReportDocumentLink doctype="Item" :name="item" /></template></template>
+					<template v-else>—</template>
+				</p>
+			</div>
 		</section>
 
 		<section class="report-section">
 			<header class="erp-section-header"><div><p>Consolidated</p><h3>Style-wise summary</h3></div><span class="erp-count-badge">{{ itemEntries.length }} styles</span></header>
 			<div class="summary-stack">
 				<details v-for="([itemName, item], index) in itemEntries" :key="itemName" class="summary-card" :open="index === 0">
-					<summary><span><strong>{{ itemName }}</strong><small>{{ number(item.total_qty) }} completed pieces</small></span><i class="pi pi-chevron-down" /></summary>
+					<summary><span><strong><ReportDocumentLink doctype="Item" :name="itemName" stop-propagation /></strong><small>{{ number(item.total_qty) }} completed pieces</small></span><i class="pi pi-chevron-down" /></summary>
 					<div class="summary-card__body">
 						<CompletionMatrix :groups="item.completed_json || []" :total-qty="item.total_qty" :average-piece-weight="item.average_piece_weight_by_colour || {}" :average-required-weight="item.average_required_weight_by_colour || {}" show-averages />
 						<div class="subsection-label"><span>Cloth consumption</span><span class="erp-count-badge">{{ item.cloth_details?.length || 0 }}</span></div>
@@ -47,10 +71,10 @@
 			<header class="erp-section-header"><div><p>Traceability</p><h3>Lot-wise cutting detail</h3></div><span class="erp-count-badge">{{ lotEntries.length }} lots</span></header>
 			<div class="summary-stack">
 				<details v-for="([lotName, lot], index) in lotEntries" :key="lotName" class="summary-card" :open="index === 0">
-					<summary><span><strong>{{ lotName }}</strong><small>{{ lot.item }} · {{ number(lot.total_qty) }} pieces</small></span><i class="pi pi-chevron-down" /></summary>
+					<summary><span><strong><ReportDocumentLink doctype="SD YRP Lot" :name="lotName" stop-propagation /></strong><small><ReportDocumentLink v-if="lot.item" doctype="Item" :name="lot.item" stop-propagation /> · {{ number(lot.total_qty) }} pieces</small></span><i class="pi pi-chevron-down" /></summary>
 					<div class="summary-card__body">
 						<section v-for="(group, groupIndex) in lot.panel_groups || []" :key="`${group.cutting_plan}-${groupIndex}`" class="panel-group">
-							<div class="subsection-label"><span>{{ group.panels || "Panel group" }}</span><small>{{ group.cutting_plan }}</small></div>
+							<div class="subsection-label"><span>{{ group.panels || "Panel group" }}</span><small><ReportDocumentLink v-if="group.cutting_plan" doctype="SD YRP Cutting Plan" :name="group.cutting_plan" /></small></div>
 							<div class="erp-table-wrap"><table class="erp-data-table report-table panel-group-table"><thead><tr><th class="report-cell--num">#</th><th class="report-cell--text">Colour</th><th class="report-cell--text">Cloth type</th><th class="erp-number report-cell--num">Received wt.</th><th class="erp-number report-cell--num">Used wt.</th><th class="erp-number report-cell--num">Balance wt.</th><th v-for="size in group.sizes || []" :key="size" class="erp-number report-cell--num">{{ size }}</th><th class="erp-number report-cell--num">Total</th><th class="erp-number report-cell--num">Piece wt.</th><th class="erp-number report-cell--num">Required wt.</th></tr></thead><tbody>
 								<tr v-for="(row, rowIndex) in group.rows || []" :key="rowIndex"><td class="report-cell--num">{{ rowIndex + 1 }}</td><td class="report-cell--text">{{ row.colour || "—" }}</td><td class="report-cell--text">{{ row.cloth_type || "—" }}</td><td class="erp-number report-cell--num">{{ number(row.received_weight, 3) }}</td><td class="erp-number report-cell--num">{{ number(row.used_weight, 3) }}</td><td class="erp-number report-cell--num">{{ number(row.balance_weight, 3) }}</td><td v-for="size in group.sizes || []" :key="size" class="erp-number report-cell--num">{{ quantity(row.sizes?.[size]) }}</td><td class="erp-number report-cell--num">{{ quantity(row.total_pieces) }}</td><td class="erp-number report-cell--num">{{ number(row.piece_weight, 4) }}</td><td class="erp-number report-cell--num report-cell--last-column">{{ number(row.required_weight, 4) }}</td></tr>
 								<tr class="report-total-row"><td></td><td class="report-cell--text">Total</td><td></td><td class="erp-number report-cell--num">{{ number(group.totals?.received_weight, 3) }}</td><td class="erp-number report-cell--num">{{ number(group.totals?.used_weight, 3) }}</td><td class="erp-number report-cell--num">{{ number(group.totals?.balance_weight, 3) }}</td><td v-for="size in group.sizes || []" :key="size" class="erp-number report-cell--num">{{ quantity(group.totals?.sizes?.[size]) }}</td><td class="erp-number report-cell--num">{{ quantity(group.totals?.total_pieces) }}</td><td class="erp-number report-cell--num">{{ number(group.totals?.piece_weight, 4) }}</td><td class="erp-number report-cell--num report-cell--last-column">{{ number(group.totals?.required_weight, 4) }}</td></tr>
@@ -83,6 +107,7 @@ import LinkField from "../../../components/common/LinkField.vue"
 import AsyncLinkMultiSelect from "./AsyncLinkMultiSelect.vue"
 import ClothTable from "./ClothTable.vue"
 import CompletionMatrix from "./CompletionMatrix.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import PasteListDialog from "../../../components/reports/PasteListDialog.vue"
 import { mergeNames } from "../../../components/reports/pasteValues.js"
@@ -154,7 +179,7 @@ useReportQueryPrefill(filters, ["lots", "items"], () => { filters.category = "";
 	border-bottom: 0;
 }
 
-.selection-summary span {
+.selection-summary > div > span {
 	color: var(--erp-text-muted);
 	font-size: var(--erp-font-size-min);
 	font-weight: 800;
@@ -214,7 +239,7 @@ useReportQueryPrefill(filters, ["lots", "items"], () => { filters.category = "";
 	display: none;
 }
 
-.summary-card summary span {
+.summary-card summary > span {
 	display: grid;
 	min-width: 0;
 	gap: 2px;

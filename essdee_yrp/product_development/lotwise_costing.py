@@ -26,6 +26,17 @@ TEMPLATE_TABLES = {
 	"other_costs_template": ("other_costs", "Other"),
 }
 BREAKUP_TABLES = ("cmt", "packing_materials", "trims")
+PER_PIECE_FIELDS = (
+	"total_selling_value",
+	"total_weight",
+	"total_cloth_value",
+	"production_cost",
+	"total_trade_discount",
+	"total_other_cost",
+	"gst_value",
+	"cost_price",
+	"profit",
+)
 
 
 def calculate_all(doc) -> None:
@@ -96,6 +107,11 @@ def calculate_totals(doc) -> None:
 	doc.profit = selling - doc.cost_price
 	doc.profit_percent = divide(doc.profit, doc.cost_price) * 100
 	doc.profit_percent_markdown = divide(doc.profit, selling) * 100
+
+
+def per_piece_totals(doc) -> dict[str, float]:
+	"""Whole-sheet totals divided by Total Qty; 0 when Total Qty is 0."""
+	return {field: divide(doc.get(field), doc.total_qty) for field in PER_PIECE_FIELDS}
 
 
 def size_rows(sizes: list[str], prices: list) -> list[dict]:

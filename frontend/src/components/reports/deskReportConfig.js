@@ -1,3 +1,5 @@
+import { isWebReportLinkable, splitWebLinkTargets } from "./reportCellLink.js"
+
 const link = (fieldname, label, options) => ({ fieldname, label, fieldtype: "Link", options })
 const date = (fieldname, label) => ({ fieldname, label, fieldtype: "Date", reqd: 1 })
 const select = (fieldname, label, values, extra = {}) => ({ fieldname, label, fieldtype: "Select",
@@ -28,11 +30,22 @@ export function purchaseAuditLedgerUrl(row, filters) {
 
 const PURCHASE_AUDIT_ITEM_QUERY = "essdee_yrp.essdee_yrp.report.sd_yrp_purchase_audit_report.sd_yrp_purchase_audit_report.item_query"
 const purchaseAuditItemGroups = filters => ({ item_group: filters.item_group || [] })
+const SUPPLIER_DESTINATION_VOUCHERS = new Set(["YRP Delivery Challan", "YRP Goods Received Note"])
+
+const webLink = (doctype, name, label, currentPath) => (
+	isWebReportLinkable(doctype, name, currentPath)
+		? { doctype, name: String(name).trim(), label: label || String(name).trim() }
+		: null
+)
 
 export const deskReportConfig = {
 	// `query` searches through the Desk get_query method; `clears` resets fields when this one changes, like Desk on_change.
 	"purchase-audit-report": {
 		title: "Purchase Audit Report", supplierWarehouse: true, ledgerUrl: purchaseAuditLedgerUrl,
+		cellLinks(column, row, currentPath) {
+			if (row?.is_total_row || column.kind === "linked" || column.fieldname !== "suppliers") return undefined
+			return splitWebLinkTargets("Supplier", row.suppliers, currentPath)
+		},
 		filters: [date("from_date", "From Date"), date("to_date", "To Date"), link("supplier", "Supplier", "Supplier"),
 			link("warehouse", "Warehouse", "Warehouse"),
 			{ fieldname: "item", label: "Item", fieldtype: "MultiSelectList", options: "Item", query: PURCHASE_AUDIT_ITEM_QUERY, queryFilters: purchaseAuditItemGroups },
@@ -54,6 +67,12 @@ export const deskReportConfig = {
 	},
 	"purchase-order-itemwise": {
 		title: "Purchase Order Itemwise", dateDefaults: "none",
+		cellLinks(column, row, currentPath) {
+			if (row?.is_total_row || column.kind === "linked") return undefined
+			if (column.fieldname === "supplier_name") return webLink("Supplier", row.supplier, row.supplier_name, currentPath)
+			if (column.fieldname === "delivery_location_name") return webLink("Supplier", row.delivery_location, row.delivery_location_name, currentPath)
+			return undefined
+		},
 		filters: [link("item", "Item", "Item"), link("supplier", "Supplier", "Supplier"),
 			link("purchase_order", "Purchase Order", "Purchase Order"), link("delivery_location", "Delivery Location", "Supplier"),
 			link("lot", "Lot", "SD YRP Lot"),
@@ -66,6 +85,17 @@ export const deskReportConfig = {
 	},
 	"lot-consumption-report": {
 		title: "Lot Consumption Report",
+		cellLinks(column, row, currentPath) {
+			if (row?.is_total_row || column.kind === "linked") return undefined
+			// from_warehouse is sle.warehouse (a Warehouse ID); to_warehouse is only guaranteed to be a Supplier for DC/GRN.
+			if (column.fieldname === "from_warehouse") return null
+			if (column.fieldname === "to_warehouse") {
+				return SUPPLIER_DESTINATION_VOUCHERS.has(row.voucher_type)
+					? webLink("Supplier", row.to_warehouse, row.to_warehouse, currentPath)
+					: null
+			}
+			return undefined
+		},
 		filters: [{ ...link("lot", "Lot", "SD YRP Lot"), reqd: 1 }, date("start_date", "Start Date"),
 			date("end_date", "End Date"), { ...link("item_group", "Item Group", "Item Group"), reqd: 1 }],
 	},
@@ -91,12 +121,23 @@ export const deskReportConfig = {
 	},
 	"lot-wise-stock-ageing": {
 		title: "Lot Wise Stock Ageing",
+		cellLinks(column, row, currentPath) {
+			if (row?.is_total_row || column.kind === "linked") return undefined
+			if (column.fieldname === "item_name") return webLink("Item", row.item_name, row.item_name, currentPath)
+			// SQL selects sle.warehouse (a Warehouse ID, not guaranteed to match a Supplier docname).
+			if (column.fieldname === "warehouse") return null
+			return undefined
+		},
 		filters: [date("to_date", "As On Date"), link("warehouse", "Warehouse", "Supplier"), link("lot", "Lot", "SD YRP Lot"),
 			link("item", "Item Variant", "Item"), link("parent_item", "Item", "Item"), link("brand", "Brand", "Brand"), ...ageingRanges(),
 			{ fieldname: "show_warehouse_wise_stock", label: "Show Warehouse-wise Stock", fieldtype: "Check", default: 0 }],
 	},
 	"stock-ageing": {
 		title: "YRP Stock Ageing",
+		cellLinks(column, row, currentPath) {
+			if (row?.is_total_row || column.kind === "linked" || column.fieldname !== "item_name") return undefined
+			return webLink("Item", row.item_name, row.item_name, currentPath)
+		},
 		filters: [date("to_date", "As On Date"), link("warehouse", "Warehouse", "Supplier"),
 			link("item", "Item Variant", "Item"), link("parent_item", "Item", "Item"), ...ageingRanges(),
 			{ fieldname: "show_warehouse_wise_stock", label: "Show Warehouse Wise Stock", fieldtype: "Check", default: 1 }],
@@ -127,6 +168,12 @@ export const deskReportConfig = {
 	},
 	"stock-reconciliation-report": {
 		title: "Stock Reconciliation Report", dateDefaults: "previous-month",
+		cellLinks(column, row) {
+			if (row?.is_total_row || column.kind === "linked") return undefined
+			// SQL aliases l.warehouse AS supplier (a Warehouse ID, not guaranteed to match a Supplier docname).
+			if (column.fieldname === "supplier") return null
+			return undefined
+		},
 		filters: [date("from_date", "From Date"), date("to_date", "To Date"), link("item", "Item", "Item"), link("item_variant", "Item Variant", "Item"),
 			link("lot", "Lot", "SD YRP Lot"), link("supplier", "Supplier", "Supplier")],
 	},

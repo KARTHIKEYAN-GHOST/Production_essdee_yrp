@@ -220,3 +220,48 @@ class TestLotwiseCosting(IntegrationTestCase):
 				with self.assertRaisesRegex(frappe.ValidationError, f"not a {expected_type} template"):
 					doc.run_method("validate")
 				self.assertEqual(doc.other_costs[0].costing_name, "Edited")
+
+	def test_per_piece_totals_divide_each_total_by_total_qty(self):
+		doc = make_doc(
+			gst=5,
+			qty_rate_chart=[
+				{"size": "S", "qty": 10, "rate": 200, "weight": 0.2},
+				{"size": "M", "qty": 10, "rate": 220},
+			],
+			cloth_value=[{"yarn": "Cotton", "qty": 4, "rate": 380}],
+			cmt=[{"costing_name": "Stitch", "cost": 20}],
+			trade_discounts=[{"costing_name": "Trade", "based_on": "Total Value", "rate": 10}],
+			other_costs=[{"costing_name": "Freight", "based_on": "Total Qty", "rate": 1}],
+		)
+		lotwise_costing.calculate_all(doc)
+		before = doc.as_dict()
+		per_piece = lotwise_costing.per_piece_totals(doc)
+		self.assertEqual(set(per_piece), set(lotwise_costing.PER_PIECE_FIELDS))
+		for field in lotwise_costing.PER_PIECE_FIELDS:
+			self.assertAlmostEqual(per_piece[field], doc.get(field) / 20, msg=field)
+		self.assertAlmostEqual(per_piece["production_cost"], 96)
+		self.assertAlmostEqual(per_piece["total_trade_discount"], 21)
+		self.assertAlmostEqual(per_piece["cost_price"], doc.avg_cost_per_piece)
+		self.assertEqual(doc.as_dict(), before)
+
+	def test_per_piece_totals_leave_rates_quantities_and_percents_alone(self):
+		for field in (
+			"total_qty",
+			"cloth_value_per_piece",
+			"production_cost_per_piece",
+			"avg_cost_per_piece",
+			"avg_rate_per_piece",
+			"profit_percent",
+			"profit_percent_markdown",
+		):
+			self.assertNotIn(field, lotwise_costing.PER_PIECE_FIELDS)
+
+	def test_per_piece_totals_are_zero_when_qty_is_zero(self):
+		doc = make_doc(
+			qty_rate_chart=[{"size": "S", "qty": 0, "rate": 100}],
+			cloth_value=[{"yarn": "Cotton", "qty": 4, "rate": 380}],
+			other_costs=[{"costing_name": "Fixed", "based_on": "Production Cost", "rate": 5}],
+		)
+		lotwise_costing.calculate_all(doc)
+		self.assertGreater(doc.production_cost, 0)
+		self.assertEqual(set(lotwise_costing.per_piece_totals(doc).values()), {0})

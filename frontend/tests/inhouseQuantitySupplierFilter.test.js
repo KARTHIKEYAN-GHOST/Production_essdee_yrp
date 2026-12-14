@@ -13,6 +13,7 @@ async function mountReport(query = {}) {
 		"../../../components/reports/ReportShell.vue": Vue.defineComponent({ emits: ["generate", "reset"], setup: (_props, { slots, emit }) => () => Vue.h("report-shell", {
 			onGenerate: () => emit("generate"), onReset: () => emit("reset"),
 		}, slots.filters?.()) }),
+		"../../../components/reports/ReportDocumentLink.vue": (props) => Vue.h("a", props, String(props.label ?? props.name ?? "")),
 		"../../../components/reports/ReportRunStatus.vue": () => null,
 		"../../../composables/useWebReport.js": { useWebReport: () => ({
 			sourceColumns: empty(), sourceRows: empty(), activeFilters: Vue.ref(null), payload: Vue.ref(null),

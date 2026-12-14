@@ -26,7 +26,10 @@
 						</thead>
 						<tbody>
 							<tr v-for="(row, index) in inlineFilter.filteredRows.value" :key="index" :class="{ 'report-total-row': row.is_total_row }">
-								<td v-for="column in columns" :key="column.key" :class="cellClass(column, row)" :style="frozenStyle(column, false)">{{ formattedCell(column, row) }}</td>
+								<td v-for="column in columns" :key="column.key" :class="cellClass(column, row)" :style="frozenStyle(column, false)">
+									<ReportDocumentLink v-if="cellLink(column, row)" :doctype="cellLink(column, row).doctype" :name="cellLink(column, row).name" :label="formattedCell(column, row)" :current-path="currentPath" />
+									<template v-else>{{ formattedCell(column, row) }}</template>
+								</td>
 							</tr>
 						</tbody>
 					</table>
@@ -40,6 +43,7 @@
 <script setup>
 import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefill.js"
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
+import { useRoute } from "vue-router"
 
 import { cellTypeClass } from "../../../composables/reportColumns.js"
 import { useInlineFilters } from "../../../composables/useInlineFilters.js"
@@ -48,7 +52,9 @@ import { useReportColumns } from "../../../composables/useReportColumns.js"
 import { useWebReport } from "../../../composables/useWebReport.js"
 import LinkField from "../../../components/common/LinkField.vue"
 import ReportColumnPicker from "../../../components/reports/ReportColumnPicker.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportFilterRow from "../../../components/reports/ReportFilterRow.vue"
+import { normalizeWebPath, reportColumnLinkTarget } from "../../../components/reports/reportCellLink.js"
 import { finishingPlanFormFilters } from "../../../components/reports/reportFilterState.js"
 import ReportRunStatus from "../../../components/reports/ReportRunStatus.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
@@ -57,6 +63,8 @@ import { formatQuantity } from "../finishingViews.js"
 import FinishingReportHeading from "./FinishingReportHeading.vue"
 import { FROZEN_COLUMNS, formatReportCell, frozenColumnOffsets, reportCellTone } from "./finishingReports.js"
 
+const route = useRoute()
+const currentPath = computed(() => normalizeWebPath(route?.path))
 const filters = reactive(defaultFilters())
 const period = ref("")
 const table = ref(null)
@@ -91,6 +99,7 @@ function cellClass(column, row) {
 
 function isFrozen(column) { return column.kind === "base" && FROZEN_COLUMNS.includes(column.fieldname) }
 function formattedCell(column, row) { return formatReportCell(column, { [column.fieldname]: cellValue(row, column) }) }
+function cellLink(column, row) { return reportColumnLinkTarget(column, row, cellValue(row, column), currentPath.value) }
 
 function frozenStyle(column, header) {
 	if (!isFrozen(column)) return {}

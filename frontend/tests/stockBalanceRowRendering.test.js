@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { resolve } from "node:path"
 import test from "node:test"
 import { FilterService } from "@primevue/core/api"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import * as reportExport from "../src/components/reports/reportExport.js"
 import * as filterState from "../src/components/reports/reportFilterState.js"
 import { cellAlign, reconcileReportLayout, reportCellValue } from "../src/composables/reportColumns.js"
@@ -19,8 +20,11 @@ const stockRows = (count) => Array.from({ length: count }, (_, index) => ({ item
 function mountReport(sourceRows, reportColumns = columns) {
 	const sourceColumns = Vue.ref(reportColumns)
 	const report = loadComponent(resolve(import.meta.dirname, "../src/components/reports/StockBalanceReport.vue"), {
+		"vue-router": { useRoute: () => ({ path: "/fabric-store/reports" }) },
 		"primevue/button": Button, "@primevue/core/api": { FilterService },
 		"../common/DateField.vue": control, "../common/LinkField.vue": control, "../common/MultiSelectField.vue": control,
+		"./reportCellLink.js": reportCellLink,
+		"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
 		"./ReportShell.vue": (props, { slots }) => Vue.h("report-shell", props, [slots.metrics?.(), slots.default?.()]),
 		"./ReportColumnPicker.vue": control, "./ReportRunStatus.vue": control,
 		"./reportExport.js": reportExport, "./reportFilterState.js": filterState,

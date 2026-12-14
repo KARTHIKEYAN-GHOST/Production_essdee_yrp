@@ -177,7 +177,13 @@ def get_work_order_pending_report(
 				t1.name AS work_order,
 				t1.lot,
 				t1.process_name,
+				COALESCE(t1.supplier, '') AS supplier,
 				COALESCE(t1.supplier_name, t3.supplier_name, t1.supplier, '') AS supplier_name,
+				CASE
+					WHEN COALESCE(t1.includes_packing, 0) = 1
+						THEN COALESCE(t1.item, '')
+					ELSE COALESCE(i.name, NULLIF(iv.variant_of, ''), iv.name, '')
+				END AS item,
 				CASE
 					WHEN COALESCE(t1.includes_packing, 0) = 1
 						THEN COALESCE(t1.item, '')
@@ -240,6 +246,11 @@ def get_work_order_pending_report(
 				t1.supplier,
 				t1.supplier_name,
 				t3.supplier_name,
+				CASE
+					WHEN COALESCE(t1.includes_packing, 0) = 1
+						THEN COALESCE(t1.item, '')
+					ELSE COALESCE(i.name, NULLIF(iv.variant_of, ''), iv.name, '')
+				END,
 				CASE
 					WHEN COALESCE(t1.includes_packing, 0) = 1
 						THEN COALESCE(t1.item, '')

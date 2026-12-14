@@ -6,7 +6,7 @@
 				<div class="common-field"><label for="item-summary-items">Item</label><MultiSelect input-id="item-summary-items" v-model="filters.items" :options="options.items" aria-label="Item" placeholder="Choose Items" :max-selected-labels="1" filter fluid :disabled="loading || optionsLoading || !optionsReady" /></div>
 			</template>
 			<article v-for="(group, index) in data.groups || []" :key="index" class="item-summary-group">
-				<h2>{{ group.item }} · {{ group.lot }}</h2>
+				<h2><ReportDocumentLink doctype="Item" :name="group.item" /> · <ReportDocumentLink doctype="SD YRP Lot" :name="group.lot" /></h2>
 				<SewingReportMatrix :label="`${group.item} ${group.lot} quantities by date and input stage`" :columns="columns(group)" :rows="rows(group)" />
 			</article>
 		</ReportShell>
@@ -20,6 +20,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { getSewingItemSummary, getSewingItemSummaryOptions } from "../../../api/sewing.js"
 import MultiSelectField from "../../../components/common/MultiSelectField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import SewingReportMatrix from "../components/SewingReportMatrix.vue"
 import { useSewingContext } from "../useSewingContext.js"
