@@ -31,6 +31,21 @@ SNAPSHOT_FIELDS = (
 CUTTING_FIELDS = (*INPUT_FIELDS, *SNAPSHOT_FIELDS)
 
 
+def is_allocation_edit_user() -> bool:
+	"""The session user is the T and A Settings Allocation Edit User, the one user who edits the cutting sheets' Serial No
+	and Finishing Allocation Starts; blank means nobody."""
+	user = frappe.db.get_single_value(SETTINGS, "allocation_edit_user")
+	return bool(user) and user == frappe.session.user
+
+
+def check_allocation_edit_user(field_label: str):
+	if not is_allocation_edit_user():
+		frappe.throw(
+			_("Only the Allocation Edit User of T and A Settings can edit {0}.").format(_(field_label)),
+			frappe.PermissionError,
+		)
+
+
 def get_cutting_calendar(cutting_type: str):
 	"""The cutting type's Work Station leave days, else the Cutting Holiday List, else the Company's."""
 	work_station = frappe.db.get_single_value(SETTINGS, CUTTING_WORK_STATION_FIELDS[cutting_type])

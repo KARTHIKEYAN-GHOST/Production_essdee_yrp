@@ -3,7 +3,12 @@
 import frappe
 from frappe import _
 
-from essdee_yrp.cutting_allocation.allocation import CUTTING_FIELDS, get_pending_qty, get_queue_starts
+from essdee_yrp.cutting_allocation.allocation import (
+	CUTTING_FIELDS,
+	get_pending_qty,
+	get_queue_starts,
+	is_allocation_edit_user,
+)
 from essdee_yrp.time_and_action.create import LOT, PRODUCTION_ORDER, TIME_AND_ACTION
 from essdee_yrp.time_and_action.lot_progress import LotProgress
 from essdee_yrp.time_and_action.work_order_dates import get_lot_cut_quantities
@@ -75,6 +80,7 @@ def get_time_and_action_sheet(
 	return {
 		**payload,
 		"can_edit_cutting": bool(frappe.has_permission(TIME_AND_ACTION, "write")),
+		"can_edit_allocation": is_allocation_edit_user(),
 	}
 
 

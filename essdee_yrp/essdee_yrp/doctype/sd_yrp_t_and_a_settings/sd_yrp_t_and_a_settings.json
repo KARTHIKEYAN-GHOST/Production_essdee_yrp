@@ -14,6 +14,7 @@
   "assigned_person_editer_role",
   "t_and_a_admin_role",
   "step_editor_role",
+  "allocation_edit_user",
   "cutting_holiday_list",
   "machine_cutting_work_station",
   "manual_cutting_work_station"
@@ -71,6 +72,12 @@
    "options": "Role"
   },
   {
+   "fieldname": "allocation_edit_user",
+   "fieldtype": "Link",
+   "label": "Allocation Edit User",
+   "options": "User"
+  },
+  {
    "fieldname": "cutting_holiday_list",
    "fieldtype": "Link",
    "label": "Cutting Holiday List",
@@ -96,7 +103,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 18:00:00.000000",
+ "modified": "2026-12-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP T and A Settings",

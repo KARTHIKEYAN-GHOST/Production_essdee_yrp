@@ -156,6 +156,29 @@ def get_start_values(values) -> dict:
 	return {"is_start_auto": 0, "start_date": getdate(values["start_date"])}
 
 
+def has_start_edits(doc, rows) -> bool:
+	"""A /web save types, changes or clears a row's Start."""
+	existing = {row.name: row for row in doc.rows}
+	for values in rows:
+		start = get_start_values(values)
+		row = existing.get(values.get("name"))
+		stored = (
+			{"is_start_auto": 0, "start_date": getdate(row.start_date)}
+			if row and has_manual_start(row)
+			else {"is_start_auto": 1}
+		)
+		if start and start != stored:
+			return True
+	return False
+
+
+def is_reordered(doc, rows) -> bool:
+	"""A /web save puts the unit's existing rows in another order (a drag)."""
+	sent = [values.get("name") for values in rows]
+	stored = [row.name for row in doc.rows if row.name in sent]
+	return [name for name in sent if name in stored] != stored
+
+
 def merge_lot_rows(doc, lot, keep_first=True):
 	"""Undo a split here: the Lot's first row (when `keep_first`) stays at its position as the full-lot row
 	with a blank quantity; the Lot's other rows are removed."""

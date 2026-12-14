@@ -20,6 +20,7 @@ from essdee_yrp.time_and_action.testing import (
 	add_cutting_plan,
 	make_lot,
 	make_master,
+	use_allocation_edit_user,
 	use_company_holidays,
 )
 
@@ -84,6 +85,7 @@ def payload_rows(doc):
 class TestFinishingAllocation(TimeAndActionTestCase):
 	def setUp(self):
 		use_company_holidays([])
+		use_allocation_edit_user()
 		self.big, self.small, self.other = planned_lot(24000), planned_lot(1200), planned_lot(6000)
 
 	def allocation(self):

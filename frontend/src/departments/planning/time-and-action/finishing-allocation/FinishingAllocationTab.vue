@@ -22,6 +22,7 @@
 			:key="unit.allocation.name"
 			:unit="unit"
 			:can-write="canWrite"
+			:can-edit-allocation="canEditAllocation"
 			:drag="drag"
 			:layout="layout"
 			@filters="updateLayout({ ...layout, filters: $event })"
@@ -64,6 +65,7 @@ const SAVE_DELAY_MS = 600
 const confirm = useConfirm()
 const units = ref([])
 const canWrite = ref(false)
+const canEditAllocation = ref(false)
 const canCreate = ref(false)
 const loading = ref(false)
 const loadError = ref("")
@@ -91,6 +93,7 @@ async function load() {
 	try {
 		const payload = await getAllocations()
 		canWrite.value = Boolean(payload?.can_write)
+		canEditAllocation.value = Boolean(payload?.can_edit_allocation)
 		canCreate.value = Boolean(payload?.can_create)
 		units.value = (payload?.allocations || []).map(toUnit)
 		unassigned.lots = payload?.unassigned || []

@@ -2,7 +2,9 @@
 
 import frappe
 from frappe import _
+from frappe.utils import getdate
 
+from essdee_yrp.cutting_allocation.allocation import check_allocation_edit_user, is_allocation_edit_user
 from essdee_yrp.finishing_allocation.allocation import (
 	ALLOCATION,
 	ALLOCATION_ROW,
@@ -10,6 +12,8 @@ from essdee_yrp.finishing_allocation.allocation import (
 	get_allocation_view,
 	get_other_rows,
 	get_start_values,
+	has_start_edits,
+	is_reordered,
 	merge_lot_rows,
 	schedule_allocation,
 )
@@ -29,6 +33,7 @@ def get_allocations() -> dict:
 	return {
 		"can_write": bool(frappe.has_permission(ALLOCATION, "write")),
 		"can_create": bool(frappe.has_permission(ALLOCATION, "create")),
+		"can_edit_allocation": is_allocation_edit_user(),
 		"allocations": [get_allocation_view(frappe.get_doc(ALLOCATION, name)) for name in names],
 		"unassigned": get_unassigned(listed),
 		"pending_counts": get_pending_counts(listed),
@@ -110,9 +115,11 @@ def save_allocation(
 	start_date: str | None = None,
 	holiday_list: str | None = None,
 ) -> dict:
-	"""Replace the rows (order = priority) and editable fields; rows left out are removed."""
+	"""Replace the rows (order = priority) and editable fields; rows left out are removed. Starts and the row order are
+	the Allocation Edit User's alone."""
 	doc = get_latest(name, modified)
-	if start_date:
+	if start_date and (not doc.start_date or getdate(start_date) != getdate(doc.start_date)):
+		check_allocation_edit_user("Start")
 		doc.start_date = start_date
 	if holiday_list is not None:
 		doc.holiday_list = holiday_list or None
@@ -127,7 +134,8 @@ def move_row(
 	source: str, row: str, target: str, index: int, source_modified: str, target_modified: str
 ) -> dict:
 	"""Move one row to `index` of another unit's allocation; both units recompute in one transaction.
-	The moved row's typed Start is dropped: it chains in its new unit."""
+	The moved row's typed Start is dropped: it chains in its new unit. A drag, so the Allocation Edit User's alone."""
+	check_allocation_edit_user("the row order")
 	source_doc, target_doc = get_latest(source, source_modified), get_latest(target, target_modified)
 	moving = next((item for item in source_doc.rows if item.name == row), None)
 	if not moving:
@@ -251,6 +259,10 @@ def get_latest(name, modified):
 def set_rows(doc, rows):
 	"""Rows in the given order; existing rows keep their stored dates and frozen dispatch date. A row's typed Start
 	(is_start_auto 0) is kept; a cleared one goes back to the chain."""
+	if has_start_edits(doc, rows):
+		check_allocation_edit_user("Start")
+	if is_reordered(doc, rows):
+		check_allocation_edit_user("the row order")
 	existing = {row.name: row for row in doc.rows}
 	doc.set("rows", [])
 	for values in rows:

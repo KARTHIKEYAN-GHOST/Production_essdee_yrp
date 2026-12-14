@@ -20,6 +20,7 @@
 			:rows="displayed"
 			:today="today"
 			:can-edit="canEdit"
+			:can-edit-serial-no="canEditSerialNo"
 			:save-state="saveState"
 			:filters="layout.filters"
 			:sorts="layout.sorts"
@@ -57,6 +58,7 @@ const props = defineProps({
 	steps: { type: Array, required: true },
 	today: { type: String, required: true },
 	canEdit: Boolean,
+	canEditSerialNo: Boolean,
 	loading: Boolean,
 	saveState: { type: Object, default: () => ({}) },
 })
