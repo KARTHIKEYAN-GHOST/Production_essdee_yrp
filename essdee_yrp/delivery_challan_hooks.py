@@ -9,6 +9,10 @@ from essdee_yrp.cloth_execution import (
 	get_supported_execution_route,
 	qualifies_cloth_transaction,
 )
+from essdee_yrp.secondary_uom.returns import (
+	get_return_secondary_quantities,
+	set_return_secondary_quantities,
+)
 
 
 @frappe.whitelist()
@@ -18,10 +22,14 @@ def create_return_grn(doc_name, items, received_type=None, cut_panel_movement=No
 		create_return_grn as create_base_return_grn,
 	)
 
+	items = frappe.parse_json(items) if isinstance(items, str) else items
+	secondary_quantities = get_return_secondary_quantities(doc_name, items)
 	name = create_base_return_grn(doc_name, items, received_type)
-	if cut_panel_movement:
+	if cut_panel_movement or secondary_quantities:
 		grn = frappe.get_doc("YRP Goods Received Note", name)
-		grn.cut_panel_movement = cut_panel_movement
+		if cut_panel_movement:
+			grn.cut_panel_movement = cut_panel_movement
+		set_return_secondary_quantities(grn, secondary_quantities)
 		grn.save()
 	return name
 

@@ -39,6 +39,7 @@ from essdee_yrp.fabric_store.documents.common import (
 	send_supplier_notification,
 )
 from essdee_yrp.item_matrix import _canonical_json
+from essdee_yrp.secondary_uom.returns import add_return_secondary_rules
 from essdee_yrp.secondary_uom.rule import add_secondary_quantities, clean_secondary_quantities
 from essdee_yrp.work_order_actions import get_delivery_challan_defaults
 
@@ -488,6 +489,7 @@ def _return_context(doc) -> dict:
 		context = get_return_delivery_items(doc.name) or {}
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		context = {"items": [], "reason": str(error)}
+	add_return_secondary_rules(context)
 	context["variants"] = _return_variants(doc)
 	context["delivery_challan"] = doc.name
 	context["return_location"] = doc.get("from_location")

@@ -37,6 +37,7 @@
 						<th>Item Variant</th><th>UOM</th><th class="erp-number">Delivered</th>
 						<th class="erp-number">Consumed</th><th class="erp-number">Returned</th>
 						<th class="erp-number">Returnable</th><th class="erp-number">Return Qty</th>
+						<th v-if="showsSecondary" class="erp-number">{{ secondaryHeading }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -58,6 +59,17 @@
 								fluid
 							/>
 						</td>
+						<td v-if="showsSecondary" class="erp-number">
+							<SecondaryQtyInputs
+								v-if="row.secondary_uoms?.uoms?.length"
+								:cell="row"
+								:item-rule="row.secondary_uoms"
+								:label="`Secondary quantity for ${row.item_variant || row.item || `item ${index + 1}`}`"
+								:disabled="Boolean(acting)"
+								:require-mandatory="Number(row.return_quantity) > 0"
+								@update="setSecondaryEntries(row, $event)"
+							/>
+						</td>
 					</tr>
 				</tbody>
 				<tfoot>
@@ -65,6 +77,7 @@
 						<th scope="row">Total</th><td>{{ total.uom || "—" }}</td>
 						<td class="erp-number">{{ formatQty(total.delivered_quantity) }}</td><td class="erp-number">{{ formatQty(total.consumed_quantity) }}</td><td class="erp-number">{{ formatQty(total.already_returned) }}</td>
 						<td class="erp-number">{{ formatQty(total.returnable_quantity) }}</td><td class="erp-number">{{ formatQty(total.return_quantity) }}</td>
+						<td v-if="showsSecondary" />
 					</tr>
 				</tfoot>
 			</table>
@@ -89,7 +102,9 @@ import { getDeliveryChallanReturnMovement } from "../../api/fabricStore.js"
 import LinkField from "../../components/common/LinkField.vue"
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
+import SecondaryQtyInputs from "../../components/stock/SecondaryQtyInputs.vue"
 import { getReturnTotalsByUom } from "../../engine/stock/deliveryChallanTotals.js"
+import { hasRequiredSecondaryQuantity, secondaryQtyLabel, secondaryRule, setSecondaryEntries } from "../../engine/stock/secondaryQuantities.js"
 
 const props = defineProps({
 	context: { type: Object, default: () => ({}) },
@@ -108,8 +123,13 @@ const loadingMovement = ref(false)
 const variants = computed(() => props.context.variants || {})
 const returnTotals = computed(() => getReturnTotalsByUom(rows.value))
 const selectedQuantity = computed(() => rows.value.reduce((total, row) => total + Number(row.return_quantity || 0), 0))
+const showsSecondary = computed(() => rows.value.some((row) => row.secondary_uoms?.uoms?.length))
+const secondaryHeading = computed(() => secondaryQtyLabel(rows.value.flatMap((row) => row.secondary_uoms?.uoms || [])))
+// Like a DC or GRN row, a returned row of a Manage Stock Item needs its Secondary Qty.
+const hasSecondaryQuantities = computed(() => rows.value.every((row) => !(Number(row.return_quantity) > 0) || hasRequiredSecondaryQuantity(row, secondaryRule(row.secondary_uoms))))
 const canCreate = computed(() => Boolean(
 	selectedQuantity.value > 0
+	&& hasSecondaryQuantities.value
 	&& (!props.context.has_received_type || receivedType.value)
 	&& (!returnWholeBundles.value || (cutPanelMovement.value && movementRows.value && !movementError.value))
 	&& !loadingMovement.value

@@ -48,6 +48,7 @@ from essdee_yrp.fabric_store.documents.common import (
 from essdee_yrp.print_registry import get_document_print_formats
 from essdee_yrp.purchase.lot_cut_quantity import can_view_lot_cut_quantity
 from essdee_yrp.purchase_order_approval import is_approval_item
+from essdee_yrp.secondary_uom.returns import add_return_secondary_rules
 from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 from essdee_yrp.web_common import get_scoped_report_access, report_access_scope
 
@@ -1324,7 +1325,7 @@ def get_delivery_challan_return_editor(delivery_challan: str) -> dict:
 
 	doc = _get_supported_document("YRP Delivery Challan", delivery_challan)
 	frappe.has_permission("YRP Goods Received Note", ptype="create", throw=True)
-	data = get_return_delivery_items(delivery_challan)
+	data = add_return_secondary_rules(get_return_delivery_items(delivery_challan))
 	return {
 		"delivery_challan": delivery_challan,
 		"items": data.get("items") or [],
