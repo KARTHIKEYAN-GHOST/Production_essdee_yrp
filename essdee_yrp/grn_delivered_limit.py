@@ -3,6 +3,8 @@ from collections import defaultdict
 import frappe
 from frappe import _
 from frappe.utils import flt
+from yrp.attribute_links import value as attribute_value
+from yrp.utils import get_variant_attr_details
 from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import _wo_excess_percentage
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
@@ -14,9 +16,9 @@ def validate_receipt_within_delivered(grn, calculate_plan):
 	"""Reject a Work Order GRN that receives more of a Calculated Item than was delivered.
 
 	A GRN row counts against the Calculated Item with the same item variant and
-	set combination, the key piece tracking uses for ``received_qty``. Rows of
-	other items (panels on a panel process, accessories) are left to the stock
-	check. On over-receipt the item's own input stock lines are replaced by one
+	set combination, the key piece tracking uses for ``received_qty``, when that
+	variant is at the IPD's Stitching Out (piece) stage. Other rows (Cut panels,
+	Loose Piece, Pack, accessories) are left to the stock check. On over-receipt the item's own input stock lines are replaced by one
 	delivered line; other inputs keep their stock lines.
 	"""
 	work_order = frappe.get_doc("YRP Work Order", grn.against_id)
@@ -40,10 +42,14 @@ def validate_receipt_within_delivered(grn, calculate_plan):
 
 
 def get_over_receipt_lines(grn, work_order):
-	"""Return one line per over-received Calculated Item and the GRN row names involved."""
+	"""Return one line per over-received piece-stage Calculated Item and the GRN row names involved."""
+	stage_attribute, piece_stage = get_piece_stage(work_order)
+	if not piece_stage:
+		return [], set()
 	calculated = {
 		(row.item_variant, _json_key(row.set_combination)): row
 		for row in work_order.get("work_order_calculated_items") or []
+		if get_variant_attr_details(row.item_variant).get(stage_attribute) == piece_stage
 	}
 	received = defaultdict(float)
 	row_names = defaultdict(set)
@@ -85,6 +91,14 @@ def get_variant_label(item_variant):
 	if parent and item_variant.startswith(f"{parent}-"):
 		return item_variant[len(parent) + 1 :]
 	return item_variant
+
+
+def get_piece_stage(work_order):
+	"""``(dependent attribute, Stitching Out stage)`` from the Work Order's IPD."""
+	if not work_order.get("production_detail"):
+		return None, None
+	ipd = frappe.get_cached_doc("YRP Item Production Detail", work_order.production_detail)
+	return ipd.get("dependent_attribute"), attribute_value(ipd.get("stiching_out_stage"))
 
 
 def get_product_item(work_order):

@@ -21,6 +21,10 @@ def _calculated(item_variant, delivered, received, set_combination=COMBINATION):
 	)
 
 
+def _stage_of(item_variant):
+	return {"Stage": "Cut" if item_variant.startswith("CUT-") else "Piece"}
+
+
 def _stitching_work_order(received=0):
 	work_order = _work_order()
 	work_order.item = "TSHIRT"
@@ -39,6 +43,13 @@ class TestGrnDeliveredLimit(UnitTestCase):
 		)
 		patcher.start()
 		self.addCleanup(patcher.stop)
+		for target, kwargs in (
+			("get_piece_stage", {"return_value": ("Stage", "Piece")}),
+			("get_variant_attr_details", {"side_effect": _stage_of}),
+		):
+			patcher = patch(f"essdee_yrp.grn_delivered_limit.{target}", **kwargs)
+			patcher.start()
+			self.addCleanup(patcher.stop)
 		self.ipd_item = patch("essdee_yrp.grn_delivered_limit.get_product_item", return_value="TSHIRT")
 		self.ipd_item.start()
 		self.addCleanup(self.ipd_item.stop)
@@ -160,3 +171,25 @@ class TestGrnDeliveredLimitMatching(UnitTestCase):
 		)
 
 		self.assertEqual(self._lines(work_order, [row]), ([], set()))
+
+	def test_cut_stage_match_is_left_to_the_stock_check(self):
+		work_order = frappe._dict(
+			name="WO-FUSING-1",
+			work_order_calculated_items=[_calculated("CUT-Front-Black-60", 100, 0)],
+		)
+		row = frappe._dict(
+			name="ROW-1", item_variant="CUT-Front-Black-60", quantity=150, set_combination=COMBINATION
+		)
+
+		self.assertEqual(self._lines(work_order, [row]), ([], set()))
+
+	def test_cut_stage_over_receipt_keeps_old_stock_error(self):
+		work_order = _stitching_work_order()
+		with patch("essdee_yrp.grn_delivered_limit.get_piece_stage", return_value=("Stage", "Pack")):
+			message = TestGrnDeliveredLimit._submit(self, [_received(110)], {"LABEL-60": 1000}, work_order)
+
+		self.assertEqual(
+			message,
+			"TSHIRT-Front-Black-60 - Need: 110, Stock: 0, Short: 110<br>"
+			"TSHIRT-Sleeve-Black-60 - Need: 220, Stock: 0, Short: 220",
+		)
