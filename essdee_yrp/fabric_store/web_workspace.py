@@ -1325,7 +1325,7 @@ def get_delivery_challan_return_editor(delivery_challan: str) -> dict:
 
 	doc = _get_supported_document("YRP Delivery Challan", delivery_challan)
 	frappe.has_permission("YRP Goods Received Note", ptype="create", throw=True)
-	data = add_return_secondary_rules(get_return_delivery_items(delivery_challan))
+	data = add_return_secondary_rules(get_return_delivery_items(delivery_challan), delivery_challan)
 	return {
 		"delivery_challan": delivery_challan,
 		"items": data.get("items") or [],

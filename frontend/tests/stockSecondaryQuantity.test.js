@@ -48,3 +48,22 @@ test("SD YRP Stock Summary offers secondary reconcile-to-zero and reduce actions
 	assert.match(summary, /@click="reduce_secondary">Reduce Secondary Stock</)
 	assert.match(summary, /call\("reconcile_secondary_stock", \{ warehouse, entries: reductions \}\)/)
 })
+
+test("DC returns show the returnable Secondary Qty and refuse more than it", async () => {
+	const { exceedsReturnableSecondary, returnableSecondaryText } = await import("../src/engine/stock/secondaryQuantities.js")
+	const returnable = [{ uom: "Roll", qty: 2 }, { uom: "Bag", qty: 0 }]
+	assert.equal(returnableSecondaryText(returnable), "2 Roll · 0 Bag")
+	assert.equal(exceedsReturnableSecondary({ secondary_quantities: [{ uom: "Roll", qty: 2 }] }, returnable), false)
+	assert.equal(exceedsReturnableSecondary({ secondary_quantities: [{ uom: "Roll", qty: 3 }] }, returnable), true)
+	const panel = readFileSync(new URL("../src/departments/fabric-store/DeliveryChallanReturnPanel.vue", import.meta.url), "utf8")
+	assert.match(panel, /Returnable \{\{ secondaryHeading \}\}/)
+	const desk = readFileSync(new URL("../../essdee_yrp/public/js/DeliveryChallan/ReturnItemsMatrix.vue", import.meta.url), "utf8")
+	assert.match(desk, /returnableSecondaryText\(row\.returnable_secondary\)/)
+	assert.match(desk, /exceedsReturnableSecondary\(row, row\.returnable_secondary\)/)
+})
+
+test("DC return panel leaves room for every Secondary Qty box and its UOM", () => {
+	const panel = readFileSync(new URL("../src/departments/fabric-store/DeliveryChallanReturnPanel.vue", import.meta.url), "utf8")
+	assert.match(panel, /class="erp-number delivery-challan-return-panel__secondary"/)
+	assert.match(panel, /\.delivery-challan-return-panel__secondary \{ min-width: 180px; \}/)
+})

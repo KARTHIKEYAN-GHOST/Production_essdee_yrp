@@ -10,9 +10,20 @@ from essdee_yrp.cloth_execution import (
 	qualifies_cloth_transaction,
 )
 from essdee_yrp.secondary_uom.returns import (
+	add_return_secondary_rules,
 	get_return_secondary_quantities,
 	set_return_secondary_quantities,
 )
+
+
+@frappe.whitelist()
+def get_return_delivery_items(doc_name):
+	"""The base returnable rows, with each row's secondary rule and returnable Secondary Qty."""
+	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
+		get_return_delivery_items as get_base_return_delivery_items,
+	)
+
+	return add_return_secondary_rules(get_base_return_delivery_items(doc_name), doc_name)
 
 
 @frappe.whitelist()

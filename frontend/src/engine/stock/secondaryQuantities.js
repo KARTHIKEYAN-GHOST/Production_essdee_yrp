@@ -79,3 +79,12 @@ export function secondaryQtyText(cell) {
 		.map((entry) => `${secondaryQtyLabel(entry.uom)}: ${entry.qty}`)
 		.join(' · ');
 }
+
+export function returnableSecondaryText(entries) {
+	return (entries || []).map((entry) => `${Number(entry.qty) || 0} ${entry.uom}`).join(' · ');
+}
+
+export function exceedsReturnableSecondary(cell, returnable) {
+	const limits = new Map((returnable || []).map((entry) => [entry.uom, Number(entry.qty) || 0]));
+	return storedEntries(cell).some((entry) => limits.has(entry.uom) && entry.qty > limits.get(entry.uom) + 0.0005);
+}

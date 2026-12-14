@@ -489,7 +489,8 @@ def _return_context(doc) -> dict:
 		context = get_return_delivery_items(doc.name) or {}
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		context = {"items": [], "reason": str(error)}
-	add_return_secondary_rules(context)
+	if context.get("items"):
+		add_return_secondary_rules(context, doc.name)
 	context["variants"] = _return_variants(doc)
 	context["delivery_challan"] = doc.name
 	context["return_location"] = doc.get("from_location")
