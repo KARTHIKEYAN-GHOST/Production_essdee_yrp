@@ -18,3 +18,33 @@ test("added items list every secondary rule UOM of a filled cell, zeros included
 	assert.match(composer, /rowSecondaryText\(row, row\.values\?\.default\)/)
 	assert.match(composer, /secondaryEntries\(cell, row\.secondary_uoms\)\.map\(\(entry\) => `\$\{formatQty\(entry\.qty\)\} \$\{entry\.uom\}`\)/)
 })
+
+test("item conversion asks each side's Manage Stock Secondary Qty and saves every rule UOM", async () => {
+	const { sideProblems, sideSaveValues } = await import("../src/departments/fabric-store/item-conversion/itemConversion.js")
+	const schema = { secondary_uoms: { uoms: ["Roll", "Bag"], mandatory: ["Roll", "Bag"], default: null } }
+	const side = { item: "Fabric", lot: "L", received_type: "Accepted", qty: 20, secondary_quantities: [] }
+	assert.deepEqual(sideProblems(side, schema, "from"), ["Enter the From Secondary Qty in Roll or Bag."])
+	const filled = { ...side, secondary_quantities: [{ uom: "Bag", qty: 3 }] }
+	assert.deepEqual(sideProblems(filled, schema, "from"), [])
+	assert.deepEqual(sideSaveValues(filled, schema).secondary_quantities, [{ uom: "Roll", qty: 0 }, { uom: "Bag", qty: 3 }])
+})
+
+test("SD YRP Stock Summary shows each row's Secondary Qty after the balance", () => {
+	const summary = readFileSync(new URL("../../essdee_yrp/public/js/Stock/StockSummary.vue", import.meta.url), "utf8")
+	assert.match(summary, /<th class="text-right">Balance<\/th>\s*<th class="text-right">Secondary Qty<\/th>/)
+	assert.match(summary, /\{\{ row\.secondary_qty \|\| "-" \}\}/)
+})
+
+test("SD YRP Stock Summary prints Balance and Rate as plain text, not formatter HTML", () => {
+	const summary = readFileSync(new URL("../../essdee_yrp/public/js/Stock/StockSummary.vue", import.meta.url), "utf8")
+	assert.doesNotMatch(summary, /frappe\.format\(/)
+	assert.match(summary, /window\.format_number\(value \|\| 0, null, 3\)/)
+	assert.match(summary, /window\.format_currency\(value \|\| 0\)/)
+})
+
+test("SD YRP Stock Summary offers secondary reconcile-to-zero and reduce actions", () => {
+	const summary = readFileSync(new URL("../../essdee_yrp/public/js/Stock/StockSummary.vue", import.meta.url), "utf8")
+	assert.match(summary, /@click="reconcile_secondary">Reconcile Secondary to Zero</)
+	assert.match(summary, /@click="reduce_secondary">Reduce Secondary Stock</)
+	assert.match(summary, /call\("reconcile_secondary_stock", \{ warehouse, entries: reductions \}\)/)
+})

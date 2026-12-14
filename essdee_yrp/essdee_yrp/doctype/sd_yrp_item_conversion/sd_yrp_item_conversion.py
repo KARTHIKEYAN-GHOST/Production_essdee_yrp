@@ -24,6 +24,8 @@ from yrp.yrp.doctype.yrp_item.yrp_item import (
 	get_variant,
 )
 
+from essdee_yrp.secondary_uom.rule import clean_secondary_quantities, set_secondary_quantities
+
 VALUATION_RATE_PRECISION = 9
 
 
@@ -51,6 +53,9 @@ class SDYRPItemConversion(Document):
 
 		apply_dimension_defaults(self.from_items)
 		apply_dimension_defaults(self.to_items)
+		# Rebuilt rows start as drafts; on submit they must be checked as submitted rows.
+		for row in self.from_items + self.to_items:
+			row.docstatus = self.docstatus
 
 	def validate(self):
 		if not self.warehouse:
@@ -442,8 +447,14 @@ def _conversion_value(row) -> dict:
 		"rate": row.get("rate", 0),
 		"secondary_qty": row.get("secondary_qty", 0),
 		"secondary_uom": row.get("secondary_uom"),
+		"secondary_quantities": row.get("secondary_quantities"),
 		"set_combination": set_combination,
 	}
+
+
+def _secondary_entries(value):
+	"""Browser-sent secondary quantities as [{uom, qty}]; the legacy pair is then derived from them."""
+	return json.loads(clean_secondary_quantities(value)) if value else []
 
 
 def save_item_conversion_items(item_details) -> list[dict]:
@@ -462,22 +473,23 @@ def save_item_conversion_items(item_details) -> list[dict]:
 				if primary_attribute and attribute_value != "default":
 					row_attributes[primary_attribute] = attribute_value
 				variant = get_or_create_variant(item.get("name"), row_attributes)
-				rows.append(
-					{
-						"item": variant.name if hasattr(variant, "name") else variant,
-						"lot": item.get("lot"),
-						"uom": item.get("default_uom"),
-						"qty": flt(value.get("qty")),
-						"rate": flt(value.get("rate")),
-						"table_index": table_index,
-						"row_index": row_index,
-						"remarks": item.get("remarks"),
-						"received_type": item.get("received_type"),
-						"secondary_qty": flt(value.get("secondary_qty")),
-						"secondary_uom": value.get("secondary_uom") or item.get("secondary_uom"),
-						"set_combination": value.get("set_combination") or {},
-					}
-				)
+				row = {
+					"item": variant.name if hasattr(variant, "name") else variant,
+					"lot": item.get("lot"),
+					"uom": item.get("default_uom"),
+					"qty": flt(value.get("qty")),
+					"rate": flt(value.get("rate")),
+					"table_index": table_index,
+					"row_index": row_index,
+					"remarks": item.get("remarks"),
+					"received_type": item.get("received_type"),
+					"secondary_qty": flt(value.get("secondary_qty")),
+					"secondary_uom": value.get("secondary_uom") or item.get("secondary_uom"),
+					"set_combination": value.get("set_combination") or {},
+				}
+				if entries := _secondary_entries(value.get("secondary_quantities")):
+					set_secondary_quantities(row, entries)
+				rows.append(row)
 			row_index += 1
 	return rows
 

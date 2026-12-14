@@ -6,9 +6,14 @@ from __future__ import annotations
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_months, cint, flt, nowdate
+from frappe.utils import add_months, cint, flt, now_datetime, nowdate, nowtime
 from yrp.stock.dimensions import get_dimension_fieldnames
 from yrp.yrp_stock.report.yrp_stock_balance.yrp_stock_balance import execute as stock_balance
+
+from essdee_yrp.secondary_uom.ledger import get_secondary_balance
+from essdee_yrp.secondary_uom.rule import get_variant_secondary_uoms
+
+SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation"
 
 ALLOWED_STOCK_ENTRY_PURPOSES = {
 	"Material Consumed",
@@ -200,6 +205,56 @@ def stock_reconcile(selected_items, warehouse):
 			if detail_meta.get_field(fieldname):
 				values[fieldname] = value
 		doc.append("items", values)
+	doc.insert()
+	return doc.name
+
+
+@frappe.whitelist()
+def get_secondary_stock_rows(selected_items, warehouse):
+	"""Each selected row's Manage Stock secondary balance, one entry per UOM still in stock."""
+	rows = _parse(selected_items, []) or []
+	_validate_selected_warehouses(rows, {"from_warehouse": warehouse}, "Material Issue")
+	_check_stock_read_permission()
+	entries = []
+	for source in rows:
+		dimensions = _dimension_values(source)
+		for uom in get_variant_secondary_uoms(source.get("item")).mandatory:
+			entry = frappe._dict(dimensions, item=source.get("item"), secondary_uom=uom)
+			current_qty = get_secondary_balance(frappe._dict(entry, warehouse=warehouse), now_datetime())
+			if flt(current_qty) > 0:
+				entries.append({**entry, "item_name": source.get("item_name"), "current_qty": current_qty})
+	if not entries:
+		frappe.throw(_("The selected rows have no Manage Stock secondary stock."))
+	return entries
+
+
+@frappe.whitelist()
+def reconcile_secondary_stock(warehouse, entries):
+	"""Draft Secondary Stock Reconciliation lowering each entry by reduce_qty, or to zero without one."""
+	entries = _parse(entries, []) or []
+	frappe.has_permission(SECONDARY_RECONCILIATION, "create", throw=True)
+	doc = frappe.new_doc(SECONDARY_RECONCILIATION)
+	doc.update({"warehouse": warehouse, "posting_date": nowdate(), "posting_time": nowtime()})
+	detail_meta = frappe.get_meta(f"{SECONDARY_RECONCILIATION} Item")
+	for entry in entries:
+		bucket = frappe._dict(
+			_dimension_values(entry), item=entry.get("item"), secondary_uom=entry.get("secondary_uom")
+		)
+		current_qty = get_secondary_balance(frappe._dict(bucket, warehouse=warehouse), now_datetime())
+		reduce_qty = flt(entry["reduce_qty"]) if entry.get("reduce_qty") is not None else current_qty
+		if reduce_qty < 0 or reduce_qty > current_qty:
+			frappe.throw(
+				_("{0}: reduce {1} between 0 and the {2} in stock.").format(
+					bucket.item, bucket.secondary_uom, current_qty
+				)
+			)
+		if reduce_qty:
+			values = {
+				fieldname: value for fieldname, value in bucket.items() if detail_meta.get_field(fieldname)
+			}
+			doc.append("items", {**values, "qty": current_qty - reduce_qty})
+	if not doc.items:
+		frappe.throw(_("Enter a Secondary Qty to reduce."))
 	doc.insert()
 	return doc.name
 

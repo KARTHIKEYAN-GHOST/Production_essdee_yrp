@@ -44,6 +44,14 @@ class TestYRPPatchesApplied(UnitTestCase):
 		with patch.object(web_reports, "get_stock_dimensions", return_value=[]):
 			self.assertIn(yrp_patches.SECONDARY_LEDGER, web_reports.stock_balance_dependency_doctypes())
 
+	def test_stock_summary_uses_the_stock_balance_with_secondary_qty(self):
+		from yrp.yrp_stock.report.yrp_stock_balance import yrp_stock_balance
+
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_stock_summary import sd_yrp_stock_summary
+
+		self.assertIs(sd_yrp_stock_summary.stock_balance, yrp_stock_balance.execute)
+		self.assertTrue(hasattr(yrp_stock_balance.execute, "__wrapped__"))
+
 
 class TestSecondaryStockEditor(UnitTestCase):
 	def test_stock_reconciliation_offers_secondary_qty(self):
@@ -112,7 +120,7 @@ class TestCompletionSecondaryQuantities(UnitTestCase):
 		entry.purpose = purpose
 		entry.append("items", {"against": against, "against_id_detail": "SRC-1", "qty": qty})
 		with patch.object(yrp_patches.frappe, "get_doc", return_value=source_row):
-			yrp_patches.set_completion_secondary_quantities(entry)
+			yrp_patches.set_linked_secondary_quantities(entry)
 		return entry.items[0]
 
 	def test_dc_completion_carries_the_pending_share_of_the_dc_row(self):
@@ -129,3 +137,15 @@ class TestCompletionSecondaryQuantities(UnitTestCase):
 		dc_row = _dict(delivered_quantity=10, secondary_quantities=json.dumps([{"uom": "Bag", "qty": 4}]))
 		row = self._complete("Material Transfer", "YRP Delivery Challan Item", dc_row, 5)
 		self.assertFalse(row.get("secondary_quantities"))
+
+	def test_reopen_receipt_puts_back_what_the_close_wrote_off(self):
+		import frappe
+
+		entry = frappe.new_doc("YRP Stock Entry")
+		entry.purpose = "Material Receipt"
+		entry.append("items", {"against": "YRP Stock Ledger Entry", "against_id_detail": "SLE-1", "qty": 5})
+		written_off = [_dict(secondary_uom="Roll", qty=-0.5)]
+		with patch.object(yrp_patches.frappe, "get_all", return_value=written_off) as get_all:
+			yrp_patches.set_linked_secondary_quantities(entry)
+		self.assertEqual(get_all.call_args.kwargs["filters"]["stock_ledger_entry"], "SLE-1")
+		self.assertEqual(json.loads(entry.items[0].secondary_quantities), [{"uom": "Roll", "qty": 0.5}])

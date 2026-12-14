@@ -175,19 +175,36 @@ COMPLETION_SOURCES = {
 }
 
 
-def set_completion_secondary_quantities(doc, method=None):
-	"""DC and GRN Completion rows carry the pending share of the source row's secondary quantities."""
+def set_linked_secondary_quantities(doc, method=None):
+	"""Stock Entry rows made from another record carry its secondary quantities.
+
+	DC and GRN Completion rows take the pending share of the source row's quantities; a row
+	restoring a Stock Ledger Entry (Work Order reopen) takes back what that entry wrote off.
+	"""
 	source = COMPLETION_SOURCES.get(doc.get("purpose"))
-	if not source:
-		return
-	source_doctype, quantity_field = source
 	for row in doc.get("items") or []:
-		if row.get("against") != source_doctype or row.get(QUANTITIES_FIELD):
+		if row.get(QUANTITIES_FIELD):
 			continue
-		source_row = frappe.get_doc(source_doctype, row.against_id_detail)
-		share = flt(row.qty) / (flt(source_row.get(quantity_field)) or 1)
-		if entries := scale_secondary_quantities(source_row, share):
+		if row.get("against") == "YRP Stock Ledger Entry":
+			entries = get_restored_secondary_quantities(row.against_id_detail)
+		elif source and row.get("against") == source[0]:
+			source_row = frappe.get_doc(source[0], row.against_id_detail)
+			share = flt(row.qty) / (flt(source_row.get(source[1])) or 1)
+			entries = scale_secondary_quantities(source_row, share)
+		else:
+			continue
+		if entries:
 			set_secondary_quantities(row, entries)
+
+
+def get_restored_secondary_quantities(stock_ledger_entry):
+	"""The secondary quantities a Stock Ledger Entry moved, with the sign reversed."""
+	moved = frappe.get_all(
+		SECONDARY_LEDGER,
+		filters={"stock_ledger_entry": stock_ledger_entry, "is_cancelled": 0},
+		fields=["secondary_uom", "qty"],
+	)
+	return [{"uom": entry.secondary_uom, "qty": -flt(entry.qty)} for entry in moved]
 
 
 def patch_item():

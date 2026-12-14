@@ -16,6 +16,7 @@ ENFORCED_ROW_DOCTYPES = {
 	"YRP Stock Update Detail",
 	"YRP Stock Reconciliation Item",
 	"SD YRP Lot Transfer Item",
+	"SD YRP Item Conversion Detail",
 }
 ROW_QUANTITY_FIELDS = ("stock_qty", "quantity", "delivered_quantity", "qty")
 

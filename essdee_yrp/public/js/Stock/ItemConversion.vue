@@ -35,6 +35,8 @@
 <script>
 import { computed, defineComponent, h, nextTick, ref } from "vue";
 
+import { secondaryEntries, secondaryRule, stageSecondaryRule } from "../secondary_uom/Stock/secondaryQuantities.mjs";
+
 const METHOD = "essdee_yrp.essdee_yrp.doctype.sd_yrp_item_conversion.sd_yrp_item_conversion.";
 const ITEM_METHOD = "yrp.yrp.doctype.yrp_item.yrp_item.";
 
@@ -123,8 +125,13 @@ export default {
 			fields.push(
 				{ fieldtype: "Section Break", label: "Quantity" },
 				{ fieldname: "qty", fieldtype: "Float", label: `Quantity (${details.default_uom || ""})`, reqd: 1, default: existing_value.qty || 0 },
-				{ fieldname: "secondary_qty", fieldtype: "Float", label: details.secondary_uom ? `Secondary Quantity (${details.secondary_uom})` : "Secondary Quantity", hidden: !details.secondary_uom, default: existing_value.secondary_qty || 0 },
 			);
+			// One box per secondary UOM any stage may use; the chosen stage's rule decides which count.
+			const secondary_uoms = secondary_uom_options(details);
+			const saved_secondary = secondaryEntries(existing_value, { uoms: secondary_uoms });
+			secondary_uoms.forEach((uom, index) => fields.push({
+				fieldname: `secondary_${index}`, fieldtype: "Float", label: `Secondary Qty (${uom})`, default: saved_secondary[index].qty,
+			}));
 			const dialog = new frappe.ui.Dialog({
 				title: existing ? __("Edit Conversion Item") : __("Add Conversion Item"),
 				fields,
@@ -134,10 +141,11 @@ export default {
 					const attributes = {};
 					(details.attributes || []).forEach((attribute, index) => { attributes[attribute] = values[`attribute_${index}`]; });
 					const key = details.primary_attribute ? values.primary_value : "default";
+					const secondary_quantities = side_secondary_quantities(details, attributes, secondary_uoms, values);
 					const item = {
 						name: template, lot: values.lot, attributes,
 						primary_attribute: details.primary_attribute,
-						values: { [key]: { qty: values.qty, rate: existing_value.rate || 0, secondary_qty: values.secondary_qty || 0 } },
+						values: { [key]: { qty: values.qty, rate: existing_value.rate || 0, secondary_quantities } },
 						default_uom: details.default_uom, secondary_uom: details.secondary_uom,
 						received_type: values.received_type, remarks: values.remarks,
 					};
@@ -151,6 +159,22 @@ export default {
 				},
 			});
 			dialog.show();
+		}
+
+		function secondary_uom_options(details) {
+			const stages = Object.values(details.dependent_attribute_details?.attr_list || {});
+			const rules = [details.secondary_uoms, ...stages.map((stage) => stage.secondary_uoms)];
+			return [...new Set(rules.flatMap((rule) => rule?.uoms || []))];
+		}
+
+		function side_secondary_quantities(details, attributes, uoms, values) {
+			const rule = secondaryRule(stageSecondaryRule(details, attributes[details.dependent_attribute]));
+			const entries = uoms.map((uom, index) => ({ uom, qty: Number(values[`secondary_${index}`]) || 0 }))
+				.filter((entry) => rule.uoms.includes(entry.uom));
+			if (rule.mandatory.length && Number(values.qty) > 0 && !entries.some((entry) => entry.qty > 0)) {
+				frappe.throw(__("Enter Secondary Qty in {0}.", [rule.mandatory.join(__(" or "))]));
+			}
+			return entries;
 		}
 
 		async function refresh_from_rates() {
