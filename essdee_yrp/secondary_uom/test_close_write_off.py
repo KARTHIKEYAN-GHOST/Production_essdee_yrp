@@ -37,8 +37,14 @@ class TestCloseWritesOffTheWorkOrdersOwnRolls(UnitTestCase):
 	def test_close_never_takes_more_rolls_than_in_stock(self):
 		self.assertEqual(_movements("YRP Work Order", 27, [_dc_row(27, 9)], rolls=4), [("Roll", -4)])
 
+	def test_a_leftover_under_one_roll_still_writes_off_one(self):
+		self.assertEqual(_movements("YRP Work Order", 3, [_dc_row(100, 10)]), [("Roll", -1)])
+
+	def test_never_more_than_a_fractional_balance(self):
+		self.assertEqual(_movements("YRP Work Order", 3, [_dc_row(100, 10)], rolls=0.4), [("Roll", -0.4)])
+
 	def test_without_delivered_rolls_close_rounds_the_location_share(self):
-		self.assertEqual(_movements("YRP Work Order", 27), [])
+		self.assertEqual(_movements("YRP Work Order", 27), [("Roll", -1)])
 		self.assertEqual(_movements("YRP Work Order", 41.25), [("Roll", -1)])
 		self.assertEqual(_movements("YRP Work Order", 330), [("Roll", -4)])
 

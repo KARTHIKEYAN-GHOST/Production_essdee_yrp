@@ -6,7 +6,7 @@ Each UOM's qty comes from, in order:
 2. the outgoing leg of the same internal transfer;
 3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close
    instead uses the Secondary Qty per stock unit its own Delivery Challans sent (the bucket
-   share when they sent none), and writes off whole units only.
+   share when they sent none), and writes off whole units only, at least one.
 """
 
 import math
@@ -126,7 +126,8 @@ def get_outgoing_movements(sle, uoms):
 		qty = balance * share
 		if is_close:
 			qty = abs(flt(sle.qty)) * delivered_per_unit[uom] if uom in delivered_per_unit else qty
-			qty = min(math.floor(qty + 0.5), balance)
+			# Whole units, at least one: a leftover worth under one unit still holds a unit.
+			qty = min(max(math.floor(qty + 0.5), 1), balance)
 		if qty:
 			movements.append(frappe._dict(uom=uom, qty=-qty, reconciled_qty=None))
 	return movements
