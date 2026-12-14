@@ -12,6 +12,7 @@ from essdee_yrp.time_and_action.testing import (
 	TimeAndActionTestCase,
 	make_lot,
 	make_master,
+	use_allocation_edit_user,
 	use_company_holidays,
 )
 
@@ -23,6 +24,7 @@ COMPUTED = ("planned_cutting_start_date", "planned_cutting_end_date", "planned_c
 class TestCuttingAllocation(TimeAndActionTestCase):
 	def setUp(self):
 		use_company_holidays([], "2025-01-01", "2028-12-31")
+		use_allocation_edit_user()
 		frappe.db.set_single_value(SETTINGS, "cutting_holiday_list", None)
 		for field in ("machine_cutting_work_station", "manual_cutting_work_station"):
 			frappe.db.set_single_value(SETTINGS, field, None)
@@ -160,6 +162,16 @@ class TestCuttingAllocation(TimeAndActionTestCase):
 	def test_needs_write_permission(self):
 		with patch.object(web.frappe, "has_permission", return_value=False):
 			self.assertRaises(frappe.PermissionError, self.save, self.first, cutting_priority=1)
+
+	def test_only_the_allocation_edit_user_edits_the_serial_no(self):
+		self.save(self.first, cutting_type="Machine", cutting_priority=1)
+		self.assertTrue(get_time_and_action_sheet()["can_edit_allocation"])
+		for user in ("someone-else@example.com", None):
+			use_allocation_edit_user(user)
+			self.assertFalse(get_time_and_action_sheet()["can_edit_allocation"])
+			self.assertRaises(frappe.PermissionError, self.save, self.first, cutting_priority=2)
+			self.save(self.first, cutting_target=1000)
+		self.assertEqual(frappe.db.get_value(TIME_AND_ACTION, self.first, "cutting_priority"), 1)
 
 	def test_cutting_holiday_list_setting_is_used(self):
 		frappe.db.set_single_value(SETTINGS, "cutting_holiday_list", use_company_holidays(["2026-12-02"]))

@@ -42,20 +42,21 @@ def get_working_day_diff(from_date, to_date, holidays: HolidayCalendar) -> int:
 def build_schedule(
 	rows: list[ScheduleRow], dependencies: dict[str, list[str]], start_date, holidays: HolidayCalendar
 ) -> dict[str, date]:
-	"""Effective date per action: the actual date, else computed from dependencies or the previous row; a row's own `holidays` win over `holidays`."""
-	effective = {}
+	"""Expected date per action: its dependencies' (else the previous row's) effective date + lead time; a row's own `holidays` win over `holidays`.
+
+	The effective date of a dated row is its actual date, so a dated row never sets its own expected date.
+	"""
+	expected, effective = {}, {}
 	previous = getdate(start_date)
 	for row in rows:
-		if row.actual_date:
-			effective[row.action] = getdate(row.actual_date)
-		else:
-			effective[row.action] = get_next_date(
-				_get_base_date(row.action, dependencies, effective, previous),
-				row.lead_time,
-				row.holidays or holidays,
-			)
+		expected[row.action] = get_next_date(
+			_get_base_date(row.action, dependencies, effective, previous),
+			row.lead_time,
+			row.holidays or holidays,
+		)
+		effective[row.action] = getdate(row.actual_date) if row.actual_date else expected[row.action]
 		previous = effective[row.action]
-	return effective
+	return expected
 
 
 def _get_base_date(action, dependencies, effective, previous):

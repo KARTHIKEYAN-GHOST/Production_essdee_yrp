@@ -178,7 +178,10 @@ test("indicator text: saving wins over saved, errors are named", () => {
 test("the sheet edits cutting inputs in place only with write access, and the update editor has no cutting card", async () => {
 	const { readFileSync } = await import("node:fs")
 	const source = (path) => readFileSync(new URL(`../src/departments/planning/time-and-action/${path}`, import.meta.url), "utf8")
-	assert.match(source("sheet/SheetGrid.vue"), /<CuttingCell v-if="canEdit && isCuttingInput\(column, row\)"/)
+	assert.match(source("sheet/SheetGrid.vue"), /<CuttingCell v-if="isInput\(column, row\)"/)
+	assert.match(source("sheet/SheetGrid.vue"), /props.canEdit && isCuttingInput\(column, row\) && \(column.key !== "cutting_priority" \|\| props.canEditSerialNo\)/)
+	assert.match(source("sheet/TimeAndActionSheet.vue"), /canEditSerialNo.value = Boolean\(payload\?.can_edit_allocation\)/)
+	assert.match(source("sheet/CuttingSheetView.vue"), /:can-edit-serial-no="canEditSerialNo"/)
 	assert.match(source("sheet/TimeAndActionSheet.vue"), /:can-edit="canEditCutting"/)
 	assert.match(source("sheet/CuttingSheetView.vue"), /:can-edit="canEdit"/)
 	assert.match(source("sheet/TimeAndActionSheet.vue"), /role="status" aria-live="polite"/)

@@ -69,6 +69,18 @@ class TestSchedule(TimeAndActionTestCase):
 		)
 		self.assertEqual(late["C"], getdate("2026-11-13"))
 
+	def test_dated_rows_are_rescheduled_from_their_dependencies(self):
+		"""A dated row's expected date follows its dependencies' actual dates, not its own actual date."""
+		rows = [
+			ScheduleRow("A", 3, getdate("2026-11-03")),
+			ScheduleRow("B", 2, getdate("2026-11-10")),
+			ScheduleRow("C", 1),
+		]
+		schedule = build_schedule(rows, {"B": ["A"], "C": ["B"]}, getdate("2026-11-02"), NO_HOLIDAYS)
+		self.assertEqual(
+			schedule, dict(zip("ABC", dates("2026-11-05", "2026-11-05", "2026-11-11"), strict=True))
+		)
+
 	def test_schedule_chains_rows_without_dependencies(self):
 		schedule = build_schedule(
 			[ScheduleRow("A", 1), ScheduleRow("B", 2)], {}, getdate("2026-11-02"), NO_HOLIDAYS

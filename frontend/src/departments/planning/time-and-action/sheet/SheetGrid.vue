@@ -37,7 +37,7 @@
 						@mouseenter="column.group && card?.show($event.currentTarget, row, column.group)"
 						@mouseleave="column.group && card?.scheduleHide()"
 					>
-						<CuttingCell v-if="canEdit && isCuttingInput(column, row)" :column="column" :value="row[column.key]" :label="row.lot || row.ppo || row.name" @edit="emit('edit', row, column, $event)" />
+						<CuttingCell v-if="isInput(column, row)" :column="column" :value="row[column.key]" :label="row.lot || row.ppo || row.name" @edit="emit('edit', row, column, $event)" />
 						<button v-else-if="isUpdateLink(column) && cellText(column, row)" type="button" class="ta-sheet-link" :aria-label="`Update dates of ${row.name}`" @click="emit('open', updateTarget(row))">{{ cellText(column, row) }}</button>
 						<template v-else>{{ cellText(column, row) }}</template>
 					</td>
@@ -71,6 +71,7 @@ const props = defineProps({
 	rows: { type: Array, required: true },
 	today: { type: String, required: true },
 	canEdit: Boolean,
+	canEditSerialNo: Boolean,
 	saveState: { type: Object, default: () => ({}) },
 	filters: { type: Object, default: () => ({}) },
 	sorts: { type: Array, default: () => [] },
@@ -100,6 +101,11 @@ function headerClass(column) {
 	}
 }
 
+/** An editable cutting cell; the Serial No only for the Allocation Edit User. */
+function isInput(column, row) {
+	return props.canEdit && isCuttingInput(column, row) && (column.key !== "cutting_priority" || props.canEditSerialNo)
+}
+
 function cellClass(column, row) {
 	const tone = cellTone(column, row, props.today)
 	return {
@@ -107,7 +113,7 @@ function cellClass(column, row) {
 		"is-last-frozen": column.lastFrozen,
 		[`is-band-${column.band}`]: Boolean(column.group),
 		"is-number": isNumeric(column),
-		"is-input": props.canEdit && isCuttingInput(column, row),
+		"is-input": isInput(column, row),
 		"is-save-error": isCuttingInput(column, row) && props.saveState[row.name] === "error",
 		[`ta-tone--${tone}`]: Boolean(tone),
 	}

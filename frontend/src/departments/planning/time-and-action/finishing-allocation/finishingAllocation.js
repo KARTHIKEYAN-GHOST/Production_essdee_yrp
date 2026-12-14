@@ -46,7 +46,7 @@ export function pendingCountsText(counts) {
 	return [...parts, `Total ${pendingTotal(counts)}`].join(" · ")
 }
 
-/** The row whose typed Start is the unit's first start date: the first open row. Other open rows keep a typed Start as their own. */
+/** The row whose typed Start is the unit's first start date: the first open row. Every other row, Done rows included, keeps a typed Start as its own. */
 export const startDateRow = (rows) => rows.find((row) => !row.is_done) || null
 
 /** Sort and filter accessor of sheetFilters.js for the allocation columns. */

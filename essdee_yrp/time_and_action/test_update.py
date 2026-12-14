@@ -126,13 +126,33 @@ class TestUpdateActualDates(TimeAndActionTestCase):
 		self.assertTrue(rows["TA-TEST-TRIMS"]["can_enter"])
 		self.assertFalse(rows["TA-TEST-CUT"]["can_enter"])
 		self.assertEqual(rows["TA-TEST-CUT"]["depends_on"]["TA-TEST-KNIT"], getdate("2026-11-07"))
+		self.assertEqual(rows["TA-TEST-YARN"]["dated_successors"], ["TA-TEST-KNIT"])
+		self.assertEqual(rows["TA-TEST-KNIT"]["dated_successors"], [])
+
+	def test_preview_flags_follow_the_draft(self):
+		result = preview_actual_dates(self.name, [change("TA-TEST-YARN", "2026-11-04")], self.modified())
+		rows = {row["action"]: row for row in result["rows"]}
+		self.assertTrue(rows["TA-TEST-KNIT"]["can_enter"])
+		self.assertTrue(rows["TA-TEST-YARN"]["can_remove"])
+		result = preview_actual_dates(
+			self.name,
+			[change("TA-TEST-YARN", "2026-11-04"), change("TA-TEST-KNIT", "2026-11-07")],
+			self.modified(),
+		)
+		rows = {row["action"]: row for row in result["rows"]}
+		self.assertFalse(rows["TA-TEST-YARN"]["can_remove"])
+		self.assertEqual(rows["TA-TEST-YARN"]["dated_successors"], ["TA-TEST-KNIT"])
 
 	def test_on_time_row_keeps_optional_remarks(self):
-		update_actual_dates(self.name, [change("TA-TEST-YARN", "2026-11-03", "Fabric checked early")], self.modified())
+		update_actual_dates(
+			self.name, [change("TA-TEST-YARN", "2026-11-03", "Fabric checked early")], self.modified()
+		)
 		doc = frappe.get_doc(TIME_AND_ACTION, self.name)
 		self.assertEqual(doc.details[0].reason, "Fabric checked early")
 		update_actual_dates(self.name, [change("TA-TEST-TRIMS", None, "Supplier confirmed")], self.modified())
-		trims = next(row for row in frappe.get_doc(TIME_AND_ACTION, self.name).details if row.action == "TA-TEST-TRIMS")
+		trims = next(
+			row for row in frappe.get_doc(TIME_AND_ACTION, self.name).details if row.action == "TA-TEST-TRIMS"
+		)
 		self.assertEqual(trims.reason, "Supplier confirmed")
 
 	def test_update_data_flags_auto_actual_dates(self):

@@ -47,9 +47,9 @@
 							@mouseenter="column.key === 'lot' && card?.show($event.currentTarget, rowCard(row))"
 							@mouseleave="column.key === 'lot' && card?.scheduleHide()"
 						>
-							<span v-if="column.key === 'handle' && canWrite && !reorderBlocked" class="fa-handle__grip" draggable="true" role="button" tabindex="0" :aria-label="`Drag ${rowName(row)} to reorder`" @dragstart="startDrag($event, row)" @dragend="endDrag"><i class="pi pi-bars" aria-hidden="true" /></span>
+							<span v-if="column.key === 'handle' && canWrite && canEditAllocation && !reorderBlocked" class="fa-handle__grip" draggable="true" role="button" tabindex="0" :aria-label="`Drag ${rowName(row)} to reorder`" @dragstart="startDrag($event, row)" @dragend="endDrag"><i class="pi pi-bars" aria-hidden="true" /></span>
 							<span v-else-if="column.key === 'handle' && reorderBlocked" class="fa-handle__grip is-off" :aria-label="reorderBlocked"><i class="pi pi-bars" aria-hidden="true" /></span>
-							<AllocationCell v-else-if="column.key !== 'handle'" :column="column" :row="row" :position="unit.rows.indexOf(row) + 1" :warning="warning(row)" :can-write="canWrite" :is-start-row="row === startRow" @edited="emit('edited')" @start-date="emit('start-date', $event)" @merge="emit('merge', row)" @merge-hover="card?.show($event, mergeBackCard(row))" @merge-leave="card?.scheduleHide()" @delete="emit('delete', row)" />
+							<AllocationCell v-else-if="column.key !== 'handle'" :column="column" :row="row" :position="unit.rows.indexOf(row) + 1" :warning="warning(row)" :can-write="canWrite" :can-edit-allocation="canEditAllocation" :is-start-row="row === startRow" @edited="emit('edited')" @start-date="emit('start-date', $event)" @merge="emit('merge', row)" @merge-hover="card?.show($event, mergeBackCard(row))" @merge-leave="card?.scheduleHide()" @delete="emit('delete', row)" />
 						</td>
 					</tr>
 					<tr v-if="!shownRows.length"><td :colspan="columns.length" class="fa-empty">{{ emptyText }}</td></tr>
@@ -77,10 +77,11 @@ import {
 	ALLOCATION_COLUMNS, arrangedAllocationColumns, finishingAccessor, formatQty, isEditingInput, isFinishingCompleted, mergeBackCard, reorderBlockedText, rowCard, rowName, startDateRow, unitTotals, workOrderUnitWarning,
 } from "./finishingAllocation.js"
 
-/** One unit's card: header with its actions (the first open row's Start is the unit's first start date), rows dragged by their handle to reorder (off while sorted, said in the header) or onto another unit; header menus sort and filter the rows. */
+/** One unit's card: header with its actions (the first open row's Start is the unit's first start date), rows dragged by their handle to reorder (off while sorted, said in the header) or onto another unit, by the Allocation Edit User alone (`canEditAllocation`, also the Start inputs); header menus sort and filter the rows. */
 const props = defineProps({
 	unit: { type: Object, required: true },
 	canWrite: { type: Boolean, default: false },
+	canEditAllocation: { type: Boolean, default: false },
 	drag: { type: Object, required: true },
 	layout: { type: Object, required: true },
 })
@@ -98,7 +99,7 @@ const startRow = computed(() => startDateRow(props.unit.rows))
 const columnMenu = ref(null)
 const body = ref(null)
 const isEditing = () => isEditingInput(body.value, document.activeElement)
-const reorderBlocked = computed(() => reorderBlockedText({ canWrite: props.canWrite, sorts: props.layout.sorts }))
+const reorderBlocked = computed(() => reorderBlockedText({ canWrite: props.canWrite && props.canEditAllocation, sorts: props.layout.sorts }))
 const { displayed: shownRows, refresh } = useColumnView({
 	columns: ALLOCATION_COLUMNS,
 	rows: () => baseRows.value,

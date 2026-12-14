@@ -26,7 +26,7 @@
 			<Message v-if="autosaveError" severity="error" :closable="false" role="alert">{{ autosaveError }}</Message>
 			<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
 			<KeepAlive v-else>
-				<CuttingSheetView v-if="sheetTab" :key="tab" ref="activeView" :tab="sheetTab" :rows="tabRows" :steps="steps" :today="today" :can-edit="canEditCutting" :loading="loading" :save-state="saveState" @open="openUpdate" @edit="editCutting" />
+				<CuttingSheetView v-if="sheetTab" :key="tab" ref="activeView" :tab="sheetTab" :rows="tabRows" :steps="steps" :today="today" :can-edit="canEditCutting" :can-edit-serial-no="canEditSerialNo" :loading="loading" :save-state="saveState" @open="openUpdate" @edit="editCutting" />
 			</KeepAlive>
 		</div>
 		<TimeAndActionUpdateDialog v-model:visible="update.visible" :lot="update.lot" :ta="update.ta" @changed="load" />
@@ -71,6 +71,7 @@ const search = ref("")
 const steps = ref([])
 const rows = ref([])
 const canEditCutting = ref(false)
+const canEditSerialNo = ref(false)
 const saveState = reactive({})
 const autosaveError = ref("")
 const activeView = ref(null)
@@ -124,6 +125,7 @@ async function load() {
 		steps.value = payload?.steps || []
 		rows.value = payload?.rows || []
 		canEditCutting.value = Boolean(payload?.can_edit_cutting)
+		canEditSerialNo.value = Boolean(payload?.can_edit_allocation)
 	} catch (reason) {
 		if (current === sequence) loadError.value = reason?.message || "Unable to load Time and Actions."
 	} finally {
