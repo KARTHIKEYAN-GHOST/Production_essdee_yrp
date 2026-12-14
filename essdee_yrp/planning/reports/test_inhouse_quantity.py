@@ -78,3 +78,38 @@ class TestInhouseQuantity(TestCase):
 
 class TestInhouseQuantityLive(LiveReportChecks, IntegrationTestCase):
 	report = report
+
+	def multi_supplier_filters(self):
+		rows = frappe.db.sql("""select wo.lot, wo.process_name from `tabYRP Work Order` wo
+			join `tabSD YRP Lot` lot on lot.name = wo.lot and ifnull(lot.production_detail, '') != ''
+			where wo.docstatus = 1 and wo.is_rework = 0 and ifnull(wo.supplier, '') != ''
+			group by wo.lot, wo.process_name having count(distinct wo.supplier) > 1 limit 1""", as_dict=True)
+		if not rows:
+			self.skipTest("Requires a Lot and Process with Work Orders for two Suppliers.")
+		return {"lot": rows[0].lot, "process": rows[0].process_name}
+
+	def run_web(self, filters):
+		from yrp.web_reports.jobs import run_web_report
+
+		frappe.set_user("Administrator")
+		return run_web_report("planning-inhouse-quantity", filters, refresh=1)
+
+	def test_supplier_filter_limits_rows_to_that_supplier(self):
+		filters = self.multi_supplier_filters()
+		unfiltered = self.run_web(filters)["result"]
+		suppliers = sorted({row["supplier"] for row in unfiltered if row.get("supplier")})
+		self.assertGreater(len(suppliers), 1)
+		supplier = frappe.db.get_value("YRP Work Order", {"lot": filters["lot"], "process_name": filters["process"], "docstatus": 1, "is_rework": 0, "supplier": ["is", "set"]}, "supplier")
+		label = report.quantities.supplier_names([{"supplier": supplier}])[supplier]
+		filtered = self.run_web({**filters, "supplier": supplier})["result"]
+		body = [row for row in filtered if not row.get("is_total_row")]
+		self.assertTrue(body)
+		self.assertEqual({row["supplier"] for row in body}, {label})
+		expected = [row for row in unfiltered if row.get("supplier") == label and not row.get("is_total_row")]
+		self.assertEqual([{**row, "number": None} for row in body], [{**row, "number": None} for row in expected])
+		delivered = sum(row["total"] for row in body if row["type"] == "Delivered")
+		self.assertEqual(delivered, sum(row["total"] for row in filtered if row.get("is_total_row") and row["type"] == "Delivered"))
+
+	def test_empty_supplier_keeps_unfiltered_rows(self):
+		filters = self.multi_supplier_filters()
+		self.assertEqual(self.run_web({**filters, "supplier": ""})["result"], self.run_web(filters)["result"])

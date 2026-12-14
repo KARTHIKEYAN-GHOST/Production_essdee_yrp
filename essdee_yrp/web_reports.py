@@ -66,7 +66,7 @@ def get_reports() -> list[WebReport]:
 			key="planning-inhouse-quantity", kind="callable",
 			runner="essdee_yrp.planning.reports.inhouse_quantity.run",
 			access="essdee_yrp.planning.reports.inhouse_quantity.require_access",
-			filters={"lot": ("Link", "SD YRP Lot"), "process": ("Link", "YRP Process")},
+			filters={"lot": ("Link", "SD YRP Lot"), "process": ("Link", "YRP Process"), "supplier": ("Link", "Supplier")},
 			permission_doctypes=("YRP Work Order", "SD YRP Lot"),
 			dependency_doctypes="essdee_yrp.planning.reports.inhouse_quantity.dependency_doctypes", background="never",
 		),

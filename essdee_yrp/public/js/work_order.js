@@ -137,6 +137,7 @@ const ESSDEE_WORK_ORDER_ACTIONS = [
 	"Calculate Pieces",
 	"Reopen",
 	"Create Work Order Correction",
+	"Create Material Receipt",
 ];
 
 function clear_essdee_work_order_actions(frm) {
@@ -173,6 +174,11 @@ function setup_essdee_work_order_actions(frm) {
 			if (context.can_create_work_order_correction) {
 				frm.add_custom_button(__("Create Work Order Correction"), () => {
 					open_work_order_correction_dialog(frm);
+				});
+			}
+			if (context.can_create_material_receipt) {
+				frm.add_custom_button(__("Create Material Receipt"), () => {
+					essdee_yrp.work_order.open_material_receipt_dialog(frm);
 				});
 			}
 			if (context.can_change_delivery_date) {

@@ -4,6 +4,7 @@
 			<template #filters>
 				<LinkField v-model="filters.lot" doctype="SD YRP Lot" label="Lot" required :show-open-button="false" show-clear />
 				<LinkField v-model="filters.process" doctype="YRP Process" label="Process" required :show-open-button="false" show-clear />
+				<LinkField v-model="filters.supplier" doctype="Supplier" label="Supplier" :show-open-button="false" show-clear />
 				<small v-if="hint" class="erp-help-text" role="status">{{ hint }}</small>
 			</template>
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
@@ -28,7 +29,7 @@ import LinkField from "../../../components/common/LinkField.vue"
 import { quantityHint, quantityDeepLink, populatedFilters } from "./productionReportFilters.js"
 import { blockCellSpan, blockSpans } from "./inhouseQuantityBlocks.js"
 
-function defaultFilters() { return { lot: "", process: "" } }
+function defaultFilters() { return { lot: "", process: "", supplier: "" } }
 const filters = reactive(defaultFilters())
 const hint = computed(() => quantityHint(filters))
 const {

@@ -248,15 +248,23 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 		validate_quality_inspection_passed(self)
 		plan_kind = _new_consumption_plan_kind(self)
 		if plan_kind:
+			from essdee_yrp.grn_delivered_limit import validate_receipt_within_delivered
+
 			if plan_kind == "fabric" and qualified_cloth:
 				from essdee_yrp.fabric_grn import calculate_consumption_plan
 
-				plan = calculate_consumption_plan(
-					self,
-					work_order_doc=self.flags.cloth_execution_locked_work_order,
-				)
+				def calculate_plan():
+					return calculate_consumption_plan(
+						self,
+						work_order_doc=self.flags.cloth_execution_locked_work_order,
+					)
 			else:
-				plan = _calculate_new_consumption_plan(self, plan_kind)
+
+				def calculate_plan():
+					return _calculate_new_consumption_plan(self, plan_kind)
+
+			validate_receipt_within_delivered(self, calculate_plan)
+			plan = calculate_plan()
 			# A manual-entry process consumes only what the user entered, possibly nothing.
 			if (
 				not plan

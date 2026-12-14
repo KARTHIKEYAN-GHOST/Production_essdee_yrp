@@ -289,6 +289,7 @@ doctype_js = {
 		"public/js/work_order.js",
 		"public/js/work_order_recalculate.js",
 		"public/js/work_order_duplicates.js",
+		"public/js/work_order_material_receipt.js",
 	],
 	"Purchase Order": [
 		"public/js/purchase_order.js",

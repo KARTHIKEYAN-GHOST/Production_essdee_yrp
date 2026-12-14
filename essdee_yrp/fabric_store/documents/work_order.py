@@ -58,6 +58,7 @@ from essdee_yrp.work_order_correction import (
 	create_work_order_correction,
 	get_work_order_correction_context,
 )
+from essdee_yrp.work_order_material_receipt import create_material_receipt, get_material_receipt_rows
 from essdee_yrp.work_order_piece_tracking import calculate_completed_pieces
 from essdee_yrp.work_order_reopen import reopen_work_order
 
@@ -489,6 +490,10 @@ def _capability_candidates(
 				"to_supplier": doc.get("supplier"),
 			},
 		},
+		"create_material_receipt": {
+			"label": _("Create Material Receipt"),
+			"eligible": bool(action_context.get("can_create_material_receipt")),
+		},
 		"create_cutting_plan": {
 			"label": _("Make Cutting Plan"),
 			"eligible": bool(action_context.get("can_make_cutting_plan")),
@@ -892,6 +897,8 @@ def execute_work_order_command(
 		"create_work_order_correction",
 		"get_secondary_quantities",
 		"update_secondary_quantities",
+		"get_material_receipt_rows",
+		"create_material_receipt",
 	}
 	if command not in commands:
 		frappe.throw(_("Unsupported Work Order command: {0}").format(command))
@@ -919,6 +926,8 @@ def execute_work_order_command(
 				can_read_debits and _settings_role_allowed("debit_approval_role")
 			),
 		}
+	if command == "get_material_receipt_rows":
+		return get_material_receipt_rows(name)
 	if command == "get_secondary_quantities":
 		return {"rows": doc.get_secondary_quantity_rows()}
 	if command == "get_correction_context":
@@ -1064,6 +1073,11 @@ def execute_work_order_command(
 		)
 		workspace = get_work_order_workspace(name)
 		workspace["created"] = {"doctype": "YRP Work Order Correction", "name": correction, "docstatus": 1}
+		return workspace
+	elif command == "create_material_receipt":
+		created = create_material_receipt(name, payload.get("rows") or [])
+		workspace = get_work_order_workspace(name)
+		workspace["material_receipt"] = created
 		return workspace
 	elif command == "create_sewing_plan":
 		from essdee_yrp.sewing.plan import create_sewing_plan
