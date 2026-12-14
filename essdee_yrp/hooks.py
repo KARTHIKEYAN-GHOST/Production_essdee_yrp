@@ -715,7 +715,7 @@ doc_events = {
 	# doc.flags.from_grn_transfer). Blocks every other cancel path server-side so the
 	# UI hide (public/js/stock_entry_transfer_cancel_guard.js) cannot be bypassed.
 	"YRP Stock Entry": {
-		"before_insert": "essdee_yrp.secondary_uom.yrp_patches.set_grn_completion_secondary_quantities",
+		"before_insert": "essdee_yrp.secondary_uom.yrp_patches.set_completion_secondary_quantities",
 		"before_print": "essdee_yrp.print_helpers.prepare_print_document",
 		"onload": "essdee_yrp.stock_entry_hooks.onload",
 		"before_validate": [

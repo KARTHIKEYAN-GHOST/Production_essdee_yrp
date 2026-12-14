@@ -102,3 +102,30 @@ class TestSecondaryTransferPairing(UnitTestCase):
 			yrp_patches.post_secondary_entries(["OUT", "IN"], allow_negative_stock=False)
 
 		self.assertEqual(calls, [("OUT", None), ("IN", ["OUT-entry"])])
+
+
+class TestCompletionSecondaryQuantities(UnitTestCase):
+	def _complete(self, purpose, against, source_row, qty):
+		import frappe
+
+		entry = frappe.new_doc("YRP Stock Entry")
+		entry.purpose = purpose
+		entry.append("items", {"against": against, "against_id_detail": "SRC-1", "qty": qty})
+		with patch.object(yrp_patches.frappe, "get_doc", return_value=source_row):
+			yrp_patches.set_completion_secondary_quantities(entry)
+		return entry.items[0]
+
+	def test_dc_completion_carries_the_pending_share_of_the_dc_row(self):
+		dc_row = _dict(delivered_quantity=10, secondary_quantities=json.dumps([{"uom": "Bag", "qty": 4}]))
+		row = self._complete("DC Completion", "YRP Delivery Challan Item", dc_row, 5)
+		self.assertEqual(json.loads(row.secondary_quantities), [{"uom": "Bag", "qty": 2.0}])
+
+	def test_grn_completion_carries_the_pending_share_of_the_grn_row(self):
+		grn_row = _dict(quantity=8, secondary_quantities=json.dumps([{"uom": "Kg", "qty": 4}]))
+		row = self._complete("GRN Completion", "YRP Goods Received Note Item", grn_row, 8)
+		self.assertEqual(json.loads(row.secondary_quantities), [{"uom": "Kg", "qty": 4.0}])
+
+	def test_other_purposes_are_left_alone(self):
+		dc_row = _dict(delivered_quantity=10, secondary_quantities=json.dumps([{"uom": "Bag", "qty": 4}]))
+		row = self._complete("Material Transfer", "YRP Delivery Challan Item", dc_row, 5)
+		self.assertFalse(row.get("secondary_quantities"))

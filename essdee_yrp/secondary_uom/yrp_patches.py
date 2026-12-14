@@ -168,15 +168,25 @@ def carrying_saved_secondary(pending_receivable_rows):
 	return wrapper
 
 
-def set_grn_completion_secondary_quantities(doc, method=None):
-	"""GRN Completion rows carry the pending share of the GRN row's secondary quantities."""
-	if doc.get("purpose") != "GRN Completion":
+# Completion purpose: (source row doctype, source row quantity field).
+COMPLETION_SOURCES = {
+	"GRN Completion": ("YRP Goods Received Note Item", "quantity"),
+	"DC Completion": ("YRP Delivery Challan Item", "delivered_quantity"),
+}
+
+
+def set_completion_secondary_quantities(doc, method=None):
+	"""DC and GRN Completion rows carry the pending share of the source row's secondary quantities."""
+	source = COMPLETION_SOURCES.get(doc.get("purpose"))
+	if not source:
 		return
+	source_doctype, quantity_field = source
 	for row in doc.get("items") or []:
-		if row.get("against") != "YRP Goods Received Note Item" or row.get(QUANTITIES_FIELD):
+		if row.get("against") != source_doctype or row.get(QUANTITIES_FIELD):
 			continue
-		grn_item = frappe.get_doc("YRP Goods Received Note Item", row.against_id_detail)
-		if entries := scale_secondary_quantities(grn_item, flt(row.qty) / (flt(grn_item.quantity) or 1)):
+		source_row = frappe.get_doc(source_doctype, row.against_id_detail)
+		share = flt(row.qty) / (flt(source_row.get(quantity_field)) or 1)
+		if entries := scale_secondary_quantities(source_row, share):
 			set_secondary_quantities(row, entries)
 
 
