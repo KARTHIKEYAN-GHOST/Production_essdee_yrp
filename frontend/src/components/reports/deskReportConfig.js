@@ -26,13 +26,21 @@ export function purchaseAuditLedgerUrl(row, filters) {
 	return `${STOCK_LEDGER_PATH}?${params}`
 }
 
+const PURCHASE_AUDIT_ITEM_QUERY = "essdee_yrp.essdee_yrp.report.sd_yrp_purchase_audit_report.sd_yrp_purchase_audit_report.item_query"
+const purchaseAuditItemGroups = filters => ({ item_group: filters.item_group || [] })
+
 export const deskReportConfig = {
+	// `query` searches through the Desk get_query method; `clears` resets fields when this one changes, like Desk on_change.
 	"purchase-audit-report": {
 		title: "Purchase Audit Report", supplierWarehouse: true, ledgerUrl: purchaseAuditLedgerUrl,
 		filters: [date("from_date", "From Date"), date("to_date", "To Date"), link("supplier", "Supplier", "Supplier"),
-			link("warehouse", "Warehouse", "Warehouse"), link("item", "Item", "Item"),
-			link("item_variant", "Item Variant", "Item"), link("item_group", "Item Group", "Item Group"),
-			link("received_type", "Received Type", "YRP Received Type")],
+			link("warehouse", "Warehouse", "Warehouse"),
+			{ fieldname: "item", label: "Item", fieldtype: "MultiSelectList", options: "Item", query: PURCHASE_AUDIT_ITEM_QUERY, queryFilters: purchaseAuditItemGroups },
+			{ ...link("item_variant", "Item Variant", "Item"), query: PURCHASE_AUDIT_ITEM_QUERY, queryFilters: filters => ({ ...purchaseAuditItemGroups(filters), variant: 1 }) },
+			{ fieldname: "item_group", label: "Item Group", fieldtype: "MultiSelectList", options: "Item Group", clears: ["item", "item_variant"] },
+			link("received_type", "Received Type", "YRP Received Type"),
+			{ fieldname: "summarized_view", label: "Summarized View", fieldtype: "Check", clears: ["month_wise_report"] },
+			{ fieldname: "month_wise_report", label: "Month-wise Report", fieldtype: "Check", depends_on: "summarized_view" }],
 	},
 	"fg-stock-with-lot": {
 		title: "FG Stock With Lot",
@@ -143,7 +151,8 @@ export function deskReportQueryFilters(key, query = {}) {
 	const values = {}
 	for (const field of deskReportConfig[key].filters) {
 		let value = query[field.fieldname]
-		if (Array.isArray(value)) value = value[0]
+		if (field.fieldtype === "MultiSelectList") value = value == null ? value : [value].flat()
+		else if (Array.isArray(value)) value = value[0]
 		if (value == null) continue
 		if (["Int", "Check"].includes(field.fieldtype)) {
 			if (value === "" || !Number.isFinite(Number(value))) continue
@@ -168,7 +177,7 @@ export function deskReportDefaults(key, today) {
 			: field.fieldname === "end_date" ? isoDate(new Date(year, month - 1, 0))
 			: field.fieldname === "from_date" && deskReportConfig[key].dateDefaults !== "none" ? fromDate
 			: field.fieldname === "to_date" && deskReportConfig[key].dateDefaults !== "none" ? toDate
-			: field.default ?? (field.fieldtype === "Check" ? 0 : ""),
+			: field.default ?? (field.fieldtype === "Check" ? 0 : field.fieldtype === "MultiSelectList" ? [] : ""),
 	]))
 }
 

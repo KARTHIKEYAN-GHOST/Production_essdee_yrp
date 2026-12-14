@@ -207,7 +207,7 @@ def get_reports():
 			"from_date": "Date", "to_date": "Date", "supplier": ("Link", "Supplier"),
 			"warehouse": ("Link", "Warehouse"), "item": ("MultiSelectList", "Item"),
 			"item_variant": ("Link", "Item"), "item_group": ("MultiSelectList", "Item Group"),
-			"received_type": ("Link", "YRP Received Type"),
+			"received_type": ("Link", "YRP Received Type"), "summarized_view": "Check", "month_wise_report": "Check",
 		}, PURCHASE_AUDIT_COLUMNS),
 		# Desk runs it as a prepared report; it also reads the legacy SMS database.
 		_desk_entry("fg-stock-with-lot", "SD YRP FG Stock With Lot", {

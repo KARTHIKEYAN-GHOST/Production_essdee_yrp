@@ -7,6 +7,13 @@ import * as incrementalRows from "../src/composables/useIncrementalRows.js"
 import * as inlineFilters from "../src/composables/useInlineFilters.js"
 const reportExportModule = await import(new URL("../src/components/reports/reportExport.js", import.meta.url))
 
+// Desk report modules the mount tests do not inspect.
+const deskReportModules = {
+	"../../composables/useSingleOptionAutofill.js": { getSingleLocationOptions: async () => ({}) },
+	"../common/LinkMultiSelectField.vue": () => null,
+	"../../api/frappe.js": { searchLinkQuery: async () => [] },
+}
+
 const configUrl = new URL("../src/components/reports/deskReportConfig.js", import.meta.url)
 async function config() {
 	assert.ok(existsSync(configUrl), "Shared Desk report filter/menu configuration is missing")
@@ -36,7 +43,6 @@ const placementReports = [
 	["fg-stock-with-lot", "sd_yrp_fg_stock_with_lot", "SD YRP FG Stock With Lot", ["accounts"]],
 ]
 
-// Its web filters differ from Desk, so it stays out of the Desk filter parity test.
 const purchaseAuditReport = ["purchase-audit-report", "sd_yrp_purchase_audit_report", "SD YRP Purchase Audit Report", ["purchase", "accounts"]]
 
 for (const [key, , name, visibleDepartments] of [...stockReports, ...issuedReports, ...placementReports, purchaseAuditReport]) {
@@ -179,6 +185,7 @@ test("report lot query prefills the lookup and follows navigation within the rep
 	const requests = []
 	const empty = () => Vue.ref([])
 	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
 		"vue-router": { useRoute: () => route },
 		"primevue/inputnumber": () => null, "primevue/button": () => null, "primevue/checkbox": () => null, "primevue/select": () => null,
 		"../common/DateField.vue": () => null, "../common/LinkField.vue": props => Vue.h("filter-link", props),
@@ -217,6 +224,7 @@ test("FI Updates passes the company-location restriction to its supplier lookup"
 	const empty = () => Vue.ref([])
 	const ReportShell = (_props, { slots }) => Vue.h("section", slots.filters?.())
 	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/inputnumber": () => null, "primevue/button": () => null, "primevue/checkbox": () => null, "primevue/select": () => null,
 		"../common/DateField.vue": () => null,
@@ -247,6 +255,7 @@ test("Desk report offers Download only for a background result", async () => {
 	const isBackgroundResult = Vue.ref(false)
 	const download = () => {}
 	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/inputnumber": () => null, "primevue/button": () => null, "primevue/checkbox": () => null, "primevue/select": () => null,
 		"../common/DateField.vue": () => null, "../common/LinkField.vue": () => null,
@@ -287,6 +296,7 @@ test("GRN Summary sends each selected status including Draft as a string", async
 	const requests = []
 	const empty = () => Vue.ref([])
 	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/inputnumber": () => null, "primevue/button": () => null, "primevue/checkbox": () => null,
 		"primevue/select": props => Vue.h("status-select", props),
@@ -341,6 +351,7 @@ test("ageing ranges and warehouse defaults render, reset and reach report genera
 	const requests = []
 	const empty = () => Vue.ref([])
 	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/button": () => null, "primevue/checkbox": props => Vue.h("warehouse-check", props),
 		"primevue/select": () => null, "primevue/inputnumber": props => Vue.h("age-range", props),
@@ -416,6 +427,7 @@ test("PO conditional dates and all Lot Consumption required filters reach the sh
 	const requests = []
 	const empty = () => Vue.ref([])
 	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/button": () => null, "primevue/checkbox": () => null, "primevue/inputnumber": () => null,
 		"primevue/select": props => Vue.h("filter-select", props),
@@ -486,4 +498,132 @@ test("Merch & Purchase Reports list Jobwork, Non Jobwork Issued Items and Purcha
 	const capabilities = Object.fromEntries(keys.map(key => [key.replaceAll("-", "_"), { can_read: true, can_report: true }]))
 	assert.deepEqual(merchReportTabs("merch-purchase", capabilities).map(tab => tab.value), keys)
 	assert.deepEqual(merchReportTabs("merch", capabilities).map(tab => tab.value), [])
+})
+
+function runPurchaseAuditDesk(filterValues = {}) {
+	const frappe = { query_reports: {}, query_report: { get_filter_value: fieldname => filterValues[fieldname] }, datetime: {
+		get_today: () => "2026-03-31", add_months: (value, months) => value === "2026-03-31" && months === -1 ? "2026-02-28" : value,
+	} }
+	vm.runInNewContext(readFileSync(new URL("../../essdee_yrp/essdee_yrp/report/sd_yrp_purchase_audit_report/sd_yrp_purchase_audit_report.js", import.meta.url), "utf8"), { frappe, __: value => value })
+	return frappe.query_reports["SD YRP Purchase Audit Report"]
+}
+const plain = value => JSON.parse(JSON.stringify(value))
+
+test("Purchase Audit web filters, defaults and lookups match the Desk report", async () => {
+	const { deskReportConfig, deskReportDefaults } = await config()
+	const desk = runPurchaseAuditDesk({ item_group: ["Fabric"] })
+	const web = deskReportConfig["purchase-audit-report"].filters
+	const shape = ({ fieldname, fieldtype, label, options, reqd, depends_on }) => ({
+		fieldname, fieldtype, label, options, reqd: Boolean(reqd), depends_on: depends_on?.replace("eval:doc.", ""),
+	})
+	assert.deepEqual(plain(web.map(shape)), plain(desk.filters.map(shape)))
+	const defaults = deskReportDefaults("purchase-audit-report", "2026-03-31")
+	for (const field of desk.filters) {
+		const empty = field.fieldtype === "Check" ? 0 : field.fieldtype === "MultiSelectList" ? [] : ""
+		assert.deepEqual(defaults[field.fieldname], plain(field.default ?? empty), field.fieldname)
+	}
+	const deskItemVariant = plain(desk.filters.find(field => field.fieldname === "item_variant").get_query())
+	const webItemVariant = web.find(field => field.fieldname === "item_variant")
+	assert.equal(webItemVariant.query, deskItemVariant.query)
+	assert.deepEqual(webItemVariant.queryFilters({ item_group: ["Fabric"] }), deskItemVariant.filters)
+	const webItem = web.find(field => field.fieldname === "item")
+	assert.equal(webItem.query, deskItemVariant.query)
+	assert.deepEqual(webItem.queryFilters({ item_group: ["Fabric"] }), { item_group: ["Fabric"] })
+})
+
+test("Purchase Audit renders every Desk filter, clears dependents like Desk and sends them all", async () => {
+	const requests = []
+	const searches = []
+	const empty = () => Vue.ref([])
+	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
+		"vue-router": { useRoute: () => ({ query: {} }) },
+		"primevue/button": () => null, "primevue/inputnumber": () => null, "primevue/select": () => null,
+		"primevue/checkbox": props => Vue.h("filter-check", props),
+		"../common/DateField.vue": props => Vue.h("filter-date", props),
+		"../common/LinkField.vue": props => Vue.h("filter-link", props),
+		"../common/LinkMultiSelectField.vue": props => Vue.h("filter-multi", props),
+		"../../api/frappe.js": { searchLinkQuery: async (...args) => { searches.push(args); return [] } },
+		"./reportExport.js": reportExportModule,
+		"./ReportShell.vue": Vue.defineComponent({
+			emits: ["generate"], setup: (_props, { slots, emit }) => () => Vue.h("report-shell", { onGenerate: () => emit("generate") }, slots.filters?.()),
+		}),
+		"./ReportColumnPicker.vue": () => null, "./ReportRunStatus.vue": () => null,
+		"./deskReportConfig.js": await config(),
+		"./reportUtils.js": { todayIso: () => "2026-03-31", stockCellValue: value => value },
+		"../../composables/useIncrementalRows.js": incrementalRows, "../../composables/useInlineFilters.js": inlineFilters,
+		// The runner hands back the applied filters as fresh copies, as the real request does.
+		"../../composables/useWebReport.js": { useWebReport: () => {
+			const activeFilters = Vue.ref(null)
+			return { sourceColumns: empty(), sourceRows: empty(), activeFilters, filtersChanged() {},
+				generate: async request => { requests.push(request); activeFilters.value = JSON.parse(JSON.stringify(request)) } }
+		} },
+		"../../composables/useReportColumns.js": { useReportColumns: () => ({
+			columns: empty(), displayColumns: empty(), rows: empty(), loadLayout() {},
+		}) },
+	})
+	const root = mountComponent(component, { reportKey: "purchase-audit-report" })
+	const find = (type, label) => findNodes(root, node => node.type === type && (!label || node.props.label === label))[0]
+	const checks = () => findNodes(root, node => node.type === "filter-check")
+	const set = async (node, value) => { node.props["onUpdate:modelValue"](value); await Vue.nextTick(); await Vue.nextTick() }
+	try {
+		assert.deepEqual(findNodes(root, node => node.type === "filter-multi").map(node => [node.props.label, node.props.doctype]), [["Item", "Item"], ["Item Group", "Item Group"]])
+		assert.equal(checks().length, 1)
+		await set(find("filter-multi", "Item"), ["TPL-1"])
+		await set(find("filter-link", "Item Variant"), "VAR-1")
+		await set(find("filter-multi", "Item Group"), ["Fabric"])
+		// Desk clears Item and Item Variant whenever Item Group changes.
+		assert.deepEqual(find("filter-multi", "Item").props.modelValue, [])
+		assert.equal(find("filter-link", "Item Variant").props.modelValue, "")
+		await find("filter-multi", "Item").props["search-handler"]("tp")
+		await find("filter-link", "Item Variant").props["search-handler"]("va")
+		const query = "essdee_yrp.essdee_yrp.report.sd_yrp_purchase_audit_report.sd_yrp_purchase_audit_report.item_query"
+		assert.deepEqual(searches, [["Item", "tp", query, { item_group: ["Fabric"] }], ["Item", "va", query, { item_group: ["Fabric"], variant: 1 }]])
+		await set(find("filter-multi", "Item"), ["TPL-1", "TPL-2"])
+		await set(checks()[0], 1)
+		assert.equal(checks().length, 2)
+		await set(checks()[1], 1)
+		find("report-shell").props.onGenerate()
+		await Vue.nextTick()
+		assert.deepEqual(requests.at(-1), {
+			from_date: "2026-02-28", to_date: "2026-03-31", supplier: "", warehouse: "", item: ["TPL-1", "TPL-2"],
+			item_variant: "", item_group: ["Fabric"], received_type: "", summarized_view: 1, month_wise_report: 1,
+		})
+		await Vue.nextTick()
+		assert.deepEqual(find("filter-multi", "Item").props.modelValue, ["TPL-1", "TPL-2"], "applying the same Item Group again keeps the Items")
+		// Unticking Summarized View also clears Month-wise Report, as in Desk.
+		await set(checks()[0], 0)
+		assert.equal(checks().length, 1)
+		find("report-shell").props.onGenerate()
+		await Vue.nextTick()
+		assert.equal(requests.at(-1).month_wise_report, 0)
+	} finally { root.__vue_app__.unmount() }
+})
+
+test("Desk report keeps the total row visible while later rows are still unmounted, like the Desk footer", async () => {
+	const rows = Vue.ref([...Array.from({ length: 450 }, (_, index) => ({ item: `ITEM-${index}`, total_inward: 1 })), { is_total_row: true, item: "Total", total_inward: 450 }])
+	const columns = Vue.ref([{ key: "item", fieldname: "item", label: "Item" }, { key: "total_inward", fieldname: "total_inward", label: "Total Inward" }])
+	const component = loadComponent(new URL("../src/components/reports/DeskBackedReport.vue", import.meta.url).pathname, {
+		...deskReportModules,
+		"vue-router": { useRoute: () => ({ query: {} }) },
+		"primevue/button": () => null, "primevue/inputnumber": () => null, "primevue/select": () => null, "primevue/checkbox": () => null,
+		"../common/DateField.vue": () => null, "../common/LinkField.vue": () => null,
+		"./reportExport.js": reportExportModule,
+		"./ReportShell.vue": (_props, { slots }) => Vue.h("report-shell", slots.default?.()),
+		"./ReportColumnPicker.vue": () => null, "./ReportRunStatus.vue": () => null,
+		"./deskReportConfig.js": await config(),
+		"./reportUtils.js": { todayIso: () => "2026-03-31", stockCellValue: value => value },
+		"../../composables/useIncrementalRows.js": incrementalRows, "../../composables/useInlineFilters.js": inlineFilters,
+		"../../composables/useWebReport.js": { useWebReport: () => ({ sourceColumns: Vue.ref([]), sourceRows: rows, activeFilters: Vue.ref(null), filtersChanged() {} }) },
+		"../../composables/useReportColumns.js": { useReportColumns: () => ({
+			columns, displayColumns: columns, rows, loadLayout() {}, cellAlign: () => "", cellValue: (row, column) => row[column.fieldname],
+		}) },
+	})
+	const root = mountComponent(component, { reportKey: "purchase-audit-report" })
+	try {
+		await Vue.nextTick()
+		const bodyRows = () => findNodes(findNodes(root, node => node.type === "tbody")[0], node => node.type === "tr")
+		assert.deepEqual(bodyRows().slice(-3).map(row => row.props.class), ["", "report-total-row", "desk-report-more"])
+		assert.equal(bodyRows().filter(row => row.props.class === "").length, 200)
+	} finally { root.__vue_app__.unmount() }
 })

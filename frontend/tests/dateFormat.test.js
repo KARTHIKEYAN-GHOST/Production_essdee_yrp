@@ -65,6 +65,12 @@ test("shared formatters route through the date helper", () => {
 	assert.equal(stockCellValue("2026-10-23", { fieldtype: "Date" }), "23-10-2026")
 	assert.equal(stockCellValue("2026-10-23 14:05:09", { fieldtype: "Datetime" }), "23-10-2026 14:05")
 	assert.equal(stockCellValue("2026-10-23", { fieldtype: "Data" }), "2026-10-23")
+})
+
+test("stock balance Last Outward shows the server text or a dash", () => {
+	const column = { fieldname: "last_outward", fieldtype: "Data" }
+	assert.equal(stockCellValue("12 · 10-12-2026", column), "12 · 10-12-2026")
+	assert.equal(stockCellValue("", column), "—")
 	assert.equal(formatDocumentOverviewValue({ fieldtype: "Date", value: "2026-10-23" }), "23-10-2026")
 	assert.equal(formatDocumentOverviewValue({ fieldtype: "Datetime", value: "2026-10-23 14:05:09" }), "23-10-2026 14:05")
 })
