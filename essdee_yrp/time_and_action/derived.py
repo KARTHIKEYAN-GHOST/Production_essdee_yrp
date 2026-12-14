@@ -42,19 +42,12 @@ def apply_schedule(doc) -> None:
 
 
 def set_row_dates(row, expected, holidays: HolidayCalendar) -> None:
+	"""Rescheduled dates follow the dependencies for every row; a dated row is compared against them."""
+	row.update({"rescheduled_date": expected, "rescheduled_start_date": expected})
 	if not row.actual_date:
-		row.update(
-			{
-				"rescheduled_date": expected,
-				"rescheduled_start_date": expected,
-				"completed": 0,
-				"date_diff": 0,
-				"performance": 0,
-				"actual_delay": 0,
-			}
-		)
+		row.update({"completed": 0, "date_diff": 0, "performance": 0, "actual_delay": 0})
 		return
-	date_difference = get_working_day_diff(row.rescheduled_date, row.actual_date, holidays)
+	date_difference = get_working_day_diff(expected, row.actual_date, holidays)
 	row.update(
 		{
 			"completed": 1,

@@ -28,6 +28,14 @@ export function getBlockedBy(row) {
 	return Object.entries(row.depends_on || {}).filter(([, actual]) => !actual).map(([name]) => name)
 }
 
+/** Why an action's actual date cannot change now: a dated successor, else an undated dependency; "" when it can. */
+export function getLockReason(row) {
+	const successors = row.actual_date ? row.dated_successors || [] : []
+	if (successors.length) return `Locked: ${successors.join(", ")} ${successors.length === 1 ? "has a date" : "have dates"}`
+	const waiting = getBlockedBy(row)
+	return waiting.length ? `Waiting for ${waiting.join(", ")}` : ""
+}
+
 /** Client chip for one action: error (server rejected the date), done, blocked, overdue or due. */
 export function getRowStatus(row, { hasError = false, today = todayIso() } = {}) {
 	if (hasError) return "error"

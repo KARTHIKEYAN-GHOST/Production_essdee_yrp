@@ -64,12 +64,12 @@ def preview_actual_dates(time_and_action: str, changes: list | str, modified: st
 	doc = get_doc_for_update(time_and_action, modified)
 	before = copy.deepcopy(doc)
 	apply_changes(doc, changes)
+	apply_schedule(doc)
 	frappe.flags.in_time_and_action_update = True
 	try:
 		validate_actual_dates(doc, before, require_reason=False)
 	finally:
 		frappe.flags.in_time_and_action_update = False
-	apply_schedule(doc)
 	return {**serialize(doc), **get_delivery_change(before.end_date, doc.end_date)}
 
 
@@ -160,6 +160,7 @@ def serialize_row(row, state: ActualDateState, holidays) -> dict:
 	value["depends_on"] = {name: state.actual.get(name) for name in state.dependencies.get(row.action, [])}
 	value["can_enter"] = state.can_enter(row.action)
 	value["can_remove"] = state.can_remove(row.action)
+	value["dated_successors"] = state.get_dated_successors(row.action)
 	value["cumulative_delay"] = (
 		get_working_day_diff(row.date, row.actual_date, holidays) if row.actual_date else 0
 	)
