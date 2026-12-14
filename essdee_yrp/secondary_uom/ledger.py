@@ -4,7 +4,9 @@ Only the Manage Stock secondary UOMs of the item (for its stage) are recorded, o
 Each UOM's qty comes from, in order:
 1. the voucher row's Secondary Qty in that UOM, scaled to the share of the row this entry moves;
 2. the outgoing leg of the same internal transfer;
-3. for an outgoing entry, that UOM's secondary balance per stock unit.
+3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close
+   instead uses the Secondary Qty per stock unit its own Delivery Challans sent (the bucket
+   share when they sent none), and writes off whole units only.
 """
 
 import math
@@ -21,6 +23,8 @@ from essdee_yrp.secondary_uom.rule import get_variant_secondary_uoms, read_secon
 DOCTYPE = "YRP Secondary Stock Ledger Entry"
 RECONCILIATION = "YRP Stock Reconciliation"
 SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation"
+WORK_ORDER_CLOSE = "YRP Work Order"
+DELIVERY_CHALLAN_ITEM = "YRP Delivery Challan Item"
 # Vouchers whose entries set a counted balance instead of moving stock.
 RECONCILIATION_VOUCHERS = (RECONCILIATION, SECONDARY_RECONCILIATION)
 COPIED_FIELDS = (
@@ -110,15 +114,50 @@ def get_outgoing_movements(sle, uoms):
 	if stock_before <= 0:
 		return []
 	share = min(abs(flt(sle.qty)) / stock_before, 1)
+	is_close = sle.voucher_type == WORK_ORDER_CLOSE
+	delivered_per_unit = get_delivered_secondary_per_unit(sle) if is_close else {}
 	movements = []
 	for uom in uoms:
 		filters = {**get_bucket_filters(sle), "secondary_uom": uom}
 		last = get_last_entry(filters, sle.posting_datetime, inclusive=True)
-		if last and flt(last.qty_after_transaction) > 0:
-			movements.append(
-				frappe._dict(uom=uom, qty=-flt(last.qty_after_transaction) * share, reconciled_qty=None)
-			)
+		balance = flt(last.qty_after_transaction) if last else 0
+		if balance <= 0:
+			continue
+		qty = balance * share
+		if is_close:
+			qty = abs(flt(sle.qty)) * delivered_per_unit[uom] if uom in delivered_per_unit else qty
+			qty = min(math.floor(qty + 0.5), balance)
+		if qty:
+			movements.append(frappe._dict(uom=uom, qty=-qty, reconciled_qty=None))
 	return movements
+
+
+def get_delivered_secondary_per_unit(sle):
+	"""{uom: Secondary Qty per stock unit} the closing Work Order's Delivery Challans sent of this bucket."""
+	secondary, stock = {}, {}
+	for row in get_work_order_delivered_rows(sle):
+		row_stock_qty = flt(row.delivered_quantity) * (flt(row.conversion_factor) or 1)
+		for entry in read_secondary_quantities(row):
+			if entry["qty"] > 0 and row_stock_qty > 0:
+				secondary[entry["uom"]] = secondary.get(entry["uom"], 0) + entry["qty"]
+				stock[entry["uom"]] = stock.get(entry["uom"], 0) + row_stock_qty
+	return {uom: secondary[uom] / stock[uom] for uom in secondary}
+
+
+def get_work_order_delivered_rows(sle):
+	"""Submitted Delivery Challan rows of the Work Order for the entry's item and stock dimensions."""
+	challans = frappe.get_all(
+		"YRP Delivery Challan", filters={"work_order": sle.voucher_no, "docstatus": 1}, pluck="name"
+	)
+	if not challans:
+		return []
+	meta = frappe.get_meta(DELIVERY_CHALLAN_ITEM)
+	dimensions = {f: sle.get(f) for f in get_dimension_fieldnames() if meta.has_field(f)}
+	return frappe.get_all(
+		DELIVERY_CHALLAN_ITEM,
+		filters={"parent": ("in", challans), "item_variant": sle.item, **dimensions},
+		fields=["*"],
+	)
 
 
 def get_voucher_row(voucher_type, detail_no):

@@ -1,0 +1,46 @@
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import UnitTestCase
+
+from essdee_yrp.secondary_uom import ledger
+
+
+def _dc_row(kg, rolls):
+	return frappe._dict(
+		delivered_quantity=kg,
+		conversion_factor=1,
+		secondary_quantities=json.dumps([{"uom": "Roll", "qty": rolls}]),
+	)
+
+
+def _movements(voucher_type, qty, dc_rows=(), balance=330, rolls=4):
+	sle = frappe._dict(voucher_type=voucher_type, qty=-qty, qty_after_transaction=balance - qty)
+	last = frappe._dict(qty_after_transaction=rolls)
+	with (
+		patch.object(ledger, "get_bucket_filters", return_value={}),
+		patch.object(ledger, "get_last_entry", return_value=last),
+		patch.object(ledger, "get_work_order_delivered_rows", return_value=list(dc_rows)),
+	):
+		return [(movement.uom, movement.qty) for movement in ledger.get_outgoing_movements(sle, ["Roll"])]
+
+
+class TestCloseWritesOffTheWorkOrdersOwnRolls(UnitTestCase):
+	def test_close_uses_the_rolls_its_delivery_challans_sent(self):
+		self.assertEqual(_movements("YRP Work Order", 27, [_dc_row(30, 1)]), [("Roll", -1)])
+
+	def test_close_sums_every_delivery_challan_of_the_work_order(self):
+		rows = [_dc_row(30, 1), _dc_row(30, 2)]
+		self.assertEqual(_movements("YRP Work Order", 20, rows), [("Roll", -1)])
+
+	def test_close_never_takes_more_rolls_than_in_stock(self):
+		self.assertEqual(_movements("YRP Work Order", 27, [_dc_row(27, 9)], rolls=4), [("Roll", -4)])
+
+	def test_without_delivered_rolls_close_rounds_the_location_share(self):
+		self.assertEqual(_movements("YRP Work Order", 27), [])
+		self.assertEqual(_movements("YRP Work Order", 41.25), [("Roll", -1)])
+		self.assertEqual(_movements("YRP Work Order", 330), [("Roll", -4)])
+
+	def test_other_issues_keep_the_exact_location_share(self):
+		self.assertAlmostEqual(_movements("YRP Stock Entry", 27, [_dc_row(30, 1)])[0][1], -27 / 330 * 4)
