@@ -144,6 +144,8 @@ def build_delivery_challan(doc, warehouse, selected):
 			"to_warehouse": warehouse,
 			"from_address": address,
 			"supplier_address": address,
+			# Received stock carries no cut bundles, even on a bundle-tracked Lot.
+			"allow_non_bundle": 1,
 		}
 	)
 	for deliverable, qty, _rate in selected:

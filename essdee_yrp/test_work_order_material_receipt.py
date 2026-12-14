@@ -160,6 +160,7 @@ class TestWorkOrderMaterialReceipt(IntegrationTestCase):
 		self.assertEqual(challan.work_order, work_order.name)
 		self.assertEqual((challan.from_location, challan.supplier), (work_order.supplier, work_order.supplier))
 		self.assertEqual((challan.from_warehouse, challan.to_warehouse), (warehouse, warehouse))
+		self.assertEqual(challan.allow_non_bundle, 1)
 		self.assertEqual([(row.ref_docname, flt(row.qty)) for row in challan.items], [(kept.name, 3)])
 		self.assertIn(receipt.name, challan.comments)
 
