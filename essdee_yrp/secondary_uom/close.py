@@ -7,11 +7,11 @@ from frappe.utils import flt, get_datetime, nowdate, nowtime
 from essdee_yrp.secondary_uom.ledger import (
 	CLOSE_QTY_TOLERANCE,
 	CLOSE_QUANTITIES_FIELD,
-	DOCTYPE,
 	WORK_ORDER_CLOSE,
-	get_bucket_filters,
 	get_outgoing_movements,
 	get_secondary_balance,
+	get_work_order_secondary,
+	get_work_order_vouchers,
 )
 from essdee_yrp.secondary_uom.rule import get_variant_secondary_uoms
 
@@ -76,35 +76,6 @@ def get_close_secondary_row(doc, warehouse, plan, at, vouchers):
 		"uom": plan["stock_uom"],
 		"quantities": quantities,
 	}
-
-
-def get_work_order_vouchers(work_order):
-	"""The Work Order, its submitted Delivery Challans and GRNs (returns included), and their Stock Entries."""
-	challans = frappe.get_all(
-		"YRP Delivery Challan", filters={"work_order": work_order, "docstatus": 1}, pluck="name"
-	)
-	grns = frappe.get_all(
-		"YRP Goods Received Note",
-		filters={"against": WORK_ORDER_CLOSE, "against_id": work_order, "docstatus": 1},
-		pluck="name",
-	)
-	if challans:
-		grns += frappe.get_all(
-			"YRP Goods Received Note",
-			filters={"delivery_challan": ("in", challans), "docstatus": 1},
-			pluck="name",
-		)
-	sources = [work_order, *challans, *grns]
-	entries = frappe.get_all(
-		"YRP Stock Entry", filters={"against_id": ("in", sources), "docstatus": 1}, pluck="name"
-	)
-	return list({*sources, *entries})
-
-
-def get_work_order_secondary(bucket, vouchers):
-	"""Secondary Qty the Work Order's own vouchers moved into and out of this supplier bucket."""
-	filters = {**get_bucket_filters(bucket, with_uom=True), "voucher_no": ("in", vouchers)}
-	return max(sum(frappe.get_all(DOCTYPE, filters=filters, pluck="qty")), 0)
 
 
 def apply_entered_quantities(row, entered):

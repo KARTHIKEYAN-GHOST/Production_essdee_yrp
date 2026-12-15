@@ -5,9 +5,9 @@ Each UOM's qty comes from, in order:
 1. the voucher row's Secondary Qty in that UOM, scaled to the share of the row this entry moves;
 2. the outgoing leg of the same internal transfer;
 3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close
-   takes the Secondary Qty entered on close; without one it estimates from the Secondary Qty
-   per stock unit its own Delivery Challans sent (the bucket share when they sent none),
-   in whole units, at least one, and all of it when the close empties the stock.
+   takes the Secondary Qty entered on close; without one, like its stock qty, what its own
+   vouchers (Delivery Challans, GRNs, returns, closes, reopens) left at the supplier, in whole
+   units, at least one, and all of it when the close empties the stock.
 """
 
 import math
@@ -25,7 +25,6 @@ DOCTYPE = "YRP Secondary Stock Ledger Entry"
 RECONCILIATION = "YRP Stock Reconciliation"
 SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation"
 WORK_ORDER_CLOSE = "YRP Work Order"
-DELIVERY_CHALLAN_ITEM = "YRP Delivery Challan Item"
 CLOSE_QUANTITIES_FIELD = "sd_close_secondary_quantities"
 CLOSE_QTY_TOLERANCE = 0.001
 # Vouchers whose entries set a counted balance instead of moving stock.
@@ -125,8 +124,12 @@ def get_outgoing_movements(sle, uoms):
 	if stock_before <= 0:
 		return []
 	share = min(abs(flt(sle.qty)) / stock_before, 1)
-	is_close = sle.voucher_type == WORK_ORDER_CLOSE
-	delivered_per_unit = get_delivered_secondary_per_unit(sle) if is_close else {}
+	# Like the stock qty, a close takes what the Work Order's own vouchers left there; one that
+	# empties the stock takes everything.
+	is_partial_close = (
+		sle.voucher_type == WORK_ORDER_CLOSE and flt(sle.qty_after_transaction, get_stock_qty_precision()) > 0
+	)
+	vouchers = get_work_order_vouchers(sle.voucher_no) if is_partial_close else []
 	movements = []
 	for uom in uoms:
 		filters = {**get_bucket_filters(sle), "secondary_uom": uom}
@@ -135,10 +138,10 @@ def get_outgoing_movements(sle, uoms):
 		if balance <= 0:
 			continue
 		qty = balance * share
-		if is_close and flt(sle.qty_after_transaction, get_stock_qty_precision()) > 0:
-			qty = abs(flt(sle.qty)) * delivered_per_unit[uom] if uom in delivered_per_unit else qty
+		if is_partial_close:
+			own = get_work_order_secondary(frappe._dict(sle, secondary_uom=uom), vouchers)
 			# Whole units, at least one: a leftover worth under one unit still holds a unit.
-			qty = min(max(math.floor(qty + 0.5), 1), balance)
+			qty = min(max(math.floor(own + 0.5), 1), balance) if own > 0 else 0
 		if qty:
 			movements.append(frappe._dict(uom=uom, qty=-qty, reconciled_qty=None))
 	return movements
@@ -167,32 +170,33 @@ def get_entered_close_movements(sle):
 	]
 
 
-def get_delivered_secondary_per_unit(sle):
-	"""{uom: Secondary Qty per stock unit} the closing Work Order's Delivery Challans sent of this bucket."""
-	secondary, stock = {}, {}
-	for row in get_work_order_delivered_rows(sle):
-		row_stock_qty = flt(row.delivered_quantity) * (flt(row.conversion_factor) or 1)
-		for entry in read_secondary_quantities(row):
-			if entry["qty"] > 0 and row_stock_qty > 0:
-				secondary[entry["uom"]] = secondary.get(entry["uom"], 0) + entry["qty"]
-				stock[entry["uom"]] = stock.get(entry["uom"], 0) + row_stock_qty
-	return {uom: secondary[uom] / stock[uom] for uom in secondary}
-
-
-def get_work_order_delivered_rows(sle):
-	"""Submitted Delivery Challan rows of the Work Order for the entry's item and stock dimensions."""
+def get_work_order_vouchers(work_order):
+	"""The Work Order, its submitted Delivery Challans and GRNs (returns included), and their Stock Entries."""
 	challans = frappe.get_all(
-		"YRP Delivery Challan", filters={"work_order": sle.voucher_no, "docstatus": 1}, pluck="name"
+		"YRP Delivery Challan", filters={"work_order": work_order, "docstatus": 1}, pluck="name"
 	)
-	if not challans:
-		return []
-	meta = frappe.get_meta(DELIVERY_CHALLAN_ITEM)
-	dimensions = {f: sle.get(f) for f in get_dimension_fieldnames() if meta.has_field(f)}
-	return frappe.get_all(
-		DELIVERY_CHALLAN_ITEM,
-		filters={"parent": ("in", challans), "item_variant": sle.item, **dimensions},
-		fields=["*"],
+	grns = frappe.get_all(
+		"YRP Goods Received Note",
+		filters={"against": WORK_ORDER_CLOSE, "against_id": work_order, "docstatus": 1},
+		pluck="name",
 	)
+	if challans:
+		grns += frappe.get_all(
+			"YRP Goods Received Note",
+			filters={"delivery_challan": ("in", challans), "docstatus": 1},
+			pluck="name",
+		)
+	sources = [work_order, *challans, *grns]
+	entries = frappe.get_all(
+		"YRP Stock Entry", filters={"against_id": ("in", sources), "docstatus": 1}, pluck="name"
+	)
+	return list({*sources, *entries})
+
+
+def get_work_order_secondary(bucket, vouchers):
+	"""Secondary Qty the Work Order's own vouchers moved into and out of this supplier bucket."""
+	filters = {**get_bucket_filters(bucket, with_uom=True), "voucher_no": ("in", vouchers)}
+	return max(sum(frappe.get_all(DOCTYPE, filters=filters, pluck="qty")), 0)
 
 
 def get_voucher_row(voucher_type, detail_no):

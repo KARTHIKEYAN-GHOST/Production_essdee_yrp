@@ -575,6 +575,7 @@ class TestFabricStoreWorkOrder(TestCase):
 			sd_close_reason="Sewing Shortage",
 			close_other_reason="",
 			close_remarks="Verified",
+			secondary_quantities=None,
 		)
 
 	def test_close_context_reports_debit_creation_and_approval_permissions(self):
@@ -582,6 +583,7 @@ class TestFabricStoreWorkOrder(TestCase):
 		with (
 			patch("essdee_yrp.fabric_store.documents.work_order.fetch_summary_details", return_value={}),
 			patch("essdee_yrp.fabric_store.documents.work_order._close_recuts", return_value=[]),
+			patch("essdee_yrp.fabric_store.documents.work_order.get_close_secondary_rows", return_value=[]),
 			patch("essdee_yrp.fabric_store.documents.work_order._get_work_order", return_value=doc),
 			patch("essdee_yrp.fabric_store.documents.work_order._target_read_permission", return_value=True),
 			patch("essdee_yrp.fabric_store.documents.work_order.has_debit_request_permission", return_value=True),
@@ -620,6 +622,7 @@ class TestFabricStoreWorkOrder(TestCase):
 				self.subTest(has_closing_debit=has_closing_debit),
 				patch("essdee_yrp.fabric_store.documents.work_order.fetch_summary_details", return_value={}),
 				patch("essdee_yrp.fabric_store.documents.work_order._close_recuts", return_value=[]),
+				patch("essdee_yrp.fabric_store.documents.work_order.get_close_secondary_rows", return_value=[]),
 				patch("essdee_yrp.fabric_store.documents.work_order._get_work_order", return_value=doc),
 				patch("essdee_yrp.fabric_store.documents.work_order.has_debit_request_permission", return_value=True),
 				patch("essdee_yrp.fabric_store.documents.work_order.get_close_permission", return_value={"approver_role": "WO Manager", "is_close_manager": False}),
