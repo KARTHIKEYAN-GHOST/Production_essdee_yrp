@@ -7,14 +7,7 @@ from yrp.stock.utils import get_conversion_factor
 
 from essdee_yrp.work_order_close import has_close_valuation
 
-CLOSE_FIELDS = (
-	"closed_by",
-	"sd_close_reason",
-	"close_reason",
-	"close_other_reason",
-	"close_remarks",
-	"sd_close_secondary_quantities",
-)
+CLOSE_FIELDS = ("closed_by", "sd_close_reason", "close_reason", "close_other_reason", "close_remarks")
 
 
 @frappe.whitelist(methods=["POST"])

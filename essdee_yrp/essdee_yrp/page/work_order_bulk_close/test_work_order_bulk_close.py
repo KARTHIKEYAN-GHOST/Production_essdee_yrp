@@ -27,6 +27,6 @@ class TestWorkOrderBulkClose(IntegrationTestCase):
 
 	def test_close_preview_uses_f16_summary_and_debit_shape(self):
 		result = get_work_order_close_details(self.work_order.name)
-		self.assertEqual(set(result), {"summary", "recut_details", "debits", "secondary_rows"})
+		self.assertEqual(set(result), {"summary", "recut_details", "debits"})
 		self.assertEqual(result["summary"]["work_order_docstatus"], 1)
 		self.assertTrue(all("name" in row for row in result["debits"]))

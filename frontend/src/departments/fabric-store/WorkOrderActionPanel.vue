@@ -105,24 +105,6 @@
 					<h3>Debits</h3>
 					<WorkOrderDebitTable :debits="closeContext.debits" label="Work Order debits" :can-approve="Boolean(closeContext.can_approve_debit)" :approving="approvingDebit" @approve="approveDebit" />
 				</section>
-				<section v-if="closeSecondaryRows.length" class="work-order-action-panel__secondary">
-					<h3>Secondary Qty left at supplier</h3>
-					<p class="work-order-action-panel__hint">Closing writes off this leftover stock. Check how many are left; each box shows the estimate.</p>
-					<div class="work-order-action-panel__table-wrap" role="region" tabindex="0" aria-label="Secondary Qty left at supplier">
-						<table v-entry-table class="erp-data-table">
-							<thead><tr><th>Item</th><th class="erp-number">Written off</th><th>UOM</th><th class="erp-number">This WO's qty</th><th class="erp-number">Left at supplier</th></tr></thead>
-							<tbody>
-								<template v-for="row in closeSecondaryRows" :key="row.deliverable">
-									<tr v-for="quantity in row.quantities" :key="`${row.deliverable}-${quantity.uom}`">
-										<td>{{ row.item_variant }}</td><td class="erp-number">{{ number(row.qty) }} {{ row.uom }}</td><td>{{ quantity.uom }}</td><td class="erp-number">{{ number(quantity.work_order_qty) }}</td>
-										<td><InputNumber v-model="quantity.qty" @input="quantity.qty = $event.value" :aria-label="`${quantity.uom} left at supplier for ${row.item_variant}`" :min="0" :max="Number(quantity.work_order_qty || 0)" :max-fraction-digits="3" fluid /></td>
-									</tr>
-								</template>
-							</tbody>
-						</table>
-					</div>
-					<Message v-for="problem in closeSecondaryProblems(closeSecondaryRows)" :key="problem" severity="error" :closable="false">{{ problem }}</Message>
-				</section>
 				<div class="work-order-action-panel__fields">
 					<label><span>Close reason *</span><Select v-model="draft.close_reason" :options="closeContext.reason_options || []" fluid /></label>
 					<label v-if="draft.close_reason === 'Others'"><span>Other reason *</span><InputText v-model="draft.close_other_reason" fluid /></label>
@@ -191,7 +173,6 @@
 </template>
 
 <script setup>
-import { closeSecondaryPayload, closeSecondaryProblems } from "../../engine/stock/closeSecondary.js"
 import Button from "primevue/button"
 import Checkbox from "primevue/checkbox"
 import Dialog from "primevue/dialog"
@@ -246,7 +227,6 @@ const garmentDisplayAttributes = ref([])
 const fabricRows = ref([])
 const fabricContext = ref({})
 const closeContext = ref({})
-const closeSecondaryRows = ref([])
 const closeConfirmVisible = ref(false)
 const pendingGroups = computed(() => pendingWorkOrderGroups(closeContext.value.summary?.item_detail))
 const reworkRows = ref([])
@@ -282,7 +262,7 @@ const submitLabel = computed(() => props.mode === "create_rework" ? "Create Work
 const canSubmit = computed(() => {
 	if (props.mode === "calculate_garment") return garmentMatrixRows.value.some((row) => row.selected && garmentRowTotal(row) > 0)
 	if (props.mode === "calculate_fabric") return canCalculateFabric(fabricRows.value)
-	if (isCloseMode.value) return !closeSecondaryProblems(closeSecondaryRows.value).length && Boolean(String(draft.close_reason || "").trim()) && (draft.close_reason !== "Others" || Boolean(String(draft.close_other_reason || "").trim())) && (!draft.with_debit || Boolean(String(draft.debit_no || "").trim()) && Number(draft.debit_value || 0) > 0 && Boolean(String(draft.debit_reason || "").trim()))
+	if (isCloseMode.value) return Boolean(String(draft.close_reason || "").trim()) && (draft.close_reason !== "Others" || Boolean(String(draft.close_other_reason || "").trim())) && (!draft.with_debit || Boolean(String(draft.debit_no || "").trim()) && Number(draft.debit_value || 0) > 0 && Boolean(String(draft.debit_reason || "").trim()))
 	if (props.mode === "create_debit") return !uploading.value && Boolean(String(draft.debit_no || "").trim()) && Number(draft.debit_value || 0) > 0 && Boolean(String(draft.reason || "").trim())
 	if (props.mode === "create_rework") return reworkRows.value.some((row) => Number(row.qty || 0) > 0) && (draft.supplier_type !== "Different Supplier" || Boolean(draft.supplier))
 	if (props.mode === "create_recut") return recutQuantity.value > 0
@@ -304,7 +284,7 @@ function resetDraft() {
 	draft.source_process = fabricSourceProcess(fabricContext.value)
 	fabricRows.value = hydrateFabricRows(fabricContext.value)
 	baselineFabricEntries.value = fabricEditableState(fabricRows.value)
-	closeContext.value = {}; closeSecondaryRows.value = []; reworkRows.value = []; recutGroups.value = []; recutCanSubmit.value = false; changeItemContext.value = {}; changeItemPreview.value = {}; error.value = garment.error || fabricContext.value.error || ""
+	closeContext.value = {}; reworkRows.value = []; recutGroups.value = []; recutCanSubmit.value = false; changeItemContext.value = {}; changeItemPreview.value = {}; error.value = garment.error || fabricContext.value.error || ""
 }
 async function attachDebitDocument(file) {
 	uploading.value = true; error.value = ""
@@ -340,7 +320,6 @@ async function initialise() {
 		const result = await executeWorkOrderCommand(props.workOrder.name, contextCommand, {}, props.workOrder.modified)
 		if (isCloseMode.value) {
 			closeContext.value = result || {}
-			closeSecondaryRows.value = clone(result?.secondary_rows || [])
 			Object.assign(draft, {
 				close_reason: result?.close_reason || "",
 				close_other_reason: result?.close_other_reason || "",
@@ -359,7 +338,6 @@ function buildPayload() {
 	if (props.mode === "create_rework") return { supplier_type: draft.supplier_type, supplier: draft.supplier, rows: reworkRows.value.filter((row) => Number(row.qty || 0) > 0).map((row) => ({ source_key: row.source_key, qty: Number(row.qty) })) }
 	if (props.mode === "create_recut") return { item_details: clone(recutGroups.value), submit: Boolean(draft.submit_recut && recutCanSubmit.value) }
 	if (props.mode === "change_item") return { selected: [...draft.selected] }
-	if (isCloseMode.value) return { ...clone(draft), secondary_quantities: closeSecondaryPayload(closeSecondaryRows.value) }
 	return clone(draft)
 }
 async function previewChangeItem() {
@@ -468,9 +446,6 @@ watch(() => props.visible, (value, previous) => { if (value && !previous) initia
 .work-order-fabric-row__yarns { display: flex; gap: 8px 14px; color: var(--erp-text-muted); font-size: var(--erp-font-size-min); flex-wrap: wrap; }
 .work-order-action-panel__debits { display: grid; gap: var(--erp-space-2); }
 .work-order-action-panel__debits h3 { margin: 0; font-size: var(--erp-font-size-section); }
-.work-order-action-panel__secondary { display: grid; gap: var(--erp-space-2); }
-.work-order-action-panel__secondary h3 { margin: 0; font-size: var(--erp-font-size-section); }
-.work-order-action-panel__hint { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 .work-order-action-panel__existing { display: grid; gap: 6px; padding: var(--erp-space-3); border-left: 3px solid var(--erp-border-strong); background: var(--erp-surface-soft); }
 .work-order-action-panel__existing h3 { margin: 0 0 4px; font-size: var(--erp-font-size-section); }
 .work-order-action-panel__existing div { display: flex; justify-content: space-between; gap: 10px; font-size: var(--erp-font-size-caption); }

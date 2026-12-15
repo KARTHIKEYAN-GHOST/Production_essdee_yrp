@@ -788,34 +788,7 @@ class WorkOrderBulkClose {
       frappe.msgprint(__("Select at least one Work Order to close."));
       return;
     }
-    this.get_close_secondary_rows(work_orders).then((secondary_rows) =>
-      this.make_bulk_close_dialog(work_orders, secondary_rows)
-    );
-  }
 
-  get_close_secondary_rows(work_orders) {
-    const method =
-      "essdee_yrp.essdee_yrp.page.work_order_bulk_close.work_order_bulk_close.get_work_order_close_details";
-    return Promise.all(
-      work_orders.map((work_order) =>
-        frappe.xcall(method, { work_order: work_order.name }).then((details) =>
-          (details?.secondary_rows || []).flatMap((row) =>
-            row.quantities.map((quantity) => ({
-              work_order: work_order.name,
-              deliverable: row.deliverable,
-              item_variant: row.item_variant,
-              written_off: `${format_number(row.qty, null, 3)} ${row.uom}`,
-              secondary_uom: quantity.uom,
-              work_order_qty: quantity.work_order_qty,
-              qty: quantity.qty,
-            }))
-          )
-        )
-      )
-    ).then((rows) => rows.flat());
-  }
-
-  make_bulk_close_dialog(work_orders, secondary_rows) {
     const is_bulk = work_orders.length > 1;
     const selected_rows = work_orders
       .map(
@@ -865,34 +838,7 @@ class WorkOrderBulkClose {
           fieldname: "close_remarks",
           label: __("Close Remarks"),
         },
-        {
-          fieldtype: "Section Break",
-          label: __("Secondary Qty Left at Supplier"),
-          description: __(
-            "Closing writes off the leftover stock at the supplier. Check how many of each are left; the box shows the estimate."
-          ),
-          hidden: secondary_rows.length ? 0 : 1,
-        },
-        {
-          fieldtype: "Table",
-          fieldname: "secondary_rows",
-          cannot_add_rows: true,
-          cannot_delete_rows: true,
-          in_place_edit: true,
-          hidden: secondary_rows.length ? 0 : 1,
-          data: secondary_rows,
-          fields: [
-            { fieldname: "work_order", fieldtype: "Data", label: __("Work Order"), in_list_view: 1, read_only: 1, columns: 2 },
-            { fieldname: "item_variant", fieldtype: "Data", label: __("Item"), in_list_view: 1, read_only: 1, columns: 2 },
-            { fieldname: "written_off", fieldtype: "Data", label: __("Written Off"), in_list_view: 1, read_only: 1, columns: 2 },
-            { fieldname: "secondary_uom", fieldtype: "Data", label: __("UOM"), in_list_view: 1, read_only: 1, columns: 1 },
-            { fieldname: "work_order_qty", fieldtype: "Float", label: __("This WO's Qty"), in_list_view: 1, read_only: 1, columns: 1 },
-            { fieldname: "qty", fieldtype: "Float", label: __("Left at Supplier"), in_list_view: 1, columns: 2 },
-            { fieldname: "deliverable", fieldtype: "Data", hidden: 1 },
-          ],
-        },
       ],
-      size: secondary_rows.length ? "extra-large" : undefined,
       primary_action_label: is_bulk
         ? __("Close Selected Work Orders")
         : __("Close Work Order"),
@@ -903,23 +849,7 @@ class WorkOrderBulkClose {
     dialog.show();
   }
 
-  get_secondary_quantities(rows) {
-    const quantities = {};
-    for (const row of rows || []) {
-      const qty = Number(row.qty) || 0;
-      if (qty < 0 || qty > Number(row.work_order_qty) + 0.001) {
-        frappe.throw(
-          __("{0} {1}: enter 0 to {2} {3}.", [row.work_order, row.item_variant, row.work_order_qty, row.secondary_uom])
-        );
-      }
-      const by_deliverable = (quantities[row.work_order] ||= {});
-      (by_deliverable[row.deliverable] ||= []).push({ uom: row.secondary_uom, qty });
-    }
-    return quantities;
-  }
-
   close_work_orders(work_orders, values, dialog) {
-    const secondary_quantities = this.get_secondary_quantities(values.secondary_rows);
     const primary_button = dialog.get_primary_btn();
     primary_button.prop("disabled", true);
 
@@ -931,7 +861,6 @@ class WorkOrderBulkClose {
         close_reason: values.close_reason || "",
         close_other_reason: values.close_other_reason || "",
         close_remarks: values.close_remarks || "",
-        secondary_quantities,
       },
       freeze: true,
       freeze_message:

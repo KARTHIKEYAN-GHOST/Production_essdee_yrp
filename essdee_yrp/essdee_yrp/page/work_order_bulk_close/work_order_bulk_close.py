@@ -7,7 +7,6 @@ from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.yrp.doctype.yrp_work_order.yrp_work_order import _get_wo_close_approver_role, _is_wo_close_manager
 
 from essdee_yrp.api.work_order import fetch_summary_details
-from essdee_yrp.secondary_uom.close import get_close_secondary_rows
 from essdee_yrp.work_order_close import close_work_order
 
 
@@ -85,17 +84,12 @@ def close_work_orders(
 	close_reason=None,
 	close_other_reason=None,
 	close_remarks=None,
-	secondary_quantities=None,
 ):
-	"""Close each Work Order directly, with no Close Request; needs Work Order write permission.
-
-	secondary_quantities: {work_order: {deliverable: [{uom, qty}]}} left at the supplier.
-	"""
+	"""Close each Work Order directly, with no Close Request; needs Work Order write permission."""
 	names = _as_list(work_orders)
 	if not names:
 		frappe.throw(_("Select at least one Work Order to close."))
 	frappe.has_permission("YRP Work Order", "write", throw=True)
-	secondary_by_order = frappe.parse_json(secondary_quantities or "{}") or {}
 
 	previous_flags = (
 		frappe.flags.get("work_order_bulk_close"),
@@ -106,9 +100,7 @@ def close_work_orders(
 		closed, failed = _for_each_work_order(
 			names,
 			"work_order_bulk_close",
-			lambda name: _close_one(
-				name, close_reason, close_other_reason, close_remarks, secondary_by_order.get(name)
-			),
+			lambda name: _close_one(name, close_reason, close_other_reason, close_remarks),
 		)
 	finally:
 		frappe.flags.work_order_bulk_close, frappe.flags.suppress_work_order_close_alert = previous_flags
@@ -116,7 +108,7 @@ def close_work_orders(
 	return {"results": results, "failed": failed}
 
 
-def _close_one(name, close_reason, close_other_reason, close_remarks, secondary_quantities=None):
+def _close_one(name, close_reason, close_other_reason, close_remarks):
 	doc = frappe.get_doc("YRP Work Order", name, for_update=True)
 	doc.check_permission("write")
 	if doc.docstatus != 1 or doc.open_status != "Open":
@@ -126,7 +118,6 @@ def _close_one(name, close_reason, close_other_reason, close_remarks, secondary_
 		sd_close_reason=close_reason,
 		close_other_reason=close_other_reason,
 		close_remarks=close_remarks,
-		secondary_quantities=secondary_quantities,
 	)
 	return result.get("status")
 
@@ -229,9 +220,4 @@ def get_work_order_close_details(work_order):
 			order_by="creation asc",
 			limit_page_length=0,
 		)
-	return {
-		"summary": summary,
-		"recut_details": recut_details,
-		"debits": debits,
-		"secondary_rows": get_close_secondary_rows(doc.name),
-	}
+	return {"summary": summary, "recut_details": recut_details, "debits": debits}

@@ -4,10 +4,9 @@ Only the Manage Stock secondary UOMs of the item (for its stage) are recorded, o
 Each UOM's qty comes from, in order:
 1. the voucher row's Secondary Qty in that UOM, scaled to the share of the row this entry moves;
 2. the outgoing leg of the same internal transfer;
-3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close
-   takes the Secondary Qty entered on close; without one, like its stock qty, what its own
-   vouchers (Delivery Challans, GRNs, returns, closes, reopens) left at the supplier, in whole
-   units, at least one. A Work Order GRN takes the share of its Work Order's own Secondary Qty
+3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close,
+   like its stock qty, takes what its own vouchers (Delivery Challans, GRNs, returns, closes,
+   reopens) left at the supplier, in whole units, at least one. A Work Order GRN takes the share of its Work Order's own Secondary Qty
    that it uses of the Work Order's own stock. Either takes all of it when it empties the stock.
 """
 
@@ -27,8 +26,6 @@ RECONCILIATION = "YRP Stock Reconciliation"
 SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation"
 WORK_ORDER_CLOSE = "YRP Work Order"
 GOODS_RECEIVED_NOTE = "YRP Goods Received Note"
-CLOSE_QUANTITIES_FIELD = "sd_close_secondary_quantities"
-CLOSE_QTY_TOLERANCE = 0.001
 # Vouchers whose entries set a counted balance instead of moving stock.
 RECONCILIATION_VOUCHERS = (RECONCILIATION, SECONDARY_RECONCILIATION)
 COPIED_FIELDS = (
@@ -55,8 +52,9 @@ def make_secondary_entries(sle_name, paired=None, allow_negative=False):
 	managed = get_variant_secondary_uoms(sle.item).mandatory
 	allow_negative = is_negative_allowed(sle.item, allow_negative)
 	paired_by_uom = {entry.secondary_uom: entry for entry in paired or []}
+	# A close takes the Work Order's own leftover, never the Deliverable row's planned qty.
 	if is_close_write_off(sle):
-		movements = get_close_movements(sle, managed)
+		movements = get_outgoing_movements(sle, managed)
 	else:
 		movements = get_voucher_movements(sle, managed, paired_by_uom)
 	return [
@@ -206,25 +204,6 @@ def get_entries_secondary(stock_ledger_entries, uom):
 
 def is_close_write_off(sle):
 	return sle.voucher_type == WORK_ORDER_CLOSE and flt(sle.qty) < 0
-
-
-def get_close_movements(sle, uoms):
-	"""What the close entered for this Deliverable, else the estimate; never the Deliverable's planned qty."""
-	entered = get_entered_close_movements(sle)
-	return entered if entered is not None else get_outgoing_movements(sle, uoms)
-
-
-def get_entered_close_movements(sle):
-	"""The Secondary Qty entered on close for this Deliverable; None when none was entered for this qty."""
-	stored = frappe.db.get_value(WORK_ORDER_CLOSE, sle.voucher_no, CLOSE_QUANTITIES_FIELD)
-	entered = (frappe.parse_json(stored) or {}).get(sle.voucher_detail_no) if stored else None
-	if not entered or abs(flt(entered.get("qty")) - abs(flt(sle.qty))) > CLOSE_QTY_TOLERANCE:
-		return None
-	return [
-		frappe._dict(uom=entry["uom"], qty=-flt(entry["qty"]), reconciled_qty=None)
-		for entry in entered.get("quantities") or []
-		if flt(entry.get("qty"))
-	]
 
 
 def get_work_order_vouchers(work_order):

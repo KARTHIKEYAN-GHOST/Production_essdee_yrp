@@ -1,4 +1,3 @@
-import json
 from unittest.mock import patch
 
 import frappe
@@ -90,29 +89,3 @@ class TestGRNUsesTheWorkOrdersOwnRolls(UnitTestCase):
 	def test_without_its_own_stock_there_it_takes_the_location_share(self):
 		self.assertAlmostEqual(_grn_movements(10, own_kg=0, own_rolls=0)[0][1], -0.6)
 		self.assertAlmostEqual(_grn_movements(10, own_kg=10, own_rolls=1, work_order=None)[0][1], -0.6)
-
-
-def _close_sle(qty, detail="DEL-1"):
-	return frappe._dict(voucher_type="YRP Work Order", voucher_no="WO-1", voucher_detail_no=detail, qty=-qty)
-
-
-def _stored(qty, rolls):
-	return json.dumps({"DEL-1": {"qty": qty, "quantities": [{"uom": "Roll", "qty": rolls}]}})
-
-
-class TestCloseUsesTheEnteredRolls(UnitTestCase):
-	def entered(self, sle, stored):
-		with patch.object(ledger.frappe.db, "get_value", return_value=stored):
-			movements = ledger.get_entered_close_movements(sle)
-		return movements if movements is None else [(m.uom, m.qty) for m in movements]
-
-	def test_entered_rolls_are_written_off(self):
-		self.assertEqual(self.entered(_close_sle(27), _stored(27, 2)), [("Roll", -2)])
-
-	def test_zero_entered_writes_off_nothing_instead_of_estimating(self):
-		self.assertEqual(self.entered(_close_sle(27), _stored(27, 0)), [])
-
-	def test_entry_for_another_qty_or_deliverable_falls_back_to_the_estimate(self):
-		self.assertIsNone(self.entered(_close_sle(20), _stored(27, 2)))
-		self.assertIsNone(self.entered(_close_sle(27, "DEL-2"), _stored(27, 2)))
-		self.assertIsNone(self.entered(_close_sle(27), None))

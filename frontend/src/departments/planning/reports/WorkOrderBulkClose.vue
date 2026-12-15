@@ -54,22 +54,9 @@
 				<label class="common-field"><span class="erp-field-label">Close Reason</span><Select v-model="closeValues.close_reason" :options="CLOSE_REASONS" aria-label="Close Reason" :disabled="busy" fluid /></label>
 				<label v-if="closeValues.close_reason === 'Others'" class="common-field"><span class="erp-field-label">Other Reason *</span><InputText v-model="closeValues.close_other_reason" aria-label="Other Reason" required :disabled="busy" /></label>
 				<label class="common-field"><span class="erp-field-label">Remarks</span><Textarea v-model="closeValues.close_remarks" aria-label="Remarks" :disabled="busy" rows="3" /></label>
-				<Skeleton v-if="secondaryLoading" height="4rem" />
-				<section v-else-if="secondaryOrders.length" class="bulk-close-details">
-					<h3>Secondary Qty left at supplier</h3>
-					<small class="erp-help-text">Closing writes off this leftover stock. Check how many are left; each box shows the estimate.</small>
-					<div class="finishing-scroll"><table class="finishing-table report-table" aria-label="Secondary Qty left at supplier">
-						<thead><tr><th class="report-cell--text">Work Order</th><th class="report-cell--text">Item</th><th class="report-cell--num report-align-right">Written off</th><th class="report-cell--text">UOM</th><th class="report-cell--num report-align-right">This WO's qty</th><th class="report-cell--num report-align-right">Left at supplier</th></tr></thead>
-						<tbody><template v-for="name in secondaryOrders" :key="name"><template v-for="row in closeSecondary[name]" :key="row.deliverable"><tr v-for="entry in row.quantities" :key="`${row.deliverable}-${entry.uom}`">
-							<td class="report-cell--text">{{ name }}</td><td class="report-cell--text">{{ row.item_variant }}</td><td class="report-cell--num report-align-right">{{ quantity(row.qty) }} {{ row.uom }}</td><td class="report-cell--text">{{ entry.uom }}</td><td class="report-cell--num report-align-right">{{ quantity(entry.work_order_qty) }}</td>
-							<td class="report-cell--num report-cell--last-column bulk-close-secondary-input"><InputNumber v-model="entry.qty" @input="entry.qty = $event.value" :aria-label="`${entry.uom} left at supplier for ${row.item_variant} on ${name}`" :min="0" :max="Number(entry.work_order_qty || 0)" :max-fraction-digits="3" :disabled="busy" fluid /></td>
-						</tr></template></template></tbody>
-					</table></div>
-				</section>
 				<small v-if="reasonHint" class="erp-help-text" role="status">{{ reasonHint }}</small>
-				<small v-for="problem in secondaryProblems" :key="problem" class="erp-help-text bulk-close-problem" role="alert">{{ problem }}</small>
 			</div>
-			<template #footer><Button label="Cancel" text severity="secondary" :disabled="busy" @click="closeVisible = false" /><Button label="Review and confirm" :disabled="Boolean(reasonHint) || secondaryLoading || secondaryProblems.length > 0 || busy" @click="requestConfirmation" /></template>
+			<template #footer><Button label="Cancel" text severity="secondary" :disabled="busy" @click="closeVisible = false" /><Button label="Review and confirm" :disabled="Boolean(reasonHint) || busy" @click="requestConfirmation" /></template>
 		</Dialog>
 		<DocumentConfirmationDialog v-model:visible="confirmVisible" title="Confirm Work Order close" :message="`Close ${closeNames.join(', ')} now? Leftover stock is written off; no Close Request is created.`" confirm-label="Close Selected" cancel-label="Keep reviewing" :busy="busy" @confirm="confirmClose" />
 		<DocumentErrorDialog :message="actionError" @dismiss="actionError = ''" />
@@ -92,12 +79,10 @@ import Dialog from "primevue/dialog"
 import InputText from "primevue/inputtext"
 import Message from "primevue/message"
 import Select from "primevue/select"
-import InputNumber from "primevue/inputnumber"
 import Skeleton from "primevue/skeleton"
 import Textarea from "primevue/textarea"
 import { useToast } from "primevue/usetoast"
 import { getOpenWorkOrders, getWorkOrderCloseDetails, closeWorkOrders } from "../../../api/planning.js"
-import { closeSecondaryPayload, closeSecondaryProblems } from "../../../engine/stock/closeSecondary.js"
 import DateField from "../../../components/common/DateField.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
@@ -150,10 +135,6 @@ const pendingGroups = computed(() => pendingSummary(details.value?.summary?.item
 const closeVisible = ref(false)
 const confirmVisible = ref(false)
 const closeNames = ref([])
-const closeSecondary = ref({})
-const secondaryLoading = ref(false)
-const secondaryOrders = computed(() => closeNames.value.filter((name) => closeSecondary.value[name]?.length))
-const secondaryProblems = computed(() => secondaryOrders.value.flatMap((name) => closeSecondaryProblems(closeSecondary.value[name]).map((problem) => `${name} — ${problem}`)))
 const closeValues = reactive({ close_reason: "", close_other_reason: "", close_remarks: "" })
 const reasonHint = computed(() => closeReasonHint(closeValues))
 let listRequest = 0
@@ -218,24 +199,10 @@ function openCloseDialog(names) {
 	closeNames.value = [...names]
 	Object.assign(closeValues, { close_reason: "", close_other_reason: "", close_remarks: "" })
 	closeVisible.value = true
-	loadCloseSecondary(names)
-}
-async function loadCloseSecondary(names) {
-	closeSecondary.value = {}
-	secondaryLoading.value = true
-	try {
-		const details = await Promise.all(names.map((name) => getWorkOrderCloseDetails(name)))
-		closeSecondary.value = Object.fromEntries(names.map((name, index) => [name, details[index]?.secondary_rows || []]))
-	} catch (error) {
-		closeVisible.value = false
-		actionError.value = error.message || "Unable to load the Secondary Qty left at the supplier."
-	} finally {
-		secondaryLoading.value = false
-	}
 }
 
 function requestConfirmation() {
-	if (props.permissions.can_write && !reasonHint.value && !secondaryLoading.value && !secondaryProblems.value.length && closeNames.value.length && !busy.value) confirmVisible.value = true
+	if (props.permissions.can_write && !reasonHint.value && closeNames.value.length && !busy.value) confirmVisible.value = true
 }
 
 async function confirmClose() {
@@ -243,8 +210,7 @@ async function confirmClose() {
 	busy.value = true
 	actionError.value = ""
 	try {
-		const secondary_quantities = Object.fromEntries(secondaryOrders.value.map((name) => [name, closeSecondaryPayload(closeSecondary.value[name])]))
-		const response = await closeWorkOrders([...closeNames.value], { ...closeValues, close_other_reason: closeValues.close_reason === "Others" ? closeValues.close_other_reason.trim() : "", secondary_quantities })
+		const response = await closeWorkOrders([...closeNames.value], { ...closeValues, close_other_reason: closeValues.close_reason === "Others" ? closeValues.close_other_reason.trim() : "" })
 		const result = bulkCloseOutcome(response.results || [], response.failed || [])
 		if (result.failed.length) {
 			outcome.value = result
@@ -269,8 +235,6 @@ onBeforeUnmount(() => { ++listRequest; ++detailRequest })
 </script>
 
 <style scoped>
-.bulk-close-secondary-input { min-width: 140px; }
-.bulk-close-problem { color: var(--erp-danger); }
 .bulk-close-scroll { max-height: 70vh; }
 .finishing-table td.bulk-close-id { white-space: nowrap; }
 .bulk-close-details { display: grid; min-width: 0; gap: var(--erp-space-3); }
