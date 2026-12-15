@@ -44,3 +44,19 @@ class TestStockSummarySecondaryStock(UnitTestCase):
 		entry = {"item": "Fabric-White", "secondary_uom": "Roll", "reduce_qty": 4}
 		with self.assertRaises(frappe.ValidationError):
 			summary.reconcile_secondary_stock("Store", [entry])
+
+
+@patch.object(summary, "get_secondary_balance", side_effect=_balance)
+@patch.object(summary, "get_variant_secondary_uoms", return_value=frappe._dict(uoms=["Roll", "Bag"]))
+class TestStockSummaryLotTransferCarriesSecondaryQty(UnitTestCase):
+	def test_the_rows_rolls_move_with_it(self, _uoms, balance):
+		self.assertEqual(
+			summary.get_row_secondary_quantities(ROW),
+			[{"uom": "Roll", "qty": 3}, {"uom": "Bag", "qty": 0}],
+		)
+		bucket = balance.call_args_list[0].args[0]
+		self.assertEqual((bucket.lot, bucket.warehouse, bucket.item), ("LOT-1", "Store", "Fabric-White"))
+
+	def test_a_negative_balance_moves_nothing(self, _uoms, _balance):
+		with patch.dict(BALANCES, {"Roll": -2}):
+			self.assertEqual(summary.get_row_secondary_quantities(ROW)[0], {"uom": "Roll", "qty": 0})

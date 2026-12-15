@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import json
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -281,6 +283,7 @@ def lot_transfer_items(selected_items, transfer_lot):
 			"uom": source.get("stock_uom"),
 			"qty": flt(source.get("bal_qty")),
 			"rate": source.get("val_rate") or 0,
+			"secondary_quantities": json.dumps(get_row_secondary_quantities(source)),
 		}
 		for fieldname, value in _dimension_values(source).items():
 			if fieldname != "lot" and detail_meta.get_field(fieldname):
@@ -288,6 +291,20 @@ def lot_transfer_items(selected_items, transfer_lot):
 		doc.append("items", values)
 	doc.insert()
 	return doc.name
+
+
+def get_row_secondary_quantities(source):
+	"""The selected row's secondary balance in each Manage Stock UOM, so it moves with the stock."""
+	bucket = frappe._dict(
+		_dimension_values(source), item=source.get("item"), warehouse=source.get("warehouse")
+	)
+	return [
+		{
+			"uom": uom,
+			"qty": max(get_secondary_balance(frappe._dict(bucket, secondary_uom=uom), now_datetime()), 0),
+		}
+		for uom in get_variant_secondary_uoms(source.get("item")).uoms
+	]
 
 
 StockSummary = SDYRPStockSummary
