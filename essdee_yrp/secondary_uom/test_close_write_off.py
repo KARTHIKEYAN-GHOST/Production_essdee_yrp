@@ -48,6 +48,50 @@ class TestCloseTakesTheWorkOrdersOwnRolls(UnitTestCase):
 		self.assertAlmostEqual(_movements("YRP Stock Entry", 27)[0][1], -27 / 330 * 4)
 
 
+def _grn_movements(used, own_kg, own_rolls, supplier_kg=100, supplier_rolls=6, work_order="WO-A"):
+	sle = frappe._dict(
+		voucher_type="YRP Goods Received Note", qty=-used, qty_after_transaction=supplier_kg - used
+	)
+	last = frappe._dict(qty_after_transaction=supplier_rolls)
+	with (
+		patch.object(ledger, "get_bucket_filters", return_value={}),
+		patch.object(ledger, "get_last_entry", return_value=last),
+		patch.object(ledger, "get_grn_work_order", return_value=work_order),
+		patch.object(ledger, "get_work_order_vouchers", return_value=["DC-A"]),
+		patch.object(
+			ledger, "get_work_order_entries_before", return_value=[frappe._dict(name="SLE-A", qty=own_kg)]
+		),
+		patch.object(ledger, "get_entries_secondary", return_value=own_rolls),
+	):
+		return [(movement.uom, movement.qty) for movement in ledger.get_outgoing_movements(sle, ["Roll"])]
+
+
+class TestGRNUsesTheWorkOrdersOwnRolls(UnitTestCase):
+	"""WO-A sent 10 kg in 1 Roll; WO-B's 90 kg in 5 Rolls sit at the same supplier."""
+
+	def test_using_all_its_own_kg_uses_all_its_own_rolls(self):
+		self.assertEqual(_grn_movements(10, own_kg=10, own_rolls=1), [("Roll", -1)])
+
+	def test_using_half_its_own_kg_uses_half_its_own_rolls(self):
+		self.assertEqual(_grn_movements(5, own_kg=10, own_rolls=1), [("Roll", -0.5)])
+
+	def test_a_work_order_that_sent_no_rolls_uses_none(self):
+		self.assertEqual(_grn_movements(10, own_kg=10, own_rolls=0), [])
+
+	def test_never_more_than_its_own_rolls(self):
+		self.assertEqual(_grn_movements(15, own_kg=10, own_rolls=1), [("Roll", -1)])
+
+	def test_never_more_than_the_supplier_holds(self):
+		self.assertEqual(_grn_movements(10, own_kg=10, own_rolls=3, supplier_rolls=2), [("Roll", -2)])
+
+	def test_a_grn_that_empties_the_stock_takes_every_roll(self):
+		self.assertEqual(_grn_movements(100, own_kg=10, own_rolls=1), [("Roll", -6)])
+
+	def test_without_its_own_stock_there_it_takes_the_location_share(self):
+		self.assertAlmostEqual(_grn_movements(10, own_kg=0, own_rolls=0)[0][1], -0.6)
+		self.assertAlmostEqual(_grn_movements(10, own_kg=10, own_rolls=1, work_order=None)[0][1], -0.6)
+
+
 def _close_sle(qty, detail="DEL-1"):
 	return frappe._dict(voucher_type="YRP Work Order", voucher_no="WO-1", voucher_detail_no=detail, qty=-qty)
 

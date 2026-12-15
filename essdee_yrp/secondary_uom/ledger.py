@@ -7,7 +7,8 @@ Each UOM's qty comes from, in order:
 3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close
    takes the Secondary Qty entered on close; without one, like its stock qty, what its own
    vouchers (Delivery Challans, GRNs, returns, closes, reopens) left at the supplier, in whole
-   units, at least one, and all of it when the close empties the stock.
+   units, at least one. A Work Order GRN takes the share of its Work Order's own Secondary Qty
+   that it uses of the Work Order's own stock. Either takes all of it when it empties the stock.
 """
 
 import math
@@ -25,6 +26,7 @@ DOCTYPE = "YRP Secondary Stock Ledger Entry"
 RECONCILIATION = "YRP Stock Reconciliation"
 SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation"
 WORK_ORDER_CLOSE = "YRP Work Order"
+GOODS_RECEIVED_NOTE = "YRP Goods Received Note"
 CLOSE_QUANTITIES_FIELD = "sd_close_secondary_quantities"
 CLOSE_QTY_TOLERANCE = 0.001
 # Vouchers whose entries set a counted balance instead of moving stock.
@@ -119,32 +121,87 @@ def get_row_movements(sle):
 
 
 def get_outgoing_movements(sle, uoms):
-	"""Take out each UOM's secondary balance in proportion to the stock qty going out."""
+	"""Take out each UOM's secondary balance in proportion to the stock qty going out.
+
+	A Work Order close or GRN takes from what the Work Order's own vouchers left there instead;
+	one that empties the stock takes everything.
+	"""
 	stock_before = flt(sle.qty_after_transaction) - flt(sle.qty)
 	if stock_before <= 0:
 		return []
 	share = min(abs(flt(sle.qty)) / stock_before, 1)
-	# Like the stock qty, a close takes what the Work Order's own vouchers left there; one that
-	# empties the stock takes everything.
-	is_partial_close = (
-		sle.voucher_type == WORK_ORDER_CLOSE and flt(sle.qty_after_transaction, get_stock_qty_precision()) > 0
-	)
-	vouchers = get_work_order_vouchers(sle.voucher_no) if is_partial_close else []
+	empties = flt(sle.qty_after_transaction, get_stock_qty_precision()) <= 0
+	get_own = None if empties else get_work_order_outgoing(sle)
 	movements = []
 	for uom in uoms:
-		filters = {**get_bucket_filters(sle), "secondary_uom": uom}
-		last = get_last_entry(filters, sle.posting_datetime, inclusive=True)
-		balance = flt(last.qty_after_transaction) if last else 0
+		balance = get_secondary_balance(frappe._dict(sle, secondary_uom=uom), sle.posting_datetime)
 		if balance <= 0:
 			continue
-		qty = balance * share
-		if is_partial_close:
-			own = get_work_order_secondary(frappe._dict(sle, secondary_uom=uom), vouchers)
-			# Whole units, at least one: a leftover worth under one unit still holds a unit.
-			qty = min(max(math.floor(own + 0.5), 1), balance) if own > 0 else 0
+		qty = min(get_own(uom), balance) if get_own else balance * share
 		if qty:
 			movements.append(frappe._dict(uom=uom, qty=-qty, reconciled_qty=None))
 	return movements
+
+
+def get_work_order_outgoing(sle):
+	"""uom -> Secondary Qty this entry takes from its Work Order's own; None without a Work Order share."""
+	if sle.voucher_type == WORK_ORDER_CLOSE:
+		vouchers = get_work_order_vouchers(sle.voucher_no)
+		return lambda uom: get_whole_units(
+			get_work_order_secondary(frappe._dict(sle, secondary_uom=uom), vouchers)
+		)
+	work_order = get_grn_work_order(sle)
+	if not work_order:
+		return None
+	before = get_work_order_entries_before(sle, get_work_order_vouchers(work_order))
+	own_stock = sum(flt(entry.qty) for entry in before)
+	if own_stock <= 0:
+		return None
+	used = min(abs(flt(sle.qty)) / own_stock, 1)
+	names = [entry.name for entry in before]
+	return lambda uom: get_entries_secondary(names, uom) * used
+
+
+def get_whole_units(qty):
+	"""Whole units, at least one: a leftover worth under one unit still holds a unit."""
+	return max(math.floor(qty + 0.5), 1) if qty > 0 else 0
+
+
+def get_grn_work_order(sle):
+	"""The Work Order a GRN Stock Ledger Entry belongs to, or None."""
+	if sle.voucher_type != GOODS_RECEIVED_NOTE:
+		return None
+	grn = frappe.db.get_value(
+		GOODS_RECEIVED_NOTE, sle.voucher_no, ["against", "against_id", "delivery_challan"], as_dict=True
+	)
+	if grn and grn.against == WORK_ORDER_CLOSE and grn.against_id:
+		return grn.against_id
+	if grn and grn.delivery_challan:
+		return frappe.db.get_value("YRP Delivery Challan", grn.delivery_challan, "work_order")
+	return None
+
+
+def get_work_order_entries_before(sle, vouchers):
+	"""The Work Order's own Stock Ledger Entries in this bucket posted before this one."""
+	return frappe.get_all(
+		"YRP Stock Ledger Entry",
+		filters={
+			**get_bucket_filters(sle),
+			"voucher_no": ("in", vouchers),
+			"posting_datetime": ("<=", sle.posting_datetime),
+			"name": ("!=", sle.name),
+		},
+		or_filters=[["posting_datetime", "<", sle.posting_datetime], ["creation", "<", sle.creation]],
+		fields=["name", "qty"],
+	)
+
+
+def get_entries_secondary(stock_ledger_entries, uom):
+	"""Secondary Qty in uom those Stock Ledger Entries moved, never below zero."""
+	if not stock_ledger_entries:
+		return 0
+	filters = {"stock_ledger_entry": ("in", stock_ledger_entries), "secondary_uom": uom, "is_cancelled": 0}
+	return max(sum(frappe.get_all(DOCTYPE, filters=filters, pluck="qty")), 0)
 
 
 def is_close_write_off(sle):
