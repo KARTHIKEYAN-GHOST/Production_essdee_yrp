@@ -92,6 +92,130 @@ class TestPurchaseOrderPrint(IntegrationTestCase):
 		self.assertEqual(html.count("fmt_money(i.total_amount"), 2)
 		self.assertEqual(html.count("fmt_money(j.print_amount"), 2)
 
+	def test_template_prints_row_delivery_date_column(self):
+		html = self._template()
+
+		self.assertEqual(html.count("<th>Delivery Date</th>"), 2)
+		self.assertEqual(html.count("<td>{{ get_created_date(j.delivery_date) }}</td>"), 2)
+		self.assertNotIn("Delivery Date:", html)
+
+	def test_renders_row_delivery_date_column_without_show_delivery_details(self):
+		from types import SimpleNamespace
+
+		from essdee_yrp import print_helpers
+
+		plain_group = {
+			"primary_attribute": None,
+			"attributes": ["Colour"],
+			"additional_parameters": [],
+			"items": [
+				{
+					"name": "Tape",
+					"lot": "LOT-1",
+					"attributes": {"Colour": "Red"},
+					"additional_parameters": "[]",
+					"default_uom": "Kg",
+					"secondary_uom": "",
+					"discount_percentage": 0,
+					"delivery_location": "",
+					"delivery_date": "2026-09-25",
+					"comments": "Urgent",
+					"values": {"default": {"qty": 10, "rate": 5, "tax": 5}},
+				},
+				{
+					"name": "Tape",
+					"lot": "LOT-2",
+					"attributes": {"Colour": "Blue"},
+					"additional_parameters": "[]",
+					"default_uom": "Kg",
+					"secondary_uom": "",
+					"discount_percentage": 0,
+					"delivery_location": "",
+					"delivery_date": "",
+					"comments": "",
+					"values": {"default": {"qty": 4, "rate": 5, "tax": 5}},
+				},
+			],
+		}
+		size_group = {
+			"primary_attribute": "Size",
+			"attributes": ["Colour"],
+			"additional_parameters": [],
+			"items": [
+				{
+					"name": "Shirt",
+					"lot": "LOT-3",
+					"attributes": {"Colour": "Black"},
+					"additional_parameters": "[]",
+					"default_uom": "Pcs",
+					"secondary_uom": "",
+					"discount_percentage": 0,
+					"delivery_location": "SUP-1",
+					"delivery_date": "2026-09-28",
+					"comments": "Folded",
+					"values": {
+						"S": {"qty": 2, "rate": 100, "tax": 5},
+						"M": {"qty": 3, "rate": 100, "tax": 5},
+					},
+				}
+			],
+		}
+		print_helpers.set_purchase_order_print_totals(plain_group)
+		print_helpers.set_purchase_order_print_totals(size_group)
+
+		doc = SimpleNamespace(
+			name="PO-TEST-001",
+			docstatus=1,
+			supplier_name="Test Supplier",
+			supplier_address=None,
+			address_display="Tirupur",
+			items=[],
+			show_delivery_details=0,
+			comments="",
+			total=570,
+			total_discount=0,
+			total_tax=28.5,
+			grand_total=598.5,
+			in_words="INR Five Hundred Ninety Eight Only",
+			terms_and_condition=None,
+			approved_by=None,
+			get_formatted=lambda field: "20-09-2026" if field == "transaction_date" else "",
+		)
+		context = {
+			"doc": doc,
+			"fetch_item_details": lambda _items: [size_group, plain_group],
+			"get_user_signature": lambda _user: None,
+		}
+
+		html = frappe.render_template(self._template(), context)
+
+		self.assertEqual(html.count("<th>Delivery Date</th>"), 2)
+		self.assertIn("<td>25-09-2026</td>", html)
+		self.assertIn("<td>28-09-2026</td>", html)
+		self.assertNotIn("<th>Delivery Location</th>", html)
+		self.assertNotIn("Delivery Location:", html)
+		# Size-wise table has 6 columns before Amount (S.No., Item, Lot, Colour, Delivery Date, Comments)
+		self.assertIn('<td colspan="6" class="text-right"><strong>Total:</strong>', html)
+		# Plain table has 9 columns total (S.No., Item, Lot, Colour, Quantity, Rate, Delivery Date, Amount, Comments)
+		plain_table = html.split("<th>Quantity</th>", 1)[1].split("</table>", 1)[0]
+		total_row = plain_table.split("<strong>Total</strong>", 1)[1].split("</tr>", 1)[0]
+		# After colspan="4" (Total), remaining cells: Qty, Rate, Delivery Date, Amount, Comments = 5 tds
+		self.assertEqual(total_row.count("<td"), 5)
+
+		# With show_delivery_details=1: Delivery Location appears, Delivery Date is not duplicated in size-wise sub-row
+		doc.show_delivery_details = 1
+		with patch("frappe.db.get_value", return_value="Main Store"):
+			html_with_loc = frappe.render_template(self._template(), context)
+
+		self.assertIn("<th>Delivery Location</th>", html_with_loc)
+		self.assertIn("Delivery Location:", html_with_loc)
+		self.assertNotIn("Delivery Date:", html_with_loc)
+		self.assertEqual(html_with_loc.count("28-09-2026"), 1)
+		plain_table_loc = html_with_loc.split("<th>Quantity</th>", 1)[1].split("</table>", 1)[0]
+		total_row_loc = plain_table_loc.split("<strong>Total</strong>", 1)[1].split("</tr>", 1)[0]
+		# Qty, Rate, Delivery Location, Delivery Date, Amount, Comments = 6 tds
+		self.assertEqual(total_row_loc.count("<td"), 6)
+
 	def test_web_row_comment_saves_and_prints_with_total_row(self):
 		from essdee_yrp.fabric_store.documents.purchase_order import (
 			get_purchase_order_editor,
