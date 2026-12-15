@@ -34,6 +34,11 @@ class TestCloseWritesOffTheWorkOrdersOwnRolls(UnitTestCase):
 		rows = [_dc_row(30, 1), _dc_row(30, 2)]
 		self.assertEqual(_movements("YRP Work Order", 20, rows), [("Roll", -1)])
 
+	def test_close_that_empties_the_stock_takes_every_roll(self):
+		self.assertEqual(
+			_movements("YRP Work Order", 70, [_dc_row(100, 10)], balance=70, rolls=9), [("Roll", -9)]
+		)
+
 	def test_close_never_takes_more_rolls_than_in_stock(self):
 		self.assertEqual(_movements("YRP Work Order", 27, [_dc_row(27, 9)], rolls=4), [("Roll", -4)])
 
@@ -50,3 +55,29 @@ class TestCloseWritesOffTheWorkOrdersOwnRolls(UnitTestCase):
 
 	def test_other_issues_keep_the_exact_location_share(self):
 		self.assertAlmostEqual(_movements("YRP Stock Entry", 27, [_dc_row(30, 1)])[0][1], -27 / 330 * 4)
+
+
+def _close_sle(qty, detail="DEL-1"):
+	return frappe._dict(voucher_type="YRP Work Order", voucher_no="WO-1", voucher_detail_no=detail, qty=-qty)
+
+
+def _stored(qty, rolls):
+	return json.dumps({"DEL-1": {"qty": qty, "quantities": [{"uom": "Roll", "qty": rolls}]}})
+
+
+class TestCloseUsesTheEnteredRolls(UnitTestCase):
+	def entered(self, sle, stored):
+		with patch.object(ledger.frappe.db, "get_value", return_value=stored):
+			movements = ledger.get_entered_close_movements(sle)
+		return movements if movements is None else [(m.uom, m.qty) for m in movements]
+
+	def test_entered_rolls_are_written_off(self):
+		self.assertEqual(self.entered(_close_sle(27), _stored(27, 2)), [("Roll", -2)])
+
+	def test_zero_entered_writes_off_nothing_instead_of_estimating(self):
+		self.assertEqual(self.entered(_close_sle(27), _stored(27, 0)), [])
+
+	def test_entry_for_another_qty_or_deliverable_falls_back_to_the_estimate(self):
+		self.assertIsNone(self.entered(_close_sle(20), _stored(27, 2)))
+		self.assertIsNone(self.entered(_close_sle(27, "DEL-2"), _stored(27, 2)))
+		self.assertIsNone(self.entered(_close_sle(27), None))

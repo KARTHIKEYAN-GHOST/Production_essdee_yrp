@@ -41,6 +41,7 @@ from essdee_yrp.garment_work_order import (
 	get_garment_work_order_context,
 )
 from essdee_yrp.rework_work_order import get_rework_source_rows
+from essdee_yrp.secondary_uom.close import get_close_secondary_rows
 from essdee_yrp.time_and_action.tracking import update_expected_date
 from essdee_yrp.work_order_actions import (
 	get_delivery_challan_defaults,
@@ -911,6 +912,7 @@ def execute_work_order_command(
 			"close_reason": doc.get("sd_close_reason") or "",
 			"close_other_reason": doc.get("close_other_reason") or "",
 			"close_remarks": doc.get("close_remarks") or "",
+			"secondary_rows": get_close_secondary_rows(name),
 			"can_create_debit": bool(
 				has_debit_request_permission()
 				and not frappe.db.exists("YRP Debit", {"work_order": name, "docstatus": 1, "on_close": 1})
@@ -979,6 +981,7 @@ def execute_work_order_command(
 			sd_close_reason=payload.get("close_reason"),
 			close_other_reason=payload.get("close_other_reason"),
 			close_remarks=payload.get("close_remarks"),
+			secondary_quantities=payload.get("secondary_quantities"),
 		)
 	elif command == "reopen":
 		reopen_work_order(name)

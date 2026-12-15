@@ -290,7 +290,8 @@ def apply_secondary_quantities(row, rule):
 
 
 def validate_mandatory_quantities(row, entries, rule):
-	if not rule.has_mandatory or not _row_has_quantity(row):
+	# A reopen restores exactly what the close wrote off, which may be no secondary qty.
+	if not rule.has_mandatory or not _row_has_quantity(row) or row.get("against") == "YRP Stock Ledger Entry":
 		return
 	if not any(flt(entry["qty"]) > 0 for entry in entries):
 		frappe.throw(

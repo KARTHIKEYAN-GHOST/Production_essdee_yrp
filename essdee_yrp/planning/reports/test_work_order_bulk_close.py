@@ -31,6 +31,7 @@ class TestPlanningBulkCloseEndpoints(TestCase):
 		self.assertEqual(document.check_permission.call_args_list[0].args, ("write",))
 		self.assertEqual(close.call_args_list[0].kwargs, {
 			"sd_close_reason": "Others", "close_other_reason": "Stopped", "close_remarks": "Reviewed",
+			"secondary_quantities": None,
 		})
 
 	def test_a_failed_order_is_rolled_back_and_reported_while_others_close(self):
@@ -91,7 +92,7 @@ class TestPlanningBulkCloseLive(IntegrationTestCase):
 		rows = endpoint.get_open_work_orders(order.supplier)
 		self.assertIn(order.name, [row.name for row in rows])
 		preview = endpoint.get_work_order_close_details(order.name)
-		self.assertEqual(set(preview), {"summary", "recut_details", "debits"})
+		self.assertEqual(set(preview), {"summary", "recut_details", "debits", "secondary_rows"})
 		original_user = frappe.session.user
 		try:
 			frappe.set_user("Guest")

@@ -31,18 +31,19 @@ def close_work_order(
 	close_reason=None,
 	close_other_reason=None,
 	close_remarks=None,
+	secondary_quantities=None,
 ):
-	"""Close with full actual excess usage or fail without clipping stock."""
+	"""Close with full actual excess usage or fail without clipping stock.
+
+	secondary_quantities: {deliverable: [{uom, qty}]} left at the supplier, entered on close.
+	"""
 	from yrp.stock.stock_ledger import enqueue_voucher_repost, make_sl_entries
-	from yrp.stock.utils import (
-		close_voucher_reservations,
-		get_conversion_factor,
-		get_stock_balance,
-	)
+	from yrp.stock.utils import close_voucher_reservations
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 		_get_warehouse_for_supplier,
 	)
 
+	from essdee_yrp.secondary_uom.close import set_close_secondary_quantities
 	from essdee_yrp.work_order_correction import write_off_correction_stock
 
 	selected_reason, other_reason = _validate_close_reason(
@@ -58,6 +59,7 @@ def close_work_order(
 		frappe.throw(_("Only submitted Work Orders can be closed."))
 	if doc.open_status == "Close":
 		return _close_result(doc.name, "Close")
+	set_close_secondary_quantities(doc, secondary_quantities)
 
 	# Bulk Close closes directly; its endpoint owns the permission check.
 	is_bulk_close = bool(frappe.flags.get("work_order_bulk_close"))
@@ -84,74 +86,28 @@ def close_work_order(
 	if not warehouse:
 		frappe.throw(_("No active Warehouse found for supplier {0}.").format(doc.supplier))
 
-	entries = []
-	excess_plans = []
-	remaining_by_bucket = {}
 	posting_date = nowdate()
 	posting_time = nowtime()
-	precision = get_stock_qty_precision()
-	for row in doc.get("deliverables") or []:
-		reduce_qty = flt(flt(row.qty) - flt(row.pending_quantity) - flt(row.stock_update), precision)
-		if reduce_qty <= 0:
-			continue
-		if get_job_worker_stock_variant(doc, row.item_variant) != row.item_variant:
-			# The unit holds these as another stage (Loose Piece); they stay for later lots.
-			continue
-		conversion = get_conversion_factor(row.item_variant, row.uom)
-		factor = flt(conversion.get("conversion_factor")) or 1
-		dimensions = _stock_dimension_values(doc, row)
-		bucket = (row.item_variant, warehouse, tuple(sorted(dimensions.items())))
-		if bucket not in remaining_by_bucket:
-			balance, valuation_rate = get_stock_balance(
-				row.item_variant,
-				warehouse,
-				posting_date=posting_date,
-				posting_time=posting_time,
-				with_valuation_rate=True,
-				**dimensions,
-			)
-			remaining_by_bucket[bucket] = {
-				"qty": max(flt(balance), 0),
-				"valuation_rate": flt(valuation_rate),
-			}
-
-		bucket_balance = remaining_by_bucket[bucket]
-		# Write off what the supplier still holds, capped at the balance.
-		reduce_stock_qty = min(reduce_qty * factor, bucket_balance["qty"])
-		if reduce_stock_qty <= QTY_TOLERANCE:
-			continue
-		reduce_qty = reduce_stock_qty / factor
-
-		result_key = f"wo-close:{row.name}"
-		entries.append(
-			{
-				"item": row.item_variant,
-				"warehouse": warehouse,
-				"uom": conversion.get("stock_uom") or row.uom,
-				"voucher_type": doc.doctype,
-				"voucher_no": doc.name,
-				"voucher_detail_no": row.name,
-				"posting_date": posting_date,
-				"posting_time": posting_time,
-				"qty": -reduce_stock_qty,
-				"rate": 0,
-				"outgoing_rate": flt(row.valuation_rate or row.rate or bucket_balance["valuation_rate"]),
-				"is_cancelled": 0,
-				"_result_key": result_key,
-				**dimensions,
-			}
-		)
-		excess_plans.append(
-			{
-				"result_key": result_key,
-				"deliverable": row,
-				"quantity": reduce_qty,
-				"stock_quantity": reduce_stock_qty,
-				"stock_uom": conversion.get("stock_uom") or row.uom,
-				"dimensions": dimensions,
-			}
-		)
-		bucket_balance["qty"] -= reduce_stock_qty
+	excess_plans = get_close_write_offs(doc, warehouse, posting_date, posting_time)
+	entries = [
+		{
+			"item": plan["deliverable"].item_variant,
+			"warehouse": warehouse,
+			"uom": plan["stock_uom"],
+			"voucher_type": doc.doctype,
+			"voucher_no": doc.name,
+			"voucher_detail_no": plan["deliverable"].name,
+			"posting_date": posting_date,
+			"posting_time": posting_time,
+			"qty": -plan["stock_quantity"],
+			"rate": 0,
+			"outgoing_rate": plan["outgoing_rate"],
+			"is_cancelled": 0,
+			"_result_key": plan["result_key"],
+			**plan["dimensions"],
+		}
+		for plan in excess_plans
+	]
 
 	ledger_result = make_sl_entries(entries, return_details=True, force_inline=True)
 	for plan in excess_plans:
@@ -192,6 +148,56 @@ def close_work_order(
 		"status": "Close",
 		"deducted_qty": round(sum(flt(plan["stock_quantity"]) for plan in excess_plans), 3),
 	}
+
+
+def get_close_write_offs(doc, warehouse, posting_date, posting_time):
+	"""One plan per Deliverable leftover the supplier still holds, capped at its stock balance."""
+	from yrp.stock.utils import get_conversion_factor, get_stock_balance
+
+	plans = []
+	remaining_by_bucket = {}
+	precision = get_stock_qty_precision()
+	for row in doc.get("deliverables") or []:
+		reduce_qty = flt(flt(row.qty) - flt(row.pending_quantity) - flt(row.stock_update), precision)
+		if reduce_qty <= 0:
+			continue
+		if get_job_worker_stock_variant(doc, row.item_variant) != row.item_variant:
+			# The unit holds these as another stage (Loose Piece); they stay for later lots.
+			continue
+		conversion = get_conversion_factor(row.item_variant, row.uom)
+		factor = flt(conversion.get("conversion_factor")) or 1
+		dimensions = _stock_dimension_values(doc, row)
+		bucket = (row.item_variant, warehouse, tuple(sorted(dimensions.items())))
+		if bucket not in remaining_by_bucket:
+			balance, valuation_rate = get_stock_balance(
+				row.item_variant,
+				warehouse,
+				posting_date=posting_date,
+				posting_time=posting_time,
+				with_valuation_rate=True,
+				**dimensions,
+			)
+			remaining_by_bucket[bucket] = {"qty": max(flt(balance), 0), "valuation_rate": flt(valuation_rate)}
+
+		bucket_balance = remaining_by_bucket[bucket]
+		# Write off what the supplier still holds, capped at the balance.
+		reduce_stock_qty = min(reduce_qty * factor, bucket_balance["qty"])
+		if reduce_stock_qty <= QTY_TOLERANCE:
+			continue
+		bucket_balance["qty"] -= reduce_stock_qty
+		plans.append(
+			{
+				"result_key": f"wo-close:{row.name}",
+				"deliverable": row,
+				"quantity": reduce_stock_qty / factor,
+				"stock_quantity": reduce_stock_qty,
+				"stock_uom": conversion.get("stock_uom") or row.uom,
+				"dimensions": dimensions,
+				"outgoing_rate": flt(row.valuation_rate or row.rate or bucket_balance["valuation_rate"]),
+				"balance_after": bucket_balance["qty"],
+			}
+		)
+	return plans
 
 
 def has_close_valuation(work_order):

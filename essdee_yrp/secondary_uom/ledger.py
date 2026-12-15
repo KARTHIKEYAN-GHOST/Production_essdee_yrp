@@ -5,8 +5,9 @@ Each UOM's qty comes from, in order:
 1. the voucher row's Secondary Qty in that UOM, scaled to the share of the row this entry moves;
 2. the outgoing leg of the same internal transfer;
 3. for an outgoing entry, that UOM's secondary balance per stock unit. A Work Order close
-   instead uses the Secondary Qty per stock unit its own Delivery Challans sent (the bucket
-   share when they sent none), and writes off whole units only, at least one.
+   takes the Secondary Qty entered on close; without one it estimates from the Secondary Qty
+   per stock unit its own Delivery Challans sent (the bucket share when they sent none),
+   in whole units, at least one, and all of it when the close empties the stock.
 """
 
 import math
@@ -25,6 +26,8 @@ RECONCILIATION = "YRP Stock Reconciliation"
 SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation"
 WORK_ORDER_CLOSE = "YRP Work Order"
 DELIVERY_CHALLAN_ITEM = "YRP Delivery Challan Item"
+CLOSE_QUANTITIES_FIELD = "sd_close_secondary_quantities"
+CLOSE_QTY_TOLERANCE = 0.001
 # Vouchers whose entries set a counted balance instead of moving stock.
 RECONCILIATION_VOUCHERS = (RECONCILIATION, SECONDARY_RECONCILIATION)
 COPIED_FIELDS = (
@@ -51,6 +54,18 @@ def make_secondary_entries(sle_name, paired=None, allow_negative=False):
 	managed = get_variant_secondary_uoms(sle.item).mandatory
 	allow_negative = is_negative_allowed(sle.item, allow_negative)
 	paired_by_uom = {entry.secondary_uom: entry for entry in paired or []}
+	if is_close_write_off(sle):
+		movements = get_close_movements(sle, managed)
+	else:
+		movements = get_voucher_movements(sle, managed, paired_by_uom)
+	return [
+		write_secondary_entry(sle, movement, paired_by_uom.get(movement.uom), allow_negative)
+		for movement in movements
+		if movement.uom in managed
+	]
+
+
+def get_voucher_movements(sle, managed, paired_by_uom):
 	movements = get_row_movements(sle)
 	if not movements and paired_by_uom and flt(sle.qty) > 0:
 		movements = [
@@ -59,11 +74,7 @@ def make_secondary_entries(sle_name, paired=None, allow_negative=False):
 		]
 	if not movements and flt(sle.qty) < 0:
 		movements = get_outgoing_movements(sle, managed)
-	return [
-		write_secondary_entry(sle, movement, paired_by_uom.get(movement.uom), allow_negative)
-		for movement in movements
-		if movement.uom in managed
-	]
+	return movements
 
 
 def write_secondary_entry(sle, movement, paired=None, allow_negative=False):
@@ -124,13 +135,36 @@ def get_outgoing_movements(sle, uoms):
 		if balance <= 0:
 			continue
 		qty = balance * share
-		if is_close:
+		if is_close and flt(sle.qty_after_transaction, get_stock_qty_precision()) > 0:
 			qty = abs(flt(sle.qty)) * delivered_per_unit[uom] if uom in delivered_per_unit else qty
 			# Whole units, at least one: a leftover worth under one unit still holds a unit.
 			qty = min(max(math.floor(qty + 0.5), 1), balance)
 		if qty:
 			movements.append(frappe._dict(uom=uom, qty=-qty, reconciled_qty=None))
 	return movements
+
+
+def is_close_write_off(sle):
+	return sle.voucher_type == WORK_ORDER_CLOSE and flt(sle.qty) < 0
+
+
+def get_close_movements(sle, uoms):
+	"""What the close entered for this Deliverable, else the estimate; never the Deliverable's planned qty."""
+	entered = get_entered_close_movements(sle)
+	return entered if entered is not None else get_outgoing_movements(sle, uoms)
+
+
+def get_entered_close_movements(sle):
+	"""The Secondary Qty entered on close for this Deliverable; None when none was entered for this qty."""
+	stored = frappe.db.get_value(WORK_ORDER_CLOSE, sle.voucher_no, CLOSE_QUANTITIES_FIELD)
+	entered = (frappe.parse_json(stored) or {}).get(sle.voucher_detail_no) if stored else None
+	if not entered or abs(flt(entered.get("qty")) - abs(flt(sle.qty))) > CLOSE_QTY_TOLERANCE:
+		return None
+	return [
+		frappe._dict(uom=entry["uom"], qty=-flt(entry["qty"]), reconciled_qty=None)
+		for entry in entered.get("quantities") or []
+		if flt(entry.get("qty"))
+	]
 
 
 def get_delivered_secondary_per_unit(sle):

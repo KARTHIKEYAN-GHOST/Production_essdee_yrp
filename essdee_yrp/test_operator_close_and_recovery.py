@@ -38,8 +38,11 @@ class TestWorkOrderCloseDetails(TestCase):
 			patch.object(frappe, "get_all", return_value=children) as get_all,
 			patch.object(frappe, "get_doc") as get_doc,
 			patch.object(work_order, "group_items_for_ui", side_effect=lambda rows, _: rows),
+			patch.object(work_order, "get_close_secondary_rows", return_value=[]) as secondary_rows,
 		):
 			result = work_order.execute_work_order_command("WO-1", "get_close_context")
+		secondary_rows.assert_called_once_with("WO-1")
+		self.assertEqual(result["secondary_rows"], [])
 		read_summary.assert_called_once_with("WO-1", "IPD-1")
 		get_doc.assert_not_called()
 		self.assertEqual(result["summary"], summary)
