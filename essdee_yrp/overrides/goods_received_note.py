@@ -37,6 +37,12 @@ from essdee_yrp.identical_receivables import (
 	merge_work_order_receivable_rows,
 	split_identical_receivable_rows,
 )
+from essdee_yrp.secondary_uom.grn import (
+	get_grn_sent_secondary_uoms,
+	get_sent_secondary_uoms,
+	limit_item_details,
+	validate_sent_secondary_uoms,
+)
 from essdee_yrp.sewing.plan import is_sewing_work_order
 
 QTY_TOLERANCE = 0.0001
@@ -58,6 +64,10 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 	"""Use base YRP normally; specialize only an Essdee return GRN."""
 
 	def get_item_details_for_ui(self):
+		details = self.get_grouped_item_details()
+		return limit_item_details(details, get_grn_sent_secondary_uoms(self)) if self.docstatus == 0 else details
+
+	def get_grouped_item_details(self):
 		empty_draft_rows = get_empty_draft_rows(self)
 		if empty_draft_rows is not None:
 			from yrp.stock.save_stock_items import group_items_for_ui
@@ -172,6 +182,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 		validate_dia_locked_receipt_rows(self)
 		validate_actual_dia_rows(self)
+		validate_sent_secondary_uoms(self)
 		if self.docstatus == 0:
 			preview_consumed_materials(self)
 
@@ -1002,7 +1013,10 @@ def get_work_order_defaults(work_order, delivery_challan=None):
 	items = normalize_cutting_grn_row_indexes(items)
 	items = merge_work_order_receivable_rows(work_order, items)
 	defaults["items"] = items
-	defaults["item_details"] = group_items_for_ui(items, "YRP Goods Received Note")
+	defaults["item_details"] = limit_item_details(
+		group_items_for_ui(items, "YRP Goods Received Note"),
+		get_sent_secondary_uoms(work_order, delivery_challan),
+	)
 	return defaults
 
 
