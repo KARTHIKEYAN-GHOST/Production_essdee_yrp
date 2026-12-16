@@ -40,6 +40,9 @@ export const PLANNING_ROUTES = {
 	boxStickers: "planning-box-stickers",
 	boxStickerNew: "planning-box-sticker-print-new",
 	boxSticker: "planning-box-sticker-print",
+	productSeasons: "planning-product-seasons",
+	productSeasonNew: "planning-product-season-new",
+	productSeason: "planning-product-season",
 	reports: "planning-reports",
 	dashboard: "planning-dashboard",
 }

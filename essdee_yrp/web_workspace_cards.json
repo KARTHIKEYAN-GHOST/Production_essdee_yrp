@@ -144,6 +144,7 @@
 	"planning:rework_details",
 	"planning:purchase_orders",
 	"planning:box_stickers",
+	"planning:product_seasons",
 	"planning:reports",
 	"pd:products",
 	"pd:product_releases",

@@ -139,6 +139,13 @@ export const PLANNING_WORKSPACES = [
 		to: "/planning/box-sticker-prints",
 	},
 	{
+		key: "product_seasons",
+		label: "Product Season",
+		description: "Seasons used on production lots and products.",
+		icon: "pi pi-sun",
+		to: "/planning/product-seasons",
+	},
+	{
 		key: "reports",
 		label: "Reports",
 		description: "Cutting, sewing and finishing production reports.",
