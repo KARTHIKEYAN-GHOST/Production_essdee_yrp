@@ -4,6 +4,7 @@ from frappe.utils import flt, today
 from essdee_yrp.planning.dashboard import ladder
 from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics, get_sewing_processes
 from essdee_yrp.planning.dashboard.production_orders import (
+	LOT,
 	OPEN_PPO_FILTERS,
 	PPO,
 	get_iso_date,
@@ -13,9 +14,19 @@ from essdee_yrp.planning.dashboard.production_orders import (
 	get_ppo_details,
 	get_product_categories,
 	get_purchase_orders,
+	get_time_and_actions,
 )
 
 ZERO_FIGURES = ("planned", "cut", "stitch", "packed", "total", "dispatch", "to_alternative")
+
+
+def is_ta_not_created(row, lot_tas, ppo_tas):
+	"""True when an open non-dispatched lot, or a lot-less open PPO, has no non-cancelled T&A."""
+	if row.get("lot"):
+		return row.get("status") != "Dispatched" and row["lot"] not in lot_tas
+	if row.get("status") == ladder.LOTS_CLOSED:
+		return False
+	return row["ppo"] not in ppo_tas
 
 
 def get_dashboard_data():
@@ -35,21 +46,28 @@ def get_dashboard_data():
 		production_orders, lots, {lot["name"]: metrics.get_lot_quantity(lot["name"]) for lot in lots}
 	)
 	ppo_only_rows = get_ppo_only_rows(production_orders, lots, ppos)
+	lot_tas = get_time_and_actions(LOT, [lot["name"] for lot in lots])
+	ppo_tas = get_time_and_actions(
+		PPO, [row["ppo"] for row in ppo_only_rows if row["status"] != ladder.LOTS_CLOSED]
+	)
 	categories = get_product_categories(
 		[*(lot["item"] for lot in lots), *(row["item"] for row in ppo_only_rows)]
 	)
+	lot_rows = [
+		get_lot_row(lot, ppos[lot["production_order"]], metrics, lot["name"] in started) for lot in lots
+	]
 	return {
 		"as_of": today(),
 		"sewing_processes": sewing,
 		"ppos": ppos,
 		"lots": [
 			{
-				**get_lot_row(lot, ppos[lot["production_order"]], metrics, lot["name"] in started),
-				"product_category": categories.get(lot["item"]),
+				**row,
+				"product_category": categories.get(row["item"]),
+				"ta_not_created": is_ta_not_created(row, lot_tas, ppo_tas),
 			}
-			for lot in lots
-		]
-		+ [{**row, "product_category": categories.get(row["item"])} for row in ppo_only_rows],
+			for row in [*lot_rows, *ppo_only_rows]
+		],
 	}
 
 
