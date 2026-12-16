@@ -7,7 +7,7 @@ import json
 import frappe
 from frappe import _
 from frappe.utils import flt
-from yrp.yrp.doctype.yrp_purchase_invoice.yrp_purchase_invoice import PurchaseInvoice
+from yrp.yrp.doctype.yrp_purchase_invoice.yrp_purchase_invoice import PurchaseInvoice, _normal_json
 
 from essdee_yrp.erp_purchase_invoice import (
 	cancel_erp_invoice,
@@ -65,17 +65,45 @@ class EssdeePurchaseInvoice(PurchaseInvoice):
 			!= MIGRATED_RATE_SOURCE
 		):
 			frappe.throw(_("Legacy Purchase Invoice rate data is migration-owned."))
+		rebuilt = False
 		if self.against == "YRP Work Order" and self.get("essdee_rate_table_source") in {
 			MODERN_RATE_SOURCE,
 			MIGRATED_RATE_SOURCE,
 		}:
 			self._rebuild_essdee_work_order_items()
+			rebuilt = True
 		elif self.against == "Purchase Order" and self.get("essdee_rate_table_source") in {
 			MODERN_RATE_SOURCE,
 			MIGRATED_RATE_SOURCE,
 		}:
 			self._rebuild_essdee_purchase_order_items()
-		super().before_validate()
+			rebuilt = True
+		if rebuilt:
+			# Rebuilt rows carry their source GRN row UOM; skip base apply_item_uoms()
+			# so a later Item master UOM change cannot break PI-to-GRN valuation mapping.
+			self.set_missing_values()
+		else:
+			self.set_missing_values()
+			self._apply_grn_or_master_item_uoms()
+
+	def _apply_grn_or_master_item_uoms(self):
+		"""Keep each PI row's UOM aligned with its linked GRN row, falling back to Item master."""
+		from yrp.stock.uom import apply_item_uom
+
+		items = self.get("items") or []
+		if not items:
+			return
+		grn_uoms = _selected_grn_row_uoms(self.get("grn") or [])
+		for row in items:
+			key = (row.get("item"), _normalized_set_combination(row.get("set_combination")))
+			candidates = grn_uoms.get(key)
+			if candidates:
+				if len(candidates) == 1:
+					row.uom = next(iter(candidates))
+				elif row.get("uom") not in candidates:
+					apply_item_uom(row, item_field="item")
+			else:
+				apply_item_uom(row, item_field="item")
 
 	def validate(self):
 		self._reset_changed_commercial_approval()
@@ -363,3 +391,29 @@ def _normalized_json(value):
 		return json.dumps(parsed, sort_keys=True, separators=(",", ":"))
 	except TypeError, ValueError:
 		return str(value)
+
+
+def _normalized_set_combination(value):
+	return json.dumps(_normal_json(value), sort_keys=True, separators=(",", ":"))
+
+
+def _selected_grn_row_uoms(grn_rows):
+	grn_names = list(dict.fromkeys(row.get("grn") for row in grn_rows if row.get("grn")))
+	if not grn_names:
+		return {}
+	uoms_by_key = {}
+	for grn_item in frappe.get_all(
+		"YRP Goods Received Note Item",
+		filters={
+			"parent": ["in", grn_names],
+			"parenttype": "YRP Goods Received Note",
+			"parentfield": "items",
+		},
+		fields=["item_variant", "uom", "quantity", "set_combination"],
+		limit_page_length=0,
+	):
+		if flt(grn_item.quantity) <= 0 or not grn_item.uom:
+			continue
+		key = (grn_item.item_variant, _normalized_set_combination(grn_item.get("set_combination")))
+		uoms_by_key.setdefault(key, set()).add(grn_item.uom)
+	return uoms_by_key

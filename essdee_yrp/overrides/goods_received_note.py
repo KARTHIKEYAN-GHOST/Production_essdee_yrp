@@ -218,6 +218,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 	def set_item_defaults(self):
 		super().set_item_defaults()
+		_set_purchase_order_row_uom(self)
 		_set_dynamic_packing_piece_uom(self)
 
 	def before_submit(self):
@@ -640,6 +641,48 @@ def _guard_source_grn_allocations(grn):
 				"consumed by downstream Work Order {2}. Cancel the downstream flow first."
 			).format(grn.name, first.source_grn_item, first.parent)
 		)
+
+
+def _set_purchase_order_row_uom(grn):
+	"""Use the linked Purchase Order row's UOM instead of the Item master's current UOM.
+
+	Item master UOMs can change after a Purchase Order is submitted. Keeping each
+	PO-linked GRN row on its PO row's UOM, stock_uom, and conversion_factor
+	preserves PO-to-GRN consistency, while unlinked rows and non-PO GRNs keep
+	base YRP's Item-master resolution.
+	"""
+	if grn.get("against") != "Purchase Order":
+		return
+	linked_rows = [
+		row
+		for row in (grn.get("items") or [])
+		if row.get("ref_docname")
+		and (not row.get("ref_doctype") or row.get("ref_doctype") == "Purchase Order Item")
+	]
+	if not linked_rows:
+		return
+
+	ref_names = list(dict.fromkeys(row.ref_docname for row in linked_rows))
+	filters = {"name": ["in", ref_names]}
+	if grn.get("against_id"):
+		filters["parent"] = grn.against_id
+	po_rows = {
+		po_row.name: po_row
+		for po_row in frappe.get_all(
+			"Purchase Order Item",
+			filters=filters,
+			fields=["name", "uom", "stock_uom", "conversion_factor"],
+			limit_page_length=0,
+		)
+	}
+	for row in linked_rows:
+		po_row = po_rows.get(row.ref_docname)
+		if not po_row or not po_row.get("uom"):
+			continue
+		row.uom = po_row.uom
+		row.stock_uom = po_row.get("stock_uom") or po_row.uom
+		row.conversion_factor = flt(po_row.get("conversion_factor")) or 1.0
+		row.stock_qty = flt(row.quantity) * flt(row.conversion_factor)
 
 
 def _set_dynamic_packing_piece_uom(grn):

@@ -1227,3 +1227,122 @@ class TestItemDetailsGroupedOnce(unittest.TestCase):
 	def test_plain_receipt_keeps_the_base_grouping(self):
 		self.assertEqual(self.onload(), (["base"], 1, 0))
 		self.assertEqual(self.onload(docstatus=0, is_return=1, against_id="WO-1"), (["base"], 1, 0))
+
+
+class TestPurchaseOrderGRNUOM(FrappeTestCase):
+	def _make_item(self, stock_uom):
+		from yrp.stock.test_uom import _ensure_uom, _simple_item_variant
+
+		_ensure_uom(stock_uom)
+		return _simple_item_variant(stock_uom)
+
+	def _change_item_stock_uom(self, item_code, new_uom):
+		from yrp.stock.test_uom import _ensure_uom
+
+		_ensure_uom(new_uom)
+		frappe.db.set_value("Item", item_code, "stock_uom", new_uom, update_modified=False)
+		frappe.clear_document_cache("Item", item_code)
+
+	def test_po_grn_row_uses_linked_po_row_uom_when_item_master_changed(self):
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_purchase_order,
+			_purchase_order_grn,
+			_warehouse,
+		)
+
+		item = self._make_item("Pieces")
+		warehouse = _warehouse(f"_Test PO GRN UOM WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=5, warehouse=warehouse, item_variant=item.name)
+		self.assertEqual(po.items[0].uom, "Pieces")
+
+		self._change_item_stock_uom(item.name, "Nos")
+
+		grn = _purchase_order_grn(po, qty=3)
+		self.assertEqual(grn.items[0].uom, "Pieces")
+		self.assertEqual(grn.items[0].stock_uom, "Pieces")
+		self.assertEqual(grn.items[0].conversion_factor, 1)
+		self.assertEqual(grn.items[0].stock_qty, 3)
+
+	def test_po_grn_row_inherits_po_conversion_factor_and_stock_qty(self):
+		from yrp.stock.test_uom import _ensure_uom
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_purchase_order,
+			_purchase_order_grn,
+			_warehouse,
+		)
+
+		_ensure_uom("Box")
+		item = self._make_item("Pieces")
+		warehouse = _warehouse(f"_Test PO GRN CF WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=5, warehouse=warehouse, item_variant=item.name)
+		frappe.db.set_value(
+			"Purchase Order Item",
+			po.items[0].name,
+			{"uom": "Box", "stock_uom": "Pieces", "conversion_factor": 10},
+			update_modified=False,
+		)
+		po.reload()
+		self._change_item_stock_uom(item.name, "Nos")
+
+		grn = _purchase_order_grn(po, qty=3)
+		self.assertEqual(grn.items[0].uom, "Box")
+		self.assertEqual(grn.items[0].stock_uom, "Pieces")
+		self.assertEqual(grn.items[0].conversion_factor, 10)
+		self.assertEqual(grn.items[0].stock_qty, 30)
+
+	def test_unlinked_po_grn_row_keeps_item_master_uom(self):
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_address,
+			_purchase_order,
+			_warehouse,
+		)
+
+		item = self._make_item("Pieces")
+		warehouse = _warehouse(f"_Test PO GRN Unlinked WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=5, warehouse=warehouse, item_variant=item.name)
+		self._change_item_stock_uom(item.name, "Nos")
+
+		grn = frappe.get_doc(
+			{
+				"doctype": "YRP Goods Received Note",
+				"against": "Purchase Order",
+				"against_id": po.name,
+				"supplier_document_no": "_TEST-SUP-DOC",
+				"to_warehouse": warehouse,
+				"supplier_address": _address(f"_Test Unlinked Sup Addr {frappe.generate_hash(length=6)}"),
+				"delivery_address": _address(f"_Test Unlinked Del Addr {frappe.generate_hash(length=6)}"),
+				"items": [
+					{
+						"item_variant": item.name,
+						"quantity": 2,
+						"uom": "Pieces",
+						"rate": 25,
+					}
+				],
+			}
+		)
+		grn.set_item_defaults()
+		self.assertEqual(grn.items[0].uom, "Nos")
+		self.assertEqual(grn.items[0].stock_uom, "Nos")
+		self.assertEqual(grn.items[0].conversion_factor, 1)
+
+	def test_non_po_grn_keeps_item_master_uom(self):
+		item = self._make_item("Nos")
+		grn = frappe.get_doc(
+			{
+				"doctype": "YRP Goods Received Note",
+				"against": "YRP Work Order",
+				"items": [
+					{
+						"item_variant": item.name,
+						"quantity": 2,
+						"uom": "Pieces",
+						"rate": 10,
+					}
+				],
+			}
+		)
+		grn.set_item_defaults()
+		self.assertEqual(grn.items[0].uom, "Nos")
+		self.assertEqual(grn.items[0].stock_uom, "Nos")
+		self.assertEqual(grn.items[0].conversion_factor, 1)
