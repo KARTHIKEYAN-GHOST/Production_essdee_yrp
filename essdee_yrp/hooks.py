@@ -318,6 +318,7 @@ doctype_js = {
 }
 doctype_list_js = {
 	"SD YRP Cutting Plan": "public/js/cutting_plan_list.js",
+	"YRP Bill Tracking": "public/js/bill_tracking_list.js",
 	"YRP Item Production Detail": "public/js/item_production_detail_list.js",
 	"YRP Production Order": "public/js/production_order_list.js",
 	"YRP Work Order": "public/js/work_order_list.js",

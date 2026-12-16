@@ -4,7 +4,7 @@ from frappe.utils import add_days, nowdate
 from yrp.yrp.doctype.yrp_bill_tracking.test_yrp_bill_tracking import _bill, _department, _received_via
 from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import _supplier
 
-from essdee_yrp.overrides.bill_tracking import get_previous_bill_department
+from essdee_yrp.overrides.bill_tracking import get_assignable_departments, get_previous_bill_department
 
 
 class TestPreviousBillDepartment(FrappeTestCase):
@@ -65,3 +65,39 @@ class TestPreviousBillDepartment(FrappeTestCase):
 		other.db_set("department", _department("_T_Other"))
 
 		self.assertIsNone(get_previous_bill_department(self.supplier))
+
+
+def _department_with_users(prefix, users=(), disabled=0):
+	doc = frappe.get_doc(
+		{
+			"doctype": "Department",
+			"department_name": f"{prefix}_{frappe.generate_hash(length=6)}",
+			"disabled": disabled,
+			"department_users": [{"user": user} for user in users],
+		}
+	)
+	doc.insert(ignore_permissions=True)
+	return doc.name
+
+
+def _search_assignable_departments(txt):
+	return [row[0] for row in get_assignable_departments("Department", txt, "name", 0, 50, {})]
+
+
+class TestAssignableDepartments(FrappeTestCase):
+	def test_lists_only_enabled_departments_with_users(self):
+		with_users = _department_with_users("_T_Assign_Members", users=["Administrator"])
+		without_users = _department_with_users("_T_Assign_Empty")
+		disabled = _department_with_users("_T_Assign_Disabled", users=["Administrator"], disabled=1)
+
+		names = _search_assignable_departments("_T_Assign_")
+
+		self.assertIn(with_users, names)
+		self.assertNotIn(without_users, names)
+		self.assertNotIn(disabled, names)
+
+	def test_matches_search_text_once_per_department(self):
+		department = _department_with_users("_T_Assign_Match", users=["Administrator", "Guest"])
+
+		self.assertEqual(_search_assignable_departments(department), [department])
+		self.assertNotIn(department, _search_assignable_departments("_T_Assign_NoSuchName"))

@@ -149,7 +149,7 @@ test("Bill Tracking assign dialog searches only assignable departments", async (
 	await tick()
 	const [field] = findNodes(root, (node) => node.type === "link-field")
 	await (field.props.searchHandler || field.props["search-handler"])("Acc")
-	assert.deepEqual(queries, [["Department", "Acc", "yrp.yrp.doctype.yrp_department.yrp_department.get_assignable_departments"]])
+	assert.deepEqual(queries, [["Department", "Acc", "essdee_yrp.overrides.bill_tracking.get_assignable_departments"]])
 })
 
 test("Bill Tracking editor hides fields the user cannot read", async () => {

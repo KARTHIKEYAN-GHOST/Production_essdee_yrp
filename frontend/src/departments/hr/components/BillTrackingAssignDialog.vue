@@ -57,7 +57,7 @@ import { nextTick, ref, watch } from "vue"
 import { searchLinkQuery } from "../../../api/frappe.js"
 import LinkField from "../../../components/common/LinkField.vue"
 
-const ASSIGNABLE_DEPARTMENTS_QUERY = "yrp.yrp.doctype.yrp_department.yrp_department.get_assignable_departments"
+const ASSIGNABLE_DEPARTMENTS_QUERY = "essdee_yrp.overrides.bill_tracking.get_assignable_departments"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },

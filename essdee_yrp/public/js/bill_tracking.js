@@ -1,12 +1,14 @@
 const CANCEL_PENDING_STATUS = "Pending Approval";
 const CANCEL_APPROVED_STATUS = "Cancel Request Approved";
 const CANCEL_REQUESTABLE_STATUSES = ["Open", "Assigned", "Reopen", "Amended"];
+const ASSIGNABLE_DEPARTMENTS_QUERY = "essdee_yrp.overrides.bill_tracking.get_assignable_departments";
 
 frappe.ui.form.on("YRP Bill Tracking", {
 	async refresh(frm) {
 		if (frm.is_new() || frm.doc.docstatus !== 1) return;
 
 		frm.remove_custom_button(__("Cancel"));
+		configure_assign_action(frm);
 		const permissions = await frappe.xcall(
 			"yrp.yrp.doctype.yrp_bill_tracking.yrp_bill_tracking.get_role_permissions"
 		);
@@ -31,6 +33,47 @@ frappe.ui.form.on("YRP Bill Tracking", {
 
 function is_cancellation_status(status) {
 	return [CANCEL_PENDING_STATUS, CANCEL_APPROVED_STATUS].includes(status);
+}
+
+function configure_assign_action(frm) {
+	frm.remove_custom_button(__("Assign"));
+	if (["Closed", "Cancelled"].includes(frm.doc.form_status) || is_cancellation_status(frm.doc.form_status)) {
+		return;
+	}
+	frm.add_custom_button(__("Assign"), () => show_assign_dialog(frm));
+}
+
+function show_assign_dialog(frm) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Assign Bill"),
+		fields: [
+			{
+				label: "Assigned To",
+				fieldname: "assigned_to",
+				fieldtype: "Link",
+				options: "Department",
+				reqd: 1,
+				get_query: () => ({
+					query: ASSIGNABLE_DEPARTMENTS_QUERY,
+				}),
+			},
+			{ label: "Remarks", fieldname: "remarks", fieldtype: "Small Text" },
+		],
+		primary_action_label: __("Submit"),
+		primary_action: (values) => {
+			frappe.call({
+				method: "yrp.yrp.doctype.yrp_bill_tracking.yrp_bill_tracking.assign_vendor_bill",
+				args: { name: frm.doc.name, assigned_to: values.assigned_to, remarks: values.remarks },
+				freeze: true,
+				freeze_msg: __("Assigning Document"),
+				callback: () => {
+					dialog.hide();
+					frm.reload_doc();
+				},
+			});
+		},
+	});
+	dialog.show();
 }
 
 function remove_conflicting_actions(frm) {
