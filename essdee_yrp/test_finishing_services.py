@@ -17,6 +17,8 @@ from essdee_yrp.finishing.old_lot import (
 	_apply_lot_transfer_to_finishing,
 	_record_split_history,
 	_reverse_split_history,
+	create_lot_transfer,
+	fetch_from_old_lot,
 )
 from essdee_yrp.finishing.old_lot_history import get_old_lot_received_rows
 from essdee_yrp.finishing.packing_grn import _allocate_set_rows
@@ -819,6 +821,171 @@ class TestFinishingOCRParity(TestCase):
 		legacy = _row(item_variant="Bottom", loose_piece_taken=9)
 		self.doc.finishing_old_lot_received_items = [legacy]
 		self.assertEqual(get_old_lot_received_rows(self.doc), [legacy])
+
+
+class TestOldLotStockCap(TestCase):
+	def _make_plans(self, source_details, *, source_given=None):
+		ipd = _doc(
+			name="IPD-1",
+			is_set_item=0,
+			packing_attribute="Colour",
+			primary_item_attribute="Size",
+			set_item_attribute=None,
+			major_attribute_value=None,
+			stiching_out_stage="Stitching",
+			packing_attribute_details=[_row(attribute_value="Black"), _row(attribute_value="Olive")],
+		)
+		dest = _doc(
+			name="FP-DEST",
+			item="Vest-7",
+			lot="C0925-62",
+			production_detail="IPD-1",
+			fp_status="Dispatched",
+			delivery_location="S-0171",
+			lot_transfer_list="{}",
+			finishing_plan_details=[
+				_row(item_variant="Vest-7-Black-M", set_combination='{"major_colour":"Black"}'),
+				_row(item_variant="Vest-7-Black-2XL", set_combination='{"major_colour":"Black"}'),
+				_row(item_variant="Vest-7-Olive-M", set_combination='{"major_colour":"Olive"}'),
+			],
+		)
+		source = _doc(
+			name="FP-SRC",
+			item="Vest-7",
+			lot="C0925-58/1",
+			production_detail="IPD-1",
+			fp_status="OCR Completed",
+			delivery_location="S-0171",
+			finishing_plan_details=source_details,
+			finishing_old_lot_given_items=list(source_given or []),
+		)
+		attrs = {
+			"Vest-7-Black-M": {"Colour": "Black", "Size": "M"},
+			"Vest-7-Black-2XL": {"Colour": "Black", "Size": "2XL"},
+			"Vest-7-Olive-M": {"Colour": "Olive", "Size": "M"},
+		}
+		return ipd, dest, source, attrs
+
+	def test_fetch_from_old_lot_omits_variant_with_zero_real_stock(self):
+		ipd, dest, source, attrs = self._make_plans(
+			[
+				_row(item_variant="Vest-7-Black-M", return_qty=0, pack_return_qty=61),
+				_row(item_variant="Vest-7-Olive-M", return_qty=0, pack_return_qty=27),
+			]
+		)
+		docs = {"FP-DEST": dest, "FP-SRC": source}
+		with (
+			patch("essdee_yrp.finishing.old_lot.frappe.get_doc", side_effect=lambda _dt, name: docs[name]),
+			patch("essdee_yrp.finishing.old_lot.frappe.get_cached_doc", return_value=ipd),
+			patch("essdee_yrp.finishing.old_lot.frappe.get_all", return_value=["FP-SRC"]),
+			patch("essdee_yrp.finishing.old_lot._warehouse_for_supplier", return_value="S-0171"),
+			patch("essdee_yrp.finishing.old_lot.get_variant_attr_details", side_effect=attrs.__getitem__),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.get_single_value", return_value="Accepted"),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.get_value", return_value="Main Unit"),
+			patch("essdee_yrp.finishing.old_lot.get_old_lot_accessories", return_value=[]),
+			patch("essdee_yrp.finishing.views.get_ipd_primary_values", return_value=["M", "2XL"]),
+			patch("yrp.stock.utils.get_stock_balance", return_value=0),
+		):
+			result = fetch_from_old_lot("FP-DEST")
+
+		self.assertEqual(result["data"], [])
+
+	def test_fetch_from_old_lot_caps_balances_at_real_stock(self):
+		ipd, dest, source, attrs = self._make_plans(
+			[
+				_row(item_variant="Vest-7-Black-M", return_qty=0, pack_return_qty=61),
+				_row(item_variant="Vest-7-Black-2XL", return_qty=0, pack_return_qty=174),
+				_row(item_variant="Vest-7-Olive-M", return_qty=10, pack_return_qty=8),
+			]
+		)
+		docs = {"FP-DEST": dest, "FP-SRC": source}
+		stock_by_variant = {
+			"Vest-7-Black-M": 0,
+			"Vest-7-Black-2XL": 6,
+			"Vest-7-Olive-M": 14,
+		}
+		with (
+			patch("essdee_yrp.finishing.old_lot.frappe.get_doc", side_effect=lambda _dt, name: docs[name]),
+			patch("essdee_yrp.finishing.old_lot.frappe.get_cached_doc", return_value=ipd),
+			patch("essdee_yrp.finishing.old_lot.frappe.get_all", return_value=["FP-SRC"]),
+			patch("essdee_yrp.finishing.old_lot._warehouse_for_supplier", return_value="S-0171"),
+			patch("essdee_yrp.finishing.old_lot.get_variant_attr_details", side_effect=attrs.__getitem__),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.get_single_value", return_value="Accepted"),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.get_value", return_value="Main Unit"),
+			patch("essdee_yrp.finishing.old_lot.get_old_lot_accessories", return_value=[]),
+			patch("essdee_yrp.finishing.views.get_ipd_primary_values", return_value=["M", "2XL"]),
+			patch(
+				"yrp.stock.utils.get_stock_balance",
+				side_effect=lambda item, warehouse, **kwargs: stock_by_variant[item],
+			) as stock_balance,
+		):
+			result = fetch_from_old_lot("FP-DEST")
+
+		self.assertEqual(len(result["data"]), 1)
+		inward = result["data"][0]["old_lot_inward"]["data"]
+		# Black-M has 0 stock -> 0 offered; Black-2XL capped from 174 to 6
+		self.assertEqual(inward["Black"]["values"]["M"]["balance_loose_piece"], 0)
+		self.assertEqual(inward["Black"]["values"]["M"]["balance_loose_piece_set"], 0)
+		self.assertEqual(inward["Black"]["values"]["2XL"]["balance_loose_piece"], 0)
+		self.assertEqual(inward["Black"]["values"]["2XL"]["balance_loose_piece_set"], 6)
+		# Olive-M has loose=10 + loose_set=8 = 18 > stock=14 -> capped so sum == 14
+		olive_m = inward["Olive"]["values"]["M"]
+		self.assertEqual(olive_m["balance_loose_piece"], 10)
+		self.assertEqual(olive_m["balance_loose_piece_set"], 4)
+		self.assertLessEqual(
+			olive_m["balance_loose_piece"] + olive_m["balance_loose_piece_set"],
+			14,
+		)
+		for call in stock_balance.call_args_list:
+			self.assertEqual(call.kwargs.get("lot"), "C0925-58/1")
+			self.assertEqual(call.kwargs.get("received_type"), "Accepted")
+
+	def test_create_lot_transfer_rejects_transfer_exceeding_real_stock(self):
+		ipd, dest, source, _attrs = self._make_plans(
+			[_row(item_variant="Vest-7-Black-M", return_qty=0, pack_return_qty=61)]
+		)
+		docs = {"FP-DEST": dest, "FP-SRC": source}
+		payload = [
+			{
+				"source_fp": "FP-SRC",
+				"lot": "C0925-58/1",
+				"warehouse": "S-0171",
+				"old_lot_inward": {
+					"data": {
+						"Black": {
+							"set_combination": "Black",
+							"values": {
+								"M": {
+									"transfer_loose_piece": 0,
+									"transfer_loose_piece_set": 10,
+								}
+							},
+						}
+					}
+				},
+			}
+		]
+		with (
+			patch("essdee_yrp.finishing.old_lot.frappe.get_doc", side_effect=lambda _dt, name: docs[name]),
+			patch("essdee_yrp.finishing.old_lot.frappe.get_cached_doc", return_value=ipd),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.get_single_value", return_value="Accepted"),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.get_value", return_value="Piece"),
+			patch("essdee_yrp.finishing.old_lot.frappe.db.sql"),
+			patch("essdee_yrp.finishing.old_lot._warehouse_for_supplier", return_value="S-0171"),
+			patch("essdee_yrp.finishing.old_lot.build_variant_attributes", return_value={}),
+			patch("essdee_yrp.finishing.old_lot.get_or_create_variant", return_value="Vest-7-Black-M"),
+			patch("essdee_yrp.finishing.old_lot.frappe.new_doc") as new_doc,
+			patch("yrp.stock.utils.get_stock_balance", return_value=2),
+		):
+			with self.assertRaises(frappe.ValidationError) as ctx:
+				create_lot_transfer(payload, "Vest-7", "IPD-1", "C0925-62", "FP-DEST")
+
+		message = str(ctx.exception)
+		self.assertIn("C0925-58/1", message)
+		self.assertIn("Black", message)
+		self.assertIn("M", message)
+		self.assertIn("2", message)
+		new_doc.assert_not_called()
 
 
 def _row(**values):

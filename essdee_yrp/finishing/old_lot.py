@@ -18,6 +18,30 @@ from essdee_yrp.finishing.status import apply_auto_fp_status
 from essdee_yrp.finishing.views import reshape_old_lot_rows_for_ui
 
 
+def _old_lot_stock_balance(item_variant, warehouse, lot, received_type):
+	from yrp.stock.utils import get_stock_balance
+
+	return max(
+		flt(
+			get_stock_balance(
+				item_variant,
+				warehouse,
+				lot=lot,
+				received_type=received_type,
+			)
+		),
+		0.0,
+	)
+
+
+def _cap_old_lot_balance(loose, loose_set, available_stock):
+	remaining = max(flt(available_stock), 0.0)
+	capped_loose = min(max(flt(loose), 0.0), remaining)
+	remaining = max(remaining - capped_loose, 0.0)
+	capped_loose_set = min(max(flt(loose_set), 0.0), remaining)
+	return capped_loose, capped_loose_set
+
+
 @frappe.whitelist()
 def fetch_from_old_lot(doc_name):
 	"""Return current sibling-lot loose balances without persisting UI rows."""
@@ -33,6 +57,7 @@ def fetch_from_old_lot(doc_name):
 		for row in doc.get("finishing_plan_details") or []
 	}
 	current_colours.discard(None)
+	default_type = frappe.db.get_single_value("YRP Stock Settings", "default_received_type")
 	aggregated = {}
 	for source_name in frappe.get_all(
 		"SD YRP Finishing Plan",
@@ -55,6 +80,10 @@ def fetch_from_old_lot(doc_name):
 				continue
 			attributes = get_variant_attr_details(row.item_variant)
 			if attributes.get(ipd.packing_attribute) not in current_colours:
+				continue
+			available_stock = _old_lot_stock_balance(row.item_variant, warehouse, source.lot, default_type)
+			loose, loose_set = _cap_old_lot_balance(loose, loose_set, available_stock)
+			if not loose and not loose_set:
 				continue
 			key = (source.name, source.lot, warehouse, row.item_variant)
 			previous = aggregated.get(key, (0, 0))
@@ -174,6 +203,7 @@ def create_lot_transfer(data, item_name, ipd, lot, doc_name, accessories=None):
 		contributions,
 		destination_fp=doc_name,
 		item_name=item_name,
+		default_type=default_type,
 	)
 	transfer = frappe.new_doc("SD YRP Lot Transfer")
 	transfer.finishing_plan = doc_name
@@ -186,7 +216,11 @@ def create_lot_transfer(data, item_name, ipd, lot, doc_name, accessories=None):
 	return transfer.name
 
 
-def _validate_old_lot_transfer_balances(contributions, destination_fp=None, item_name=None):
+def _validate_old_lot_transfer_balances(
+	contributions, destination_fp=None, item_name=None, default_type=None
+):
+	if default_type is None:
+		default_type = frappe.db.get_single_value("YRP Stock Settings", "default_received_type")
 	requested = {}
 	for entry in contributions:
 		key = (entry["source_fp"], entry["item_variant"])
@@ -200,6 +234,7 @@ def _validate_old_lot_transfer_balances(contributions, destination_fp=None, item
 			source_fp,
 		)
 
+	stock_requested = {}
 	for (source_name, item_variant), quantities in requested.items():
 		source = frappe.get_doc("SD YRP Finishing Plan", source_name)
 		entries = [
@@ -218,6 +253,34 @@ def _validate_old_lot_transfer_balances(contributions, destination_fp=None, item
 			frappe.throw(f"Source warehouse changed for {source_name}. Fetch Items again.")
 		if item_variant not in {row.item_variant for row in source.get("finishing_plan_details") or []}:
 			frappe.throw(f"Item {item_variant} is no longer available in {source_name}. Fetch Items again.")
+		total_requested = flt(quantities["loose_piece"]) + flt(quantities["loose_piece_set"])
+		bucket_key = (source.lot, source_warehouse, item_variant)
+		bucket = stock_requested.setdefault(
+			bucket_key,
+			{
+				"qty": 0.0,
+				"colour": _attribute_value(entries[0].get("colour")) or "",
+				"size": _attribute_value(entries[0].get("size")) or "",
+			},
+		)
+		bucket["qty"] += total_requested
+		available_stock = _old_lot_stock_balance(
+			item_variant, source_warehouse, source.lot, default_type
+		)
+		if bucket["qty"] > available_stock:
+			requested_qty = int(bucket["qty"]) if bucket["qty"].is_integer() else bucket["qty"]
+			stock_qty = int(available_stock) if available_stock.is_integer() else available_stock
+			frappe.throw(
+				_(
+					"Transfer quantity ({0}) exceeds available stock ({1}) for lot {2}, colour {3}, size {4}. Fetch Items again."
+				).format(
+					requested_qty,
+					stock_qty,
+					source.lot,
+					bucket["colour"],
+					bucket["size"],
+				)
+			)
 		available_loose, available_loose_set = get_old_lot_source_balance(source, item_variant)
 		if quantities["loose_piece"] > available_loose:
 			frappe.throw(
