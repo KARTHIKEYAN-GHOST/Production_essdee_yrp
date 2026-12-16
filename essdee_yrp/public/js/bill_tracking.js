@@ -17,6 +17,16 @@ frappe.ui.form.on("YRP Bill Tracking", {
 		}
 		configure_cancellation_action(frm, permissions);
 	},
+	async supplier(frm) {
+		// The base form re-triggers supplier on refresh; only fill after a user change.
+		if (frm.doc.docstatus !== 0 || !frm.doc.supplier || !frm.is_dirty()) return;
+		const supplier = frm.doc.supplier;
+		const department = await frappe.xcall(
+			"essdee_yrp.overrides.bill_tracking.get_previous_bill_department",
+			{ supplier, exclude_name: frm.is_new() ? null : frm.doc.name }
+		);
+		if (department && frm.doc.supplier === supplier) frm.set_value("department", department);
+	},
 });
 
 function is_cancellation_status(status) {

@@ -136,6 +136,26 @@ def bulk_assign_bills(assign_to, selected_docs, remarks=None):
 
 
 @frappe.whitelist()
+def get_previous_bill_department(supplier, exclude_name=None):
+	"""Department of the supplier's latest non-cancelled bill that has one."""
+	if not supplier:
+		return None
+	departments = frappe.get_list(
+		"YRP Bill Tracking",
+		filters={
+			"supplier": supplier,
+			"docstatus": ["!=", 2],
+			"department": ["is", "set"],
+			"name": ["!=", exclude_name or ""],
+		},
+		pluck="department",
+		order_by="bill_date desc, creation desc",
+		limit=1,
+	)
+	return departments[0] if departments else None
+
+
+@frappe.whitelist()
 def make_bill_received_acknowledgement(doc_name):
 	"""Acknowledge receipt only when the caller may read the bill."""
 	frappe.get_doc("YRP Bill Tracking", doc_name).check_permission("read")

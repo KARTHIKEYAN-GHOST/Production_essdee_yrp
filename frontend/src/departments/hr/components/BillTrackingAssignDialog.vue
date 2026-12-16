@@ -14,6 +14,7 @@
 				v-model="assignedTo"
 				doctype="Department"
 				label="Department"
+				:search-handler="searchAssignableDepartments"
 				:invalid="attempted && !assignedTo"
 				:disabled="busy"
 				:show-open-button="false"
@@ -53,7 +54,10 @@ import Dialog from "primevue/dialog"
 import Textarea from "primevue/textarea"
 import { nextTick, ref, watch } from "vue"
 
+import { searchLinkQuery } from "../../../api/frappe.js"
 import LinkField from "../../../components/common/LinkField.vue"
+
+const ASSIGNABLE_DEPARTMENTS_QUERY = "yrp.yrp.doctype.yrp_department.yrp_department.get_assignable_departments"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -73,6 +77,10 @@ watch(() => props.visible, (visible) => {
 	attempted.value = false
 	nextTick(() => departmentField.value?.focus())
 })
+
+function searchAssignableDepartments(text) {
+	return searchLinkQuery("Department", text, ASSIGNABLE_DEPARTMENTS_QUERY)
+}
 
 function setVisible(visible) {
 	if (!props.busy) emit("update:visible", visible)
