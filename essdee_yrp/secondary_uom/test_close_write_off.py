@@ -89,3 +89,19 @@ class TestGRNUsesTheWorkOrdersOwnRolls(UnitTestCase):
 	def test_without_its_own_stock_there_it_takes_the_location_share(self):
 		self.assertAlmostEqual(_grn_movements(10, own_kg=0, own_rolls=0)[0][1], -0.6)
 		self.assertAlmostEqual(_grn_movements(10, own_kg=10, own_rolls=1, work_order=None)[0][1], -0.6)
+
+
+class TestItemsWithoutRollsAreSkipped(UnitTestCase):
+	def test_an_item_with_no_managed_unit_runs_no_further_query(self):
+		sle = frappe._dict(name="SLE-1", item="Thread", voucher_type="YRP Work Order", qty=-5)
+		with (
+			patch.object(ledger.frappe.db, "get_value", return_value=sle),
+			patch.object(ledger, "get_variant_secondary_uoms", return_value=frappe._dict(mandatory=[])),
+			patch.object(ledger, "is_negative_allowed") as negative,
+			patch.object(ledger, "get_voucher_row") as row,
+			patch.object(ledger, "is_close_write_off") as close,
+		):
+			self.assertEqual(ledger.make_secondary_entries("SLE-1"), [])
+		negative.assert_not_called()
+		row.assert_not_called()
+		close.assert_not_called()

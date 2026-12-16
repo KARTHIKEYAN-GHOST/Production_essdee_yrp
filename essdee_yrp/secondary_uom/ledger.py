@@ -50,6 +50,8 @@ def make_secondary_entries(sle_name, paired=None, allow_negative=False):
 	"""
 	sle = frappe.db.get_value("YRP Stock Ledger Entry", sle_name, "*", as_dict=True)
 	managed = get_variant_secondary_uoms(sle.item).mandatory
+	if not managed:
+		return []
 	allow_negative = is_negative_allowed(sle.item, allow_negative)
 	paired_by_uom = {entry.secondary_uom: entry for entry in paired or []}
 	# A close takes the Work Order's own leftover, never the Deliverable row's planned qty.
