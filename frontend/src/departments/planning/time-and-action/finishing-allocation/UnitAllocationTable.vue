@@ -87,7 +87,7 @@ const props = defineProps({
 })
 const emit = defineEmits(["edited", "merge", "delete", "reorder", "move", "start-date", "freeze", "reload", "filters", "sorts", "resize"])
 const CELL_CLASSES = {
-	idx: "is-number", style: "fa-ellipsis", work_order: "fa-ellipsis", lot_qty: "is-number", duration: "is-number", handle: "fa-handle",
+	idx: "is-number", style: "fa-ellipsis", work_order: "fa-ellipsis", planned_qty: "is-number", duration: "is-number", handle: "fa-handle",
 	start_date: "fa-date", end_date: "fa-date", revised_dispatch_date: "fa-date fa-date--strong", frozen_dispatch_date: "fa-date",
 }
 const card = ref(null)

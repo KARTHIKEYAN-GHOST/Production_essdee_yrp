@@ -12,7 +12,7 @@ export const ALLOCATION_COLUMNS = [
 	{ key: "mrp_status", label: "MRP", width: 110 },
 	{ key: "accessory_details", label: "Acc details", width: 110, editable: true, type: "text" },
 	{ key: "work_order", label: "Work Order", width: 130 },
-	{ key: "lot_qty", label: "Quantity", width: 100, numeric: true },
+	{ key: "planned_qty", label: "Quantity", width: 100, numeric: true },
 	{ key: "quantity", label: "Split Qty", width: 90, editable: true, type: "number" },
 	{ key: "remarks", label: "Update IH", width: 140, editable: true, type: "text" },
 	{ key: "target", label: "Target", width: 90, editable: true, type: "number" },
@@ -154,9 +154,11 @@ export const formatQty = (value) => (Number(value) || 0).toLocaleString("en-IN")
 export function rowCard(row) {
 	const slip = row.slip ? ` (${slipText(row.slip)} working day${Math.abs(row.slip) === 1 ? "" : "s"})` : ""
 	const frozen = row.frozen_dispatch_date ? `${formatDisplayDate(row.frozen_dispatch_date)}${slip}` : "Not frozen"
+	const showLotTotal = row.lot_qty != null && (isSplitRow(row) || Number(row.lot_qty) !== Number(row.planned_qty))
 	const lines = [
 		{ label: "Style", value: row.style || "—" },
 		{ label: "Quantity", value: `${formatQty(row.planned_qty)} · ${row.is_cutting_completed ? "Cutting qty (cutting completed)" : "Lot qty"}${row.split_excess ? " · split rows exceed the Lot's qty" : ""}` },
+		...(showLotTotal ? [{ label: "Lot total", value: formatQty(row.lot_qty) }] : []),
 		{ label: "Duration", value: `${formatDuration(row.duration)} days` },
 		{ label: "Start", value: formatDisplayDate(row.start_date) },
 		{ label: "End", value: formatDisplayDate(row.end_date) },

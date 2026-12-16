@@ -97,7 +97,7 @@ class TestFinishingAllocationManualStart(TimeAndActionTestCase):
 		)
 		self.type_start(doc.name, 1, "2026-12-10")
 		view = self.save(doc.name, lambda rows: rows[1].update(quantity=1000))
-		self.assertEqual([row["planned_qty"] for row in view["rows"]], [1200, 1018, 1000])
+		self.assertEqual([row["planned_qty"] for row in view["rows"]], [1200, 1000, 1018])
 		self.assertEqual(starts(view), [("2026-12-01", True), ("2026-12-10", False), ("2026-12-12", True)])
 		merged = web.merge_back(doc.name, view["modified"], view["rows"][2]["name"])["allocation"]
 		self.assertEqual(starts(merged), [("2026-12-01", True), ("2026-12-10", False)])
