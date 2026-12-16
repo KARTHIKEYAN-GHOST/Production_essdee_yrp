@@ -10,7 +10,10 @@
 				<div class="report-metric"><i class="pi pi-check-circle" /><div><span>Reworked Pieces</span><strong>{{ formatQuantity(grandTotal) }}</strong></div></div>
 			</template>
 			<div class="finishing-stack">
-				<FinishingReportHeading title="Rework Completion" :period="period" />
+				<header class="rework-completion__heading">
+					<h2>Rework Completion</h2>
+					<span v-if="applied.lot || applied.process"><ReportDocumentLink doctype="SD YRP Lot" :name="applied.lot" /><template v-if="applied.lot && applied.process"> · </template>{{ applied.process }}</span>
+				</header>
 				<div class="finishing-scroll" role="region" tabindex="0" aria-label="Rework completion by colour and size">
 					<table class="finishing-table report-table">
 						<thead>
@@ -54,14 +57,14 @@ import { computed, reactive, ref } from "vue"
 import { getReworkCompletion } from "../../../api/finishing.js"
 import LinkField from "../../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { formatQuantity } from "../finishingViews.js"
-import FinishingReportHeading from "./FinishingReportHeading.vue"
 import { useReportRequest } from "./useReportRequest.js"
 
 const filters = reactive({ lot: "", process: "" })
 const data = ref({})
-const period = ref("")
+const applied = ref({ lot: "", process: "" })
 const { loading, generated, error, run, clear } = useReportRequest()
 const colours = computed(() => Object.keys(data.value.data || {}))
 const grandTotal = computed(() => colours.value.reduce((sum, colour) => sum + Number(data.value.data[colour].colour_total?.total || 0), 0))
@@ -71,13 +74,20 @@ function generate() {
 	const request = { lot: filters.lot, process: filters.process }
 	run(message, () => getReworkCompletion(request), (value) => {
 		data.value = value || {}
-		period.value = `${request.lot} · ${request.process}`
+		applied.value = request
 	})
 }
 
 function reset() {
 	Object.assign(filters, { lot: "", process: "" })
 	data.value = {}
+	applied.value = { lot: "", process: "" }
 	clear()
 }
 </script>
+
+<style scoped>
+.rework-completion__heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.rework-completion__heading h2 { margin: 0; color: var(--erp-text); font-size: var(--erp-font-size-section); font-weight: 700; }
+.rework-completion__heading span { color: var(--erp-text-secondary); font-size: var(--erp-font-size-table); font-weight: 600; font-variant-numeric: tabular-nums; }
+</style>

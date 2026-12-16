@@ -44,6 +44,13 @@ export function purchaseLauncherItems() {
 			to: "/purchase/bill-tracking",
 		},
 		{
+			key: "purchase_invoices",
+			label: "Purchase Invoice",
+			description: "Supplier bills against GRNs, with approval and ERP sync.",
+			icon: "pi pi-file",
+			to: "/purchase/purchase-invoices",
+		},
+		{
 			key: "po_material_requests",
 			label: "PO Material Request",
 			description: "Yarn needed for Lots’ cloth programs; raise yarn Purchase Orders.",
@@ -225,10 +232,8 @@ export function itemKindLabel(attributes = []) {
 	return names.length ? `Item with variants (${names.join(" × ")})` : "Plain item"
 }
 
-export function itemListFilters(mode = "purchase") {
-	if (mode === "disabled") return [["disabled", "=", 1]]
-	const filters = mode === "purchase" ? [["is_purchase_item", "=", 1]] : []
-	return [...filters, ["disabled", "=", 0]]
+export function itemListFilters(mode = "all") {
+	return [["disabled", "=", mode === "disabled" ? 1 : 0]]
 }
 
 export function itemRoutePath(name) {

@@ -15,16 +15,19 @@ class TestCuttingWebCapabilities(TestCase):
 			("SD YRP Cutting LaySheet", "read"),
 		}
 
-		with patch(
-			"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
-			side_effect=lambda doctype, ptype: (doctype, ptype) in allowed,
+		with (
+			patch(
+				"essdee_yrp.cutting.web_capabilities.frappe.has_permission",
+				side_effect=lambda doctype, ptype: (doctype, ptype) in allowed,
+			),
+			patch("essdee_yrp.cutting.web_capabilities.has_merchandising_manager_role", return_value=False),
 		):
 			capabilities = get_capabilities()
 
 		self.assertEqual(
 			capabilities,
 			{
-				"cutting-plans": {"can_read": True, "can_create": False},
+				"cutting-plans": {"can_read": True, "can_create": False, "has_verification_tabs": False},
 				"cutting-orders": {"can_read": False, "can_create": True},
 				"bulk-lay-sheets": {"can_read": True, "can_create": True},
 				"lay-sheet-planner": {"can_read": False, "can_create": True},
@@ -78,3 +81,12 @@ class TestCuttingWebCapabilities(TestCase):
 			side_effect=lambda doctype, ptype, **_kwargs: (doctype, ptype) == ("YRP Stock Update", "create"),
 		):
 			self.assertNotIn("stock-transfers", get_capabilities())
+
+	def test_cutting_plans_capability_carries_the_verification_flag(self):
+		for flag in (True, False):
+			with (
+				patch("essdee_yrp.cutting.web_capabilities.frappe.has_permission", return_value=True),
+				patch("essdee_yrp.cutting.web_capabilities.get_stock_transfers_section", return_value=None),
+				patch("essdee_yrp.cutting.web_capabilities.has_merchandising_manager_role", return_value=flag),
+			):
+				self.assertIs(get_capabilities()["cutting-plans"]["has_verification_tabs"], flag)

@@ -40,3 +40,19 @@ function shiftDays(date, days) {
 function isoDate(date) {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
 }
+
+/** Frappe `between` values for a Datetime range picked to the minute; To includes every second of its minute. */
+export function datetimeRangeValue(value) {
+	const [from, to] = Array.isArray(value) ? value : []
+	return [isoDatetime(from, 0), isoDatetime(to, 59)]
+}
+
+export function isReversedRange(from, to) {
+	return from instanceof Date && to instanceof Date && to.getTime() < from.getTime()
+}
+
+function isoDatetime(date, seconds) {
+	if (!(date instanceof Date) || Number.isNaN(date.getTime())) return ""
+	const time = [date.getHours(), date.getMinutes(), seconds].map((part) => String(part).padStart(2, "0")).join(":")
+	return `${isoDate(date)} ${time}`
+}

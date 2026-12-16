@@ -6,7 +6,7 @@ import { LOT_VIEW_TABS } from "../src/departments/planning/lot/lotLayout.js"
 import { readFileSync } from "node:fs"
 
 import {
-	REPORT_COLUMNS, STEP_LABELS, againstLabel, againstShortLabel, canEditRow, countStatuses, getBlockedBy, getDelay, getImpact, getPendingSummary,
+	REPORT_COLUMNS, STEP_LABELS, againstLabel, againstShortLabel, canEditRow, countStatuses, getBlockedBy, getDelay, getLockReason, getImpact, getPendingSummary,
 	getDocumentBack, getReviseMessage, getRowStatus, getRunningDelay, getSaveMessage, reportCell, reportTone,
 } from "../src/departments/planning/time-and-action/timeAndAction.js"
 import {
@@ -46,6 +46,22 @@ test("row status chips derive from server rows: done, blocked, overdue, due, err
 	assert.equal(getRowStatus({ rescheduled_date: "2026-11-17", depends_on: {} }, { today }), "due")
 	assert.equal(getRowStatus({ actual_date: "2026-11-10" }, { today, hasError: true }), "error")
 	assert.deepEqual(countStatuses(["done", "done", "blocked", "due"]), { done: 2, due: 1, overdue: 0, blocked: 1, error: 0 })
+})
+
+test("actual date opens only for an undated row whose dependencies are dated, or a dated row with no dated successor", () => {
+	assert.equal(getLockReason({ actual_date: null, depends_on: {} }), "")
+	assert.equal(getLockReason({ actual_date: null, depends_on: { PPM: "2026-11-10" } }), "")
+	assert.equal(getLockReason({ actual_date: null, depends_on: { PPM: null } }), "Waiting for PPM")
+	assert.equal(getLockReason({ actual_date: "2026-11-10", dated_successors: [] }), "")
+	assert.equal(getLockReason({ actual_date: "2026-11-10", dated_successors: ["CUTTING"] }), "Locked: CUTTING has a date")
+	assert.equal(getLockReason({ actual_date: "2026-11-10", dated_successors: ["CUTTING", "EMB"] }), "Locked: CUTTING, EMB have dates")
+})
+
+test("editor locks rows by the draft preview's flags and keeps an errored row open to fix", () => {
+	const editor = taSource("useTimeAndActionEditor.js")
+	assert.match(editor, /const lockReason = error \? "" : getLockReason\(row\)/)
+	assert.match(editor, /editable: canEdit && !lockReason/)
+	assert.match(editor, /previewActualDates\(name, Object\.values\(pending\), base\.value\.modified\)/)
 })
 
 test("delay cell uses Rescheduled Delay with Planned Delay underneath; negative is late", () => {
@@ -132,9 +148,10 @@ test("cockpit table has the split-view columns and keeps the date logic", () => 
 	assert.match(table, /P: \{\{ formatDisplayDate\(row\.planned_start_date, ""\) \}\}/)
 	assert.match(table, /F: \{\{ formatDisplayDate\(row\.date, ""\) \}\}/)
 	assert.match(table, /\{\{ row\.lead_time \}\}d lead/)
-	assert.match(table, /Waiting for \{\{ row\.blockedBy\.join\(", "\) \}\}/)
+	assert.match(table, /v-if="row\.lockReason" class="ta-acts__waiting"/)
+	assert.match(table, /:disabled="!row\.editable"/)
 	assert.match(table, /v-if="row\.auto_actual_date && !row\.edited"/)
-	assert.match(table, /<InputText v-if="row\.editable"/)
+	assert.match(table, /<InputText v-if="row\.reasonEditable"/)
 	assert.match(table, /row\.late \? 'Why late\? Required' : 'Remarks \(optional\)'/)
 	assert.doesNotMatch(table, /Not needed/)
 	assert.doesNotMatch(table, /Rescheduled Details|ta-matrix|<th>Status<\/th>/)

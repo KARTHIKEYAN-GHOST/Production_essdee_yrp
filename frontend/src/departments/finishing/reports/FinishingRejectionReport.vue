@@ -17,7 +17,7 @@
 				<FinishingReportHeading title="Rejection Details" :period="period">
 					<Button label="Download Excel" icon="pi pi-download" severity="secondary" outlined class="erp-action-button" :loading="downloading" @click="download" />
 				</FinishingReportHeading>
-				<FinishingSeriesTable :rows="seriesRows" :types="data.types || []" :expanded="expanded" :expand-all="copyingAll" @toggle="toggle" @open-grn="openGrn">
+				<FinishingSeriesTable :rows="seriesRows" :types="data.types || []" :expanded="expanded" :expand-all="copyingAll" @toggle="toggle">
 					<template #detail="{ detail }">
 						<div v-for="(group, key) in detail.rejection_detail" :key="key" class="finishing-section">
 							<h4 class="rejection-report__group">{{ key }}</h4>
@@ -32,7 +32,6 @@
 				</FinishingSeriesTable>
 			</div>
 		</ReportShell>
-		<RelatedDocumentWorkspaceDialog v-model:visible="grnOpen" doctype="YRP Goods Received Note" :name="grnName" @closed="grnOpen = false" />
 		<DocumentErrorDialog :message="error" title="Rejection Details could not be generated" @dismiss="error = ''" />
 	</section>
 </template>
@@ -48,7 +47,6 @@ import LinkField from "../../../components/common/LinkField.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { formatDate } from "../../../components/reports/reportUtils.js"
-import RelatedDocumentWorkspaceDialog from "../../fabric-store/RelatedDocumentWorkspaceDialog.vue"
 import { formatQuantity } from "../finishingViews.js"
 import FinishingReportHeading from "./FinishingReportHeading.vue"
 import FinishingSeriesTable from "../components/FinishingSeriesTable.vue"
@@ -61,8 +59,6 @@ const applied = ref({})
 const period = ref("")
 const expanded = ref("")
 const downloading = ref(false)
-const grnOpen = ref(false)
-const grnName = ref("")
 const { loading, generated, error, run, clear } = useReportRequest()
 const seriesRows = computed(() => Object.entries(data.value.report_detail || {}).map(([series, detail]) => ({
 	series,
@@ -119,11 +115,6 @@ async function expandAllForCopy() {
 
 function toggle(series) {
 	expanded.value = expanded.value === series ? "" : series
-}
-
-function openGrn(name) {
-	grnName.value = name
-	grnOpen.value = true
 }
 
 function reset() {

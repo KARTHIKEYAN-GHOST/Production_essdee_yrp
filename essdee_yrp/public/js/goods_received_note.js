@@ -28,6 +28,7 @@ frappe.ui.form.on("YRP Goods Received Note", {
 		exclude_grn_cut_panel_movement_from_cancel_all(frm);
 		configure_bundle_return(frm);
 		configure_calculate_button(frm);
+		configure_manual_consumption(frm);
 		essdee_yrp.configure_actual_dia_button(frm);
 		if (frm.doc.docstatus === 2) return;
 		essdee_yrp.add_send_sms_button(frm);
@@ -484,4 +485,48 @@ function configure_bundle_return(frm) {
 		if (frm.doc.lot) filters.lot = frm.doc.lot;
 		return { filters };
 	});
+}
+
+const MANUAL_CONSUMPTION_FIELDS = ["item_variant", "quantity", "lot", "received_type"];
+
+function configure_manual_consumption(frm) {
+	if (frm.doc.docstatus !== 0 || frm.doc.against !== "YRP Work Order" || !frm.doc.against_id) return;
+	frappe.call({
+		method: "essdee_yrp.manual_entry_grn.get_manual_consumption_options",
+		args: { work_order: frm.doc.against_id },
+		callback(r) {
+			const context = r.message || {};
+			if (!context.is_manual_entry) return;
+			const variants = [...new Set((context.options || []).map((option) => option.item_variant))];
+			const grid = frm.fields_dict.grn_deliverables.grid;
+			frm.set_df_property("grn_deliverables", "depends_on", "eval:true");
+			frm.set_df_property("grn_deliverables", "read_only", 0);
+			frm.set_df_property(
+				"grn_deliverables",
+				"description",
+				__("This process is not calculated. Enter the inputs the supplier actually consumed; leave it empty to consume nothing."),
+			);
+			for (const fieldname of MANUAL_CONSUMPTION_FIELDS) {
+				grid.update_docfield_property(fieldname, "read_only", 0);
+			}
+			grid.update_docfield_property("item_variant", "reqd", 1);
+			grid.update_docfield_property("quantity", "reqd", 1);
+			grid.update_docfield_property("uom", "reqd", 0);
+			frm.set_query("item_variant", "grn_deliverables", () => ({ filters: { name: ["in", variants] } }));
+			clear_auto_calculated_consumption(frm);
+			frm.refresh_field("grn_deliverables");
+		},
+	});
+}
+
+function clear_auto_calculated_consumption(frm) {
+	const auto_rows = (frm.doc.grn_deliverables || []).filter((row) => row.goods_received_note_item);
+	const removed = auto_rows.length;
+	if (!removed) return;
+	auto_rows.forEach((row) => frappe.model.clear_doc(row.doctype, row.name));
+	frm.dirty();
+	frm.set_intro(
+		__("{0} auto-calculated Consumed Materials rows were removed. Enter the inputs actually consumed, then Save.", [removed]),
+		"orange",
+	);
 }

@@ -2,7 +2,9 @@
 
 import frappe
 from frappe import _
+from frappe.utils import getdate
 
+from essdee_yrp.cutting_allocation.allocation import check_allocation_edit_user, is_allocation_edit_user
 from essdee_yrp.finishing_allocation.allocation import (
 	ALLOCATION,
 	ALLOCATION_ROW,
@@ -10,12 +12,14 @@ from essdee_yrp.finishing_allocation.allocation import (
 	get_allocation_view,
 	get_other_rows,
 	get_start_values,
+	has_start_edits,
+	is_reordered,
 	merge_lot_rows,
 	schedule_allocation,
 )
 from essdee_yrp.finishing_allocation.sources import get_lot_column_qty, get_row_facts, get_row_key
 from essdee_yrp.time_and_action.create import TIME_AND_ACTION
-from essdee_yrp.time_and_action.sheet import get_pending_counts, get_sheet_tab_rows
+from essdee_yrp.time_and_action.sheet import DETAIL, OPEN_STATUS, get_pending_counts, get_sheet_tab_rows
 
 REMOVED_FIELD = "removed_from_finishing_allocation"
 
@@ -29,10 +33,18 @@ def get_allocations() -> dict:
 	return {
 		"can_write": bool(frappe.has_permission(ALLOCATION, "write")),
 		"can_create": bool(frappe.has_permission(ALLOCATION, "create")),
+		"can_edit_allocation": is_allocation_edit_user(),
 		"allocations": [get_allocation_view(frappe.get_doc(ALLOCATION, name)) for name in names],
 		"unassigned": get_unassigned(listed),
 		"pending_counts": get_pending_counts(listed),
 	}
+
+
+@frappe.whitelist()
+def get_unassigned_lots() -> dict:
+	"""Unassigned rows and the page's pending counts, refreshed after a row is deleted from a unit."""
+	listed = get_listed_rows(get_sheet_tab_rows())
+	return {"unassigned": get_unassigned(listed), "pending_counts": get_pending_counts(listed)}
 
 
 @frappe.whitelist()
@@ -103,9 +115,11 @@ def save_allocation(
 	start_date: str | None = None,
 	holiday_list: str | None = None,
 ) -> dict:
-	"""Replace the rows (order = priority) and editable fields; rows left out are removed."""
+	"""Replace the rows (order = priority) and editable fields; rows left out are removed. Starts and the row order are
+	the Allocation Edit User's alone."""
 	doc = get_latest(name, modified)
-	if start_date:
+	if start_date and (not doc.start_date or getdate(start_date) != getdate(doc.start_date)):
+		check_allocation_edit_user("Start")
 		doc.start_date = start_date
 	if holiday_list is not None:
 		doc.holiday_list = holiday_list or None
@@ -120,7 +134,8 @@ def move_row(
 	source: str, row: str, target: str, index: int, source_modified: str, target_modified: str
 ) -> dict:
 	"""Move one row to `index` of another unit's allocation; both units recompute in one transaction.
-	The moved row's typed Start is dropped: it chains in its new unit."""
+	The moved row's typed Start is dropped: it chains in its new unit. A drag, so the Allocation Edit User's alone."""
+	check_allocation_edit_user("the row order")
 	source_doc, target_doc = get_latest(source, source_modified), get_latest(target, target_modified)
 	moving = next((item for item in source_doc.rows if item.name == row), None)
 	if not moving:
@@ -166,7 +181,8 @@ def merge_back(
 
 @frappe.whitelist(methods=["POST"])
 def delete_row(name: str, modified: str, row: str) -> dict:
-	"""Remove one row; its Lot's or Production Order's T&A is marked deleted, so it is not listed in Unassigned again."""
+	"""Remove one row. A T&A with every action dated is marked deleted for good; any other goes back to Unassigned
+	once its Lot or Production Order is on no unit."""
 	doc = get_latest(name, modified)
 	deleting = next((item for item in doc.rows if item.name == row), None)
 	if not deleting:
@@ -174,7 +190,10 @@ def delete_row(name: str, modified: str, row: str) -> dict:
 	doc.remove(deleting)
 	renumber(doc)
 	doc.save()
-	mark_removed({"against_id": get_row_key(deleting), "status": "In Progress"})
+	for time_and_action in frappe.get_all(
+		TIME_AND_ACTION, filters={"against_id": get_row_key(deleting), "status": OPEN_STATUS}, pluck="name"
+	):
+		set_removed(time_and_action, is_every_action_dated(time_and_action))
 	return get_allocation_view(doc)
 
 
@@ -182,12 +201,25 @@ def delete_row(name: str, modified: str, row: str) -> dict:
 def delete_unassigned(time_and_action: str) -> None:
 	"""Remove an Unassigned row: its T&A is marked deleted."""
 	frappe.has_permission(ALLOCATION, "write", throw=True)
-	mark_removed({"name": time_and_action})
+	set_removed(time_and_action, True)
 
 
-def mark_removed(filters):
-	for name in frappe.get_all(TIME_AND_ACTION, filters=filters, pluck="name"):
-		frappe.db.set_value(TIME_AND_ACTION, name, REMOVED_FIELD, 1, update_modified=False)
+def set_removed(time_and_action, is_removed):
+	frappe.db.set_value(
+		TIME_AND_ACTION, time_and_action, REMOVED_FIELD, int(is_removed), update_modified=False
+	)
+
+
+def is_every_action_dated(time_and_action) -> bool:
+	return not frappe.db.exists(
+		DETAIL,
+		{
+			"parenttype": TIME_AND_ACTION,
+			"parentfield": "details",
+			"parent": time_and_action,
+			"actual_date": ["is", "not set"],
+		},
+	)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -227,6 +259,10 @@ def get_latest(name, modified):
 def set_rows(doc, rows):
 	"""Rows in the given order; existing rows keep their stored dates and frozen dispatch date. A row's typed Start
 	(is_start_auto 0) is kept; a cleared one goes back to the chain."""
+	if has_start_edits(doc, rows):
+		check_allocation_edit_user("Start")
+	if is_reordered(doc, rows):
+		check_allocation_edit_user("the row order")
 	existing = {row.name: row for row in doc.rows}
 	doc.set("rows", [])
 	for values in rows:

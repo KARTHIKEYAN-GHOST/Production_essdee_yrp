@@ -28,6 +28,7 @@ from essdee_yrp.fabric_substitution import substitution_index
 from essdee_yrp.print_helpers import set_attribute_display_values
 
 DEFAULT_PIECE_WEIGHT_TOLERANCE = 0.003
+VERIFIED = "Verified"
 LAYSHEET_LOCKED_FIELDS = {"cutting_location": "Cutting Location", "is_manual_entry": "Is Manual Entry"}
 
 
@@ -144,6 +145,38 @@ def change_approval_grammage(doc_name, piece_weight_tolerance):
 		"piece_weight_tolerance": piece_weight_tolerance,
 		"approved_laysheets": approved_laysheets,
 	}
+
+
+def has_merchandising_manager_role(user=None):
+	role = frappe.db.get_single_value("SD YRP MRP Settings", "merchandising_manager_role")
+	return bool(role and role in frappe.get_roles(user))
+
+
+def get_verification_blocker(cutting_plan_doc):
+	"""Why the session user cannot verify this plan, or "" when they can."""
+	if not has_merchandising_manager_role():
+		return _("Only the Merchandising Manager Role set in SD YRP MRP Settings can verify Cutting Plans.")
+	if cutting_plan_doc.cp_status != "Completed":
+		return _("Cutting Plan {0} must be Completed before it can be verified. Its status is {1}.").format(
+			cutting_plan_doc.name, cutting_plan_doc.cp_status or _("Draft")
+		)
+	if cutting_plan_doc.verification_status == VERIFIED:
+		return _("Cutting Plan {0} is already Verified.").format(cutting_plan_doc.name)
+	return ""
+
+
+@frappe.whitelist(methods=["POST"])
+def verify_cutting_plan(cutting_plan, comments=None):
+	"""Mark a Completed plan Verified without re-running submit-time status updates; records a Version."""
+	cutting_plan_doc = frappe.get_doc("SD YRP Cutting Plan", cutting_plan)
+	if blocker := get_verification_blocker(cutting_plan_doc):
+		frappe.throw(blocker, title=_("Cannot Verify Cutting Plan"))
+	cutting_plan_doc.load_doc_before_save()
+	cutting_plan_doc.db_set(
+		{"verification_status": VERIFIED, "verification_comments": (comments or "").strip() or None}, notify=True
+	)
+	cutting_plan_doc.save_version()
+	return cutting_plan_doc.verification_status
 
 
 def has_cutting_laysheets(cutting_plan):
@@ -307,6 +340,7 @@ class SDYRPCuttingPlan(Document):
 		accessory_items = fetch_cloth_details(self.cutting_plan_accessory_details)
 		self.set_onload("item_accessory_details", accessory_items)
 		self.set_onload("has_laysheets", has_cutting_laysheets(self.name))
+		self.set_onload("can_verify", not get_verification_blocker(self))
 
 	def validate_work_order_lot(self):
 		if not self.work_order:
@@ -1498,6 +1532,7 @@ def _get_web_cutting_plan_permissions(cutting_plan_doc):
 		"can_change_approval_grammage": bool(
 			is_submitted and can_write and has_cls_grammage_approval_role()
 		),
+		"can_verify": not get_verification_blocker(cutting_plan_doc),
 		# Keep authorised actions visible in the rail. State gates are returned
 		# separately so the UI can explain why an action is temporarily disabled.
 		"can_create_marker": bool(can_create_marker),

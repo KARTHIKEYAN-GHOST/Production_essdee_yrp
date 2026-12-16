@@ -42,7 +42,7 @@ test("empty tables still show a Total row with zero sums and no weighted rate", 
 test("totals use the same formatter as the costing totals rail", () => {
 	assert.equal(formatLotwiseValue(123456.789, "currency"), "₹1,23,456.79")
 	assert.equal(formatLotwiseValue(12.5, "percent"), "12.5%")
-	assert.match(read("../src/departments/pd/components/LotwiseTotalsRail.vue"), /formatLotwiseValue\(values\[metric\.fieldname\], metric\.type\)/)
+	assert.match(read("../src/departments/pd/lotwiseTotals.js"), /display: formatLotwiseValue\(value, type\)/)
 })
 
 test("every Lotwise child table passes its totals to the shared child table footer", () => {

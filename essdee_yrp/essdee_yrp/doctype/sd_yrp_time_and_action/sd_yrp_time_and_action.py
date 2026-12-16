@@ -24,11 +24,11 @@ class SDYRPTimeandAction(Document):
 			validate_can_create(
 				self.against, self.against_id, self.copied_from if self.flags.copying else None
 			)
+		apply_schedule(self)
 		if not self.flags.copying:
 			validate_actual_dates(self)
 		validate_revision_log(self)
 		validate_planned_suppliers(self)
-		apply_schedule(self)
 
 	def on_update(self):
 		reschedule_changed(self)

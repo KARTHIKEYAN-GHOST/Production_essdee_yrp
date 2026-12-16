@@ -70,6 +70,7 @@ class TestPurchaseWebCapabilities(TestCase):
 						"YRP Bill Tracking",
 						("read", "create", "write", "submit"),
 					),
+					("purchase_invoices", "YRP Purchase Invoice", ("read", "create")),
 					(
 						"po_material_requests",
 						"SD YRP PO Material Request",

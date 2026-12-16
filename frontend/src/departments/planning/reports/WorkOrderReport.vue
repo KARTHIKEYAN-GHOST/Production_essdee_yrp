@@ -14,7 +14,7 @@
 			</template>
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :has-linked-columns="hasLinkedColumns" :error="reportError" @rebuild="rebuild" /></template>
 			
-			<PlanningReportTable title="Work Order" :columns="columns" :rows="rows" :cell-value="cellValue" inline-filters :cell-align="cellAlign" :formatted-cell="formattedCell" />
+			<PlanningReportTable title="Work Order" :columns="columns" :rows="rows" :cell-value="cellValue" inline-filters :cell-align="cellAlign" :formatted-cell="formattedCell" :cell-document="cellDocument" />
 		</ReportShell>
 		<ReportColumnPicker v-model:visible="pickerVisible" :columns="allColumns" :link-sources="linkSources" :fields-by-source="fieldsBySource" :load-field-options="loadFieldOptions" :apply-layout="applyLayout" :save-layout="saveLayout" :reset-layout="resetLayout" :error="layoutError" />
 		
@@ -48,6 +48,12 @@ const {
 	hasLinkedColumns, layoutError, loadFieldOptions, applyLayout, saveLayout, resetLayout,
 	cellAlign, cellValue, pickerVisible, formattedCell,
 } = usePlanningReportColumns("planning-work-order", sourceColumns, sourceRows)
+
+function cellDocument(column, row) {
+	if (column.kind === "linked" || row.is_total_row) return null
+	if (column.fieldname === "supplier_name" && row.supplier && row.supplier_name) return { doctype: "Supplier", name: row.supplier, label: row.supplier_name }
+	return null
+}
 
 function requestFilters() { return workOrderRequest(filters) }
 function generate() { if (!hint.value) return generateReport(requestFilters()) }

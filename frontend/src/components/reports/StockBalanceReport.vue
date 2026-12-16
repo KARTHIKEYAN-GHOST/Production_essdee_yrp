@@ -55,7 +55,7 @@
 				<thead><tr><th v-for="column in columns" :key="column.key" :class="[cellAlign(column), cellTypeClass(column)]">{{ column.label || column.fieldname }}</th></tr><ReportFilterRow :columns="columns" :filter="inlineFilter" /></thead>
 				<tbody>
 					<tr v-for="(row, rowIndex) in renderedRows" :key="rowIndex" :class="{ 'report-total-row': row.is_total_row }">
-						<td v-for="(column, columnIndex) in columns" :key="column.key" :class="[cellClass(column, row), { 'report-cell--last-column': columnIndex === columns.length - 1 }]"><span :class="column.fieldname === 'inward_split' ? 'multiline-cell' : ''">{{ displayCell(row, column) }}</span></td>
+						<td v-for="(column, columnIndex) in columns" :key="column.key" :class="[cellClass(column, row), { 'report-cell--last-column': columnIndex === columns.length - 1 }]"><span v-if="cellLink(row, column)"><ReportDocumentLink :doctype="cellLink(row, column).doctype" :name="cellLink(row, column).name" :label="displayCell(row, column)" :current-path="currentWebPath" /></span><span v-else :class="column.fieldname === 'inward_split' ? 'multiline-cell' : ''">{{ displayCell(row, column) }}</span></td>
 					</tr>
 					<tr v-if="unrenderedCount" ref="moreRowsSentinel" class="stock-more"><td class="report-cell--last-column" :colspan="columns.length"><div class="stock-more__inner"><span>Showing {{ renderedRows.length.toLocaleString() }} of {{ inlineFilter.filteredRows.value.length.toLocaleString() }} rows</span><Button label="Show more rows" size="small" severity="secondary" text @click="renderMoreRows" /></div></td></tr>
 				</tbody>
@@ -70,6 +70,7 @@ import { useReportQueryPrefill } from "../../composables/useReportQueryPrefill.j
 import Button from "primevue/button"
 import { FilterService } from "@primevue/core/api"
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue"
+import { useRoute } from "vue-router"
 
 import { callMethod, searchLink } from "../../api/frappe.js"
 import { cellTypeClass } from "../../composables/reportColumns.js"
@@ -82,7 +83,9 @@ import DateField from "../common/DateField.vue"
 import LinkField from "../common/LinkField.vue"
 import MultiSelectField from "../common/MultiSelectField.vue"
 import ReportColumnPicker from "./ReportColumnPicker.vue"
+import ReportDocumentLink from "./ReportDocumentLink.vue"
 import ReportFilterRow from "./ReportFilterRow.vue"
+import { normalizeWebPath, reportColumnLinkTarget } from "./reportCellLink.js"
 import { stockBalanceFormFilters } from "./reportFilterState.js"
 import ReportRunStatus from "./ReportRunStatus.vue"
 import ReportMoreFilters from "./ReportMoreFilters.vue"
@@ -116,6 +119,9 @@ const {
 } = useReportColumns({ reportKey: "stock-balance", sourceColumns, sourceRows })
 // The inward split cell is server text like "2026-10-23: 5", one line per date.
 const displayCell = (row, column) => column.fieldname === "inward_split" ? formatDatesInText(cellValue(row, column)) : stockCellValue(cellValue(row, column), column)
+const route = useRoute()
+const currentWebPath = computed(() => normalizeWebPath(route?.path))
+const cellLink = (row, column) => reportColumnLinkTarget(column, row, cellValue(row, column), currentWebPath.value)
 const columns = useOrderedColumns("results", pickedColumns, { report: "Stock Balance" })
 const inlineFilter = useInlineFilters(rows, columns, { cellValue, cellText: displayCell })
 const dataRows = computed(() => inlineFilter.filteredRows.value.filter((row) => !row.is_total_row))

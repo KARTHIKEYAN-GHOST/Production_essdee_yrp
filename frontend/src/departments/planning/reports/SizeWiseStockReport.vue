@@ -10,7 +10,7 @@
 		</template>
 		<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
 		<section v-for="matrix in matrices" :key="matrix.title" class="finishing-stack">
-			<h3>{{ matrix.title }}</h3>
+			<h3><template v-if="matrix.matrix === 'Lot'">Lot: <ReportDocumentLink doctype="SD YRP Lot" :name="matrix.lot" /> · <ReportDocumentLink doctype="Item" :name="matrix.item" /></template><template v-else>Style: <ReportDocumentLink doctype="Item" :name="matrix.item" /></template></h3>
 			<PlanningReportTable :title="matrix.title" :columns="matrix.columns" :rows="matrix.rows" :cell-align="cellAlign" :formatted-cell="formattedCell" />
 		</section>
 	</ReportShell>
@@ -22,6 +22,7 @@ import { useReportQueryPrefill } from "../../../composables/useReportQueryPrefil
 import Select from "primevue/select"
 import { computed, reactive, ref, watch } from "vue"
 import LinkField from "../../../components/common/LinkField.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import ReportRunStatus from "../../../components/reports/ReportRunStatus.vue"
 import { useWebReport } from "../../../composables/useWebReport.js"
@@ -43,7 +44,7 @@ const matrices = computed(() => {
 	const groups = new Map()
 	for (const row of rows.value) {
 		const title = row.matrix === "Lot" ? `Lot: ${row.lot} · ${row.item}` : `Style: ${row.item}`
-		if (!groups.has(title)) groups.set(title, { title, columns: sizeMatrixColumns(columns.value, row), rows: [] })
+		if (!groups.has(title)) groups.set(title, { title, matrix: row.matrix, lot: row.lot, item: row.item, columns: sizeMatrixColumns(columns.value, row), rows: [] })
 		groups.get(title).rows.push(row)
 	}
 	return [...groups.values()]

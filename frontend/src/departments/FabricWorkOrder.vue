@@ -62,6 +62,7 @@
 		<WorkOrderCorrectionDialog v-model:visible="correctionVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
 		<WorkOrderRecalculateDialog v-model:visible="recalculateVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
 		<WorkOrderSecondaryQtyDialog v-model:visible="secondaryQtyVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
+		<WorkOrderMaterialReceiptDialog v-model:visible="materialReceiptVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
 		<RelatedDocumentWorkspaceDialog v-model:visible="relatedVisible" :doctype="relatedDoctype" :name="relatedName" :source-context="relatedSourceContext" @changed="relatedChanged" @closed="relatedClosed" />
 		<DocumentConfirmationDialog v-model:visible="lifecycleConfirmVisible" :title="lifecycleConfirmTitle" :message="lifecycleConfirmMessage" :confirm-label="lifecycleConfirmLabel" :busy="Boolean(acting)" @confirm="confirmLifecycleAction" />
 		<WorkOrderDuplicateDialog ref="duplicateDialog" />
@@ -110,6 +111,7 @@ import WorkOrderActivityRail from "./fabric-store/WorkOrderActivityRail.vue"
 import WorkOrderCorrectionDialog from "./fabric-store/WorkOrderCorrectionDialog.vue"
 import WorkOrderRecalculateDialog from "./fabric-store/WorkOrderRecalculateDialog.vue"
 import WorkOrderSecondaryQtyDialog from "./fabric-store/WorkOrderSecondaryQtyDialog.vue"
+import WorkOrderMaterialReceiptDialog from "./fabric-store/WorkOrderMaterialReceiptDialog.vue"
 import WorkOrderDetails from "./fabric-store/WorkOrderDetails.vue"
 import WorkOrderDuplicateDialog from "./fabric-store/WorkOrderDuplicateDialog.vue"
 import WorkOrderOverview from "./fabric-store/WorkOrderOverview.vue"
@@ -140,6 +142,7 @@ const actionVisible = ref(false)
 const correctionVisible = ref(false)
 const recalculateVisible = ref(false)
 const secondaryQtyVisible = ref(false)
+const materialReceiptVisible = ref(false)
 const actionMode = ref("")
 const actionEditor = ref({})
 const actionSourceId = ref("")
@@ -245,6 +248,7 @@ const workOrderActions = computed(() => {
 	add("approve_close", "Approve Close", "pi pi-check-circle", () => openAction("approve_close"), { menuOnly: true })
 	add("reopen", "Reopen", "pi pi-lock-open", () => requestLifecycleAction("reopen"), { menuOnly: true })
 	add("create_material_issue", "Material Issue", "pi pi-sign-out", openMaterialIssue, { menuOnly: true })
+	add("create_material_receipt", "Create Material Receipt", "pi pi-sign-in", () => { materialReceiptVisible.value = true }, { menuOnly: true })
 	add("create_recut", "Create Recut", "pi pi-clone", () => openAction("create_recut"), { menuOnly: true })
 	add("create_sewing_plan", "Create Sewing Plan", "pi pi-plus", () => openAction("create_sewing_plan"), { menuOnly: true })
 	add("open_sewing_plan", "Open Sewing Plan", "pi pi-arrow-up-right", openSewingPlan, { menuOnly: true })
@@ -274,6 +278,7 @@ async function loadWorkspace(refresh = false) {
 		correctionVisible.value = false
 		recalculateVisible.value = false
 		secondaryQtyVisible.value = false
+		materialReceiptVisible.value = false
 		actionSourceId.value = ""
 		relatedVisible.value = false
 		relatedName.value = ""

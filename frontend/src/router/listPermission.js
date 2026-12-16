@@ -34,6 +34,7 @@ const SEGMENT_DOCTYPES = {
 	debits: "YRP Debit",
 	inspections: "SD YRP Essdee Quality Inspection",
 	suppliers: "Supplier",
+	"item-attribute-values": "YRP Item Attribute Value",
 	"laysheet-grammage-approvals": "SD YRP Cutting LaySheet",
 }
 

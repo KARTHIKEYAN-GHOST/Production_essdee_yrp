@@ -31,6 +31,11 @@ def use_company_holidays(holidays, from_date="2026-01-01", to_date="2027-12-31")
 	return name
 
 
+def use_allocation_edit_user(user="Administrator"):
+	"""Set the T and A Settings Allocation Edit User, who edits Serial Nos and Finishing Allocation Starts."""
+	frappe.db.set_single_value("SD YRP T and A Settings", "allocation_edit_user", user)
+
+
 def make_action(name, lead_time=1):
 	if not frappe.db.exists("SD YRP Action", name):
 		frappe.get_doc(

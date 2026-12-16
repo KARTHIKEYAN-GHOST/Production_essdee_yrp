@@ -67,7 +67,7 @@ class SDYRPPOMaterialRequest(Document):
 					self.append(
 						"cloth_programs",
 						{
-							"selected": 1,
+							"selected": 0,
 							"lot": lot,
 							"cloth_item": table["cloth_item"],
 							"fabric_type": group["fabric_type"],

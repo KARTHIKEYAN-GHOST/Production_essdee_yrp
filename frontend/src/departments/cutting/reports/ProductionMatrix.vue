@@ -10,9 +10,9 @@
 					<span class="production-card__mark" aria-hidden="true"><i class="pi pi-box" /></span>
 					<div>
 						<p>Item / style</p>
-						<h3>{{ group.style_no || "Unspecified item" }}</h3>
+						<h3><ReportDocumentLink v-if="group.style_no" doctype="Item" :name="group.style_no" /><template v-else>Unspecified item</template></h3>
 						<div class="production-card__meta">
-							<span><i class="pi pi-tag" />{{ group.lot_no || "No lot" }}</span>
+							<span><i class="pi pi-tag" /><ReportDocumentLink v-if="group.lot_no" doctype="SD YRP Lot" :name="group.lot_no" /><template v-else>No lot</template></span>
 							<span><i class="pi pi-map-marker" />{{ group.location || "No location" }}</span>
 							<span><i class="pi pi-users" />{{ cutterCount(group) }} cutters</span>
 						</div>
@@ -99,6 +99,7 @@
 </template>
 
 <script setup>
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import { attributeValue, number, pending, quantity } from "../../../components/reports/reportUtils.js"
 
 defineProps({ groups: { type: Array, default: () => [] } })
@@ -208,7 +209,7 @@ function signed(value) {
 	margin-top: 5px;
 }
 
-.production-card__meta span {
+.production-card__meta > span {
 	display: inline-flex;
 	max-width: 260px;
 	align-items: center;

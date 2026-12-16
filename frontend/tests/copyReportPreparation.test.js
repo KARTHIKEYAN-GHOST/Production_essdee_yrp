@@ -4,6 +4,8 @@ import test from "node:test"
 import * as incrementalRows from "../src/composables/useIncrementalRows.js"
 const { useIncrementalRows } = incrementalRows
 import { useCopyFeedback } from "../src/composables/useCopyFeedback.js"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
+import * as linkTarget from "../src/utils/linkTarget.js"
 import * as rowToggle from "../src/utils/rowToggle.js"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
 
@@ -54,6 +56,9 @@ test("Print prepares the report like Copy and prints it without filters, with th
 
 test("FinishingSeriesTable expandAll opens every detail row and drops the toggle columns", () => {
 	const table = loadComponent(resolve("frontend/src/departments/finishing/components/FinishingSeriesTable.vue"), {
+		"vue-router": { useRoute: () => ({ path: "/finishing/reports" }), useRouter: () => ({ push() {} }) },
+		"./reportCellLink.js": reportCellLink,
+		"../../utils/linkTarget.js": linkTarget,
 		"../../../components/reports/reportUtils.js": { formatDate: value => value },
 		"../finishingViews.js": { formatQuantity: value => String(value) },
 		"../../../utils/rowToggle.js": rowToggle,

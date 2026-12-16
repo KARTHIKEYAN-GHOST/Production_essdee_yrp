@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { additionRows, applyAddition, draftValues, isColourSelected, setColourSelected, valuesSignature, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
+import { additionRows, applyAddition, clothSelection, setClothSelected, draftValues, isColourSelected, setColourSelected, valuesSignature, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
 import { merchLauncherItems, visibleMerchLauncherItems } from "../src/departments/merch/merchViews.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
 import { merchPdLauncherItems } from "../src/departments/merch-pd/merchPdViews.js"
@@ -109,4 +109,22 @@ test("colour header checkbox ticks every fabric row of that lot, cloth and colou
 	setColourSelected(values, "L1", "C", "Red", true)
 	assert.equal(valuesSignature(values), saved)
 	assert.notEqual(valuesSignature({ ...values, supplier: "S2" }), saved)
+})
+
+test("fabric card checkbox selects and clears every row of that lot's cloth only", () => {
+	const values = draftValues({}, [{ lot: "L1" }], [
+		{ lot: "L1", cloth_item: "C", fabric_type: "Main", colour: "Red", selected: 0 },
+		{ lot: "L1", cloth_item: "C", fabric_type: "Rib", colour: "", selected: 0 },
+		{ lot: "L1", cloth_item: "D", fabric_type: "Main", colour: "Red", selected: 0 },
+		{ lot: "L2", cloth_item: "C", fabric_type: "Main", colour: "Red", selected: 0 },
+	])
+	assert.equal(clothSelection(values.cloth_programs, "L1", "C"), "none")
+	setClothSelected(values, "L1", "C", true)
+	assert.deepEqual(values.cloth_programs.map((row) => row.selected), [1, 1, 0, 0])
+	assert.equal(clothSelection(values.cloth_programs, "L1", "C"), "all")
+	setColourSelected(values, "L1", "C", "Red", false)
+	assert.equal(clothSelection(values.cloth_programs, "L1", "C"), "some")
+	setClothSelected(values, "L1", "C", false)
+	assert.deepEqual(values.cloth_programs.map((row) => row.selected), [0, 0, 0, 0])
+	assert.equal(clothSelection([], "L1", "C"), "none")
 })

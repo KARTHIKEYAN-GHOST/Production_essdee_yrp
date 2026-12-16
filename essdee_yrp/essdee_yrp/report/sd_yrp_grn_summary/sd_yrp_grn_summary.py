@@ -57,7 +57,7 @@ def get_columns():
 			"fieldtype": "Data",
 			"width": 200,
 		},
-		{"fieldname": "lot", "label": "Lot", "fieldtype": "Data", "width": 100},
+		{"fieldname": "lot", "label": "Lot", "fieldtype": "Link", "options": "SD YRP Lot", "width": 100},
 		{
 			"fieldname": "item_variant",
 			"label": "Item Variant",

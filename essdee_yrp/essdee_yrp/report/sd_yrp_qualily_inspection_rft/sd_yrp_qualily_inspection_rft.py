@@ -12,7 +12,13 @@ def execute(filters=None):
 
 def get_columns(max_inspections):
 	columns = [
-		{"label": "Against ID", "fieldname": "against_id", "fieldtype": "Data", "width": 120},
+		{
+			"label": "Against ID",
+			"fieldname": "against_id",
+			"fieldtype": "Link",
+			"options": "YRP Work Order",
+			"width": 120,
+		},
 		{
 			"label": "Supplier",
 			"fieldname": "supplier",

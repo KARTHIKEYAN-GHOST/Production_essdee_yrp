@@ -20,7 +20,8 @@
 			>
 				<LotStatusPill :status="card.status" />
 				<b>{{ formatQuantity(card.count) }}</b>
-				<small v-if="card.ppoCaption">{{ card.ppoCaption }}</small>
+				<small v-if="card.caption">{{ card.caption }}</small>
+				<small v-else-if="card.ppoCaption">{{ card.ppoCaption }}</small>
 				<small v-else>lots · {{ formatQuantity(card.pieces) }} pcs{{ card.isNoWorkOrder ? " planned" : "" }}</small>
 			</button>
 		</div>

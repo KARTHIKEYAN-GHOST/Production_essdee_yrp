@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from frappe.utils import escape_html
+from pypika.terms import ExistsCriterion
 from yrp.yrp.doctype.yrp_bill_tracking import yrp_bill_tracking as base_bill_tracking
 
 CANCEL_REQUEST_ROLE_FIELD = "bill_tracking_cancel_request_role"
@@ -133,6 +134,50 @@ def bulk_assign_bills(assign_to, selected_docs, remarks=None):
 			indicator="orange",
 		)
 	return result
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def get_assignable_departments(doctype, txt, searchfield, start, page_len, filters):
+	"""Link query for bill assignment: enabled departments that have YRP Department Users."""
+	department = frappe.qb.DocType("Department")
+	member = frappe.qb.DocType("YRP Department User")
+	has_members = (
+		frappe.qb.from_(member)
+		.select(member.name)
+		.where((member.parent == department.name) & (member.parenttype == "Department"))
+	)
+	return (
+		frappe.qb.from_(department)
+		.select(department.name)
+		.where(department.disabled == 0)
+		.where(department.name.like(f"%{txt}%"))
+		.where(ExistsCriterion(has_members))
+		.orderby(department.name)
+		.limit(page_len)
+		.offset(start)
+		.run()
+	)
+
+
+@frappe.whitelist()
+def get_previous_bill_department(supplier, exclude_name=None):
+	"""Department of the supplier's latest non-cancelled bill that has one."""
+	if not supplier:
+		return None
+	departments = frappe.get_list(
+		"YRP Bill Tracking",
+		filters={
+			"supplier": supplier,
+			"docstatus": ["!=", 2],
+			"department": ["is", "set"],
+			"name": ["!=", exclude_name or ""],
+		},
+		pluck="department",
+		order_by="bill_date desc, creation desc",
+		limit=1,
+	)
+	return departments[0] if departments else None
 
 
 @frappe.whitelist()

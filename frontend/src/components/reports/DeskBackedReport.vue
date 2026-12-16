@@ -2,7 +2,8 @@
 	<ReportShell :actions="[{ label: 'Pick Columns', icon: 'pi pi-table', disabled: !generated || !allColumns.length, command: () => { pickerVisible = true } }, { label: 'Download', icon: 'pi pi-download', visible: isBackgroundResult, command: download }]" :title="config.title" :generated="generated" :loading="loading" :error="filterError || layoutError" :has-results="rows.length > 0" :generate-disabled="isBusy" :status-only="statusOnly" :export-source="exportSource" @generate="generate" @reset="reset">
 		<template #filters>
 			<template v-for="field in visibleFilters" :key="field.fieldname">
-				<LinkField v-if="field.fieldtype === 'Link'" v-model="filters[field.fieldname]" :doctype="field.options" :fieldname="field.fieldname" :label="field.label" :filters="fieldFilters(field)" :required="Boolean(field.reqd)" :show-open-button="false" show-clear />
+				<LinkField v-if="field.fieldtype === 'Link'" v-model="filters[field.fieldname]" :doctype="field.options" :fieldname="field.fieldname" :label="field.label" :filters="fieldFilters(field)" :search-handler="querySearch(field)" :required="Boolean(field.reqd)" :show-open-button="false" show-clear />
+				<LinkMultiSelectField v-else-if="field.fieldtype === 'MultiSelectList'" v-model="filters[field.fieldname]" :doctype="field.options" :label="field.label" :search-handler="querySearch(field)" placeholder="" :max-selected-labels="2" display="chip" />
 				<DateField v-else-if="field.fieldtype === 'Date'" v-model="filters[field.fieldname]" :label="field.label" :required="Boolean(field.reqd)" />
 				<label v-else-if="field.fieldtype === 'Int'" class="desk-report-field"><span>{{ field.label }}</span><InputNumber v-model="filters[field.fieldname]" :required="Boolean(field.reqd)" :use-grouping="false" :max-fraction-digits="0" fluid /></label>
 				<label v-else-if="field.fieldtype === 'Select'" class="desk-report-field"><span>{{ field.label }}</span><Select v-model="filters[field.fieldname]" :options="field.options" option-label="label" option-value="value" fluid /></label>
@@ -14,7 +15,7 @@
 			<table class="erp-data-table report-table desk-report-table" data-column-layout="results" data-column-order>
 				<thead><tr><th v-for="column in columns" :key="column.key" :class="[cellAlign(column), cellTypeClass(column)]" :style="{ minWidth: `${column.width}px` }">{{ column.label }}</th></tr><ReportFilterRow :columns="columns" :filter="inlineFilter" /></thead>
 				<tbody>
-					<tr v-for="(row, index) in renderedRows" :key="index" :class="{ 'report-total-row': row.is_total_row }"><td v-for="(column, columnIndex) in columns" :key="column.key" :class="[cellAlign(column), cellTypeClass(column), cellToneClass(row, column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]">{{ stockCellValue(cellValue(row, column), column) }}<a v-if="column.fieldname === 'item_variant' && ledgerUrl(row)" class="desk-report-link" :href="ledgerUrl(row)" target="_blank" rel="noopener" title="Open Stock Ledger">Ledger</a></td></tr>
+					<tr v-for="(row, index) in displayedRows" :key="index" :class="{ 'report-total-row': row.is_total_row }"><template v-for="(column, columnIndex) in columns" :key="column.key"><td v-if="cellLinkTargets(row, column).length || (column.fieldname === 'item_variant' && ledgerUrl(row))" :class="[cellAlign(column), cellTypeClass(column), cellToneClass(row, column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]"><template v-if="cellLinkTargets(row, column).length"><template v-for="(target, targetIndex) in cellLinkTargets(row, column)" :key="`${target.doctype}:${target.name}:${targetIndex}`"><template v-if="targetIndex > 0">, </template><ReportDocumentLink :doctype="target.doctype" :name="target.name" :label="target.label" :current-path="currentWebPath" /></template></template><template v-else>{{ stockCellValue(cellValue(row, column), column) }}</template><a v-if="column.fieldname === 'item_variant' && ledgerUrl(row)" class="desk-report-link" :href="ledgerUrl(row)" target="_blank" rel="noopener" title="Open Stock Ledger">Ledger</a></td><td v-else :class="[cellAlign(column), cellTypeClass(column), cellToneClass(row, column), { 'report-cell--last-column': columnIndex === columns.length - 1 }]">{{ stockCellValue(cellValue(row, column), column) }}</td></template></tr>
 					<tr v-if="unrenderedCount" ref="moreRowsSentinel" class="desk-report-more"><td class="report-cell--last-column" :colspan="columns.length"><div class="desk-report-more__inner"><span>Showing {{ renderedRows.length.toLocaleString() }} of {{ inlineFilter.filteredRows.value.length.toLocaleString() }} rows</span><Button label="Show more rows" size="small" severity="secondary" text @click="renderMoreRows" /></div></td></tr>
 				</tbody>
 			</table>
@@ -30,6 +31,7 @@ import InputNumber from "primevue/inputnumber"
 import Select from "primevue/select"
 import { computed, onMounted, reactive, ref, watch } from "vue"
 import { useRoute } from "vue-router"
+import { searchLinkQuery } from "../../api/frappe.js"
 import { cellTypeClass } from "../../composables/reportColumns.js"
 import { ROW_RENDER_STEP, useIncrementalRows } from "../../composables/useIncrementalRows.js"
 import { useInlineFilters } from "../../composables/useInlineFilters.js"
@@ -39,7 +41,10 @@ import { getSingleLocationOptions } from "../../composables/useSingleOptionAutof
 import { useWebReport } from "../../composables/useWebReport.js"
 import DateField from "../common/DateField.vue"
 import LinkField from "../common/LinkField.vue"
+import LinkMultiSelectField from "../common/LinkMultiSelectField.vue"
 import { deskReportConfig, deskReportDefaults, deskReportQueryFilters } from "./deskReportConfig.js"
+import { normalizeWebPath, reportColumnLinkTarget } from "./reportCellLink.js"
+import ReportDocumentLink from "./ReportDocumentLink.vue"
 import { appliedFilterLabels, deskExportSource } from "./reportExport.js"
 import ReportColumnPicker from "./ReportColumnPicker.vue"
 import ReportFilterRow from "./ReportFilterRow.vue"
@@ -75,11 +80,33 @@ const { renderedRows, unrenderedCount, sentinel: moreRowsSentinel, renderMoreRow
 	step: config.renderedExport ? Infinity : ROW_RENDER_STEP, resetOn: [sourceRows, inlineFilter.keywords],
 })
 
+// Desk keeps its total row in the footer, so it stays visible while later rows are unmounted.
+const displayedRows = computed(() => {
+	const last = inlineFilter.filteredRows.value.at(-1)
+	return unrenderedCount.value && last?.is_total_row ? [...renderedRows.value, last] : renderedRows.value
+})
 const ledgerUrl = row => config.ledgerUrl?.(row, activeFilters.value || filters) || ""
+const currentWebPath = computed(() => normalizeWebPath(route?.path))
+
+function cellLinkTargets(row, column) {
+	if (!row || row.is_total_row) return []
+	const raw = cellValue(row, column)
+	const override = config.cellLinks?.(column, row, currentWebPath.value)
+	if (override !== undefined) {
+		if (!override) return []
+		return Array.isArray(override) ? override : [override]
+	}
+	const target = reportColumnLinkTarget(column, row, raw, currentWebPath.value)
+	if (!target) return []
+	return [{ ...target, label: stockCellValue(raw, column) }]
+}
 // Supplier limits Warehouse to its own locations.
 function fieldFilters(field) {
 	if (config.supplierWarehouse && field.fieldname === "warehouse") return filters.supplier ? { supplier: filters.supplier, disabled: 0 } : { disabled: 0 }
 	return field.filters
+}
+function querySearch(field) {
+	return field.query ? text => searchLinkQuery(field.options, text, field.query, field.queryFilters(filters)) : null
 }
 async function onSupplierChange(supplier) {
 	if (!supplier) {
@@ -114,6 +141,10 @@ function reset() {
 watch(filters, () => filtersChanged({ ...filters }), { deep: true })
 watch(activeFilters, request => { if (request) Object.assign(filters, request) }, { flush: "sync" })
 watch(() => props.supplier, () => reset())
+for (const field of config.filters.filter(field => field.clears)) {
+	// Compared by value: re-applying the request copies Multi Select arrays without changing them.
+	watch(() => JSON.stringify(filters[field.fieldname]), () => { for (const fieldname of field.clears) filters[fieldname] = defaults()[fieldname] })
+}
 if (config.supplierWarehouse) watch(() => filters.supplier, (supplier, previous) => { if (supplier !== previous) onSupplierChange(supplier) })
 watch(() => route.query, () => reset(), { deep: true })
 onMounted(() => {

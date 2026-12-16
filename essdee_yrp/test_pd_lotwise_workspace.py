@@ -61,6 +61,20 @@ class TestPdLotwiseWorkspace(IntegrationTestCase):
 		self.assertEqual(doc.qty_rate_chart[0].size, "IAV-S")
 		self.assertEqual(doc.piece_cloth_weight[0].size, "IAV-S")
 
+	def test_record_payload_carries_per_piece_totals_without_changing_fields(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": lotwise_workspace.LOTWISE,
+				"qty_rate_chart": [{"size": "IAV-S", "qty": 4, "rate": 50}],
+			}
+		)
+		lotwise_workspace.lotwise_costing.calculate_all(doc)
+		with patch.object(lotwise_workspace, "size_labels", return_value={}):
+			record, _labels = lotwise_workspace.record_payload(doc)
+		self.assertEqual(record["total_selling_value"], 200)
+		self.assertEqual(record["per_piece_totals"]["total_selling_value"], 50)
+		self.assertFalse(hasattr(doc, "per_piece_totals"))
+
 	def test_unknown_command_is_rejected(self):
 		with self.assertRaises(frappe.ValidationError):
 			lotwise_workspace.run_lotwise_command(self.values(), "drop_tables")

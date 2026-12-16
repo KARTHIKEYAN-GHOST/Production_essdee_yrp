@@ -6,6 +6,7 @@ from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.lot_progress import (
 	WAITING_FOR_CUTTING,
 	WAITING_FOR_IRONING,
+	WAITING_FOR_SEWING,
 	LotProgress,
 )
 from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
@@ -27,7 +28,7 @@ def insert(doctype, **values):
 
 
 class TestLotProgress(TimeAndActionTestCase):
-	"""Waiting for Ironing, Waiting for Cutting and the Finishing Plan GRN / dispatched pieces of a Lot."""
+	"""Waiting for Ironing / Sewing / Cutting and the Finishing Plan GRN / dispatched pieces of a Lot."""
 
 	def setUp(self):
 		self.lot = make_lot()
@@ -116,7 +117,7 @@ class TestLotProgress(TimeAndActionTestCase):
 		progress.is_waiting_for_cutting = lambda lot: True
 		self.assertEqual(progress.get_status(self.lot, "In cutting"), WAITING_FOR_CUTTING)
 		self.assertEqual(progress.get_status(self.lot, "Fabric not received"), "Fabric not received")
-		self.assertEqual(progress.get_status(self.lot, "In sewing"), "In cutting")
+		self.assertEqual(progress.get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 		progress.is_waiting_for_cutting = lambda lot: False
 		self.assertEqual(progress.get_status(self.lot, "In cutting"), "In cutting")
 		self.assertEqual(progress.get_status(self.lot, "Fabric not received"), "Fabric not received")
@@ -125,13 +126,13 @@ class TestLotProgress(TimeAndActionTestCase):
 		self.add_work_order("Cutting")
 		plan = add_cutting_plan(self.lot, "Cutting In Progress")
 		insert("SD YRP Cutting LaySheet", cutting_plan=plan, lot=self.lot, status="Started")
-		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), "In cutting")
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 		self.assertEqual(self.progress().get_status(self.lot, "In ironing"), "In cutting")
 
 	def test_dated_cutting_never_goes_back_to_waiting_for_cutting(self):
-		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), "In cutting")
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 		self.add_work_order("Cutting")
-		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), "In cutting")
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 		self.assertEqual(self.progress().get_status(self.lot, "In ironing"), "In cutting")
 
 	def test_fabric_work_orders_alone_keep_the_fabric_stage(self):
@@ -145,7 +146,7 @@ class TestLotProgress(TimeAndActionTestCase):
 	def test_a_sewing_work_order_allows_in_sewing(self):
 		self.add_work_order("Cutting")
 		self.add_sewing(0)
-		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), "In sewing")
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 		self.assertEqual(self.progress().get_status(self.lot, "In ironing"), "In sewing")
 
 	def test_pieces_sent_to_sewing_move_an_undated_cutting_to_sewing(self):
@@ -153,6 +154,22 @@ class TestLotProgress(TimeAndActionTestCase):
 		self.assertEqual(self.progress().get_status(self.lot, "In cutting"), WAITING_FOR_CUTTING)
 		self.add_sewing(10)
 		self.assertEqual(self.progress().get_status(self.lot, "In cutting"), "In sewing")
+
+	def test_dated_sewing_waits_for_sewing_until_pieces_go_to_sewing(self):
+		self.add_work_order("Cutting")
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
+		self.add_work_order("Printing")
+		progress = self.progress()
+		progress.embellishment_processes = {"Printing"}
+		self.assertEqual(progress.get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
+		self.add_sewing(0)
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
+		self.add_sewing(10)
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), "In sewing")
+
+	def test_waiting_for_ironing_stays_ahead_of_waiting_for_sewing(self):
+		self.add_sewing(95)
+		self.assertEqual(self.progress().get_status(self.lot, "In sewing"), WAITING_FOR_IRONING)
 
 	def test_ironing_onward_needs_a_delivery_challan_to_the_packing_work_order(self):
 		self.add_sewing(95)
@@ -167,13 +184,13 @@ class TestLotProgress(TimeAndActionTestCase):
 		self.add_work_order("Printing")
 		progress = self.progress()
 		progress.embellishment_processes = {"Printing"}
-		self.assertEqual(progress.get_status(self.lot, "In sewing"), "In embellishment")
+		self.assertEqual(progress.get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 		self.assertEqual(progress.get_status(self.lot, "Fabric not received"), "In embellishment")
 		self.assertEqual(progress.get_status(self.lot, "In cutting"), "In embellishment")
 		self.add_sewing(0)
 		progress = self.progress()
 		progress.embellishment_processes = {"Printing"}
-		self.assertEqual(progress.get_status(self.lot, "In sewing"), "In sewing")
+		self.assertEqual(progress.get_status(self.lot, "In sewing"), WAITING_FOR_SEWING)
 
 	def test_later_progress_wins_over_an_embellishment_work_order(self):
 		self.add_work_order("Printing")

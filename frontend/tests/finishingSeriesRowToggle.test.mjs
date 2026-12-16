@@ -52,8 +52,13 @@ test("series table scrolls in its own viewport-height frame with a sticky header
 test("mounted series table emits toggle for row clicks but not for clicks on its links and buttons", async () => {
 	const { findNodes, loadComponent, mountComponent } = await import("../../scripts/helpers/vue_renderer.mjs")
 	const rowToggle = await import("../src/utils/rowToggle.js")
+	const reportCellLink = await import("../src/components/reports/reportCellLink.js")
+	const linkTarget = await import("../src/utils/linkTarget.js")
 	globalThis.getSelection ??= () => ({ isCollapsed: true, toString: () => "" })
 	const table = loadComponent(path.resolve(import.meta.dirname, "../src/departments/finishing/components/FinishingSeriesTable.vue"), {
+		"vue-router": { useRoute: () => ({ path: "/finishing/reports" }), useRouter: () => ({ push() {} }) },
+		"./reportCellLink.js": reportCellLink,
+		"../../utils/linkTarget.js": linkTarget,
 		"../../../components/reports/reportUtils.js": { formatDate: (value) => value },
 		"../finishingViews.js": { formatQuantity: (value) => String(value) },
 		"../../../utils/rowToggle.js": rowToggle,

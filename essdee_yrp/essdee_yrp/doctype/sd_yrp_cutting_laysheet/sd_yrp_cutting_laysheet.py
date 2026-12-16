@@ -2907,6 +2907,7 @@ def cancel_laysheet(doc_name):
 		frappe.throw("This Cutting LaySheet is already Cancelled")
 	if has_moved_bundles(doc_name):
 		frappe.throw("Some panels are moved, can't cancel the Cutting LaySheet")
+	previous_status = doc.status
 	doc.status = "Cancelled"
 	if doc.goods_received_note:
 		# Return the consumed input dia before converting it back to the Actual Dia.
@@ -2925,13 +2926,16 @@ def cancel_laysheet(doc_name):
 	doc.goods_received_note = None
 	# Save Cancelled first so the recalculation no longer counts this LaySheet as Label Printed.
 	_save_laysheet_terminal_transition(doc)
-	if doc.cutting_plan:
-		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan import calculate_laysheets
+	if previous_status == "Label Printed":
+		if doc.cutting_plan:
+			from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan import (
+				calculate_laysheets,
+			)
 
-		calculate_laysheets(doc.cutting_plan)
-		update_cutting_plan_dates(doc.cutting_plan)
-	elif doc.cutting_order:
-		calculate_cutting_order_laysheets(doc.cutting_order)
+			calculate_laysheets(doc.cutting_plan)
+			update_cutting_plan_dates(doc.cutting_plan)
+		elif doc.cutting_order:
+			calculate_cutting_order_laysheets(doc.cutting_order)
 
 
 @frappe.whitelist()

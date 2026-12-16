@@ -16,7 +16,7 @@ test("Copy Report on Dispatch Percentage, Size-wise Stock and Process Pending ca
 
 test("Size-wise Stock renders one full table per matrix inside the copied shell", () => {
 	const text = source("SizeWiseStockReport.vue")
-	assert.match(text, /<section v-for="matrix in matrices"[^>]*>\s*<h3>\{\{ matrix\.title \}\}<\/h3>\s*<PlanningReportTable [^>]*:rows="matrix\.rows"/)
+	assert.match(text, /<section v-for="matrix in matrices"[^>]*>\s*<h3>[\s\S]*?<\/h3>\s*<PlanningReportTable [^>]*:rows="matrix\.rows"/)
 	const columns = [
 		{ fieldname: "type", label: "Type" },
 		...Array.from({ length: 30 }, (_, index) => ({ fieldname: `size_${index}`, label: String(index) })),

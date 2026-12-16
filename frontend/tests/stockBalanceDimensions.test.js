@@ -6,6 +6,7 @@ import { resolve } from "node:path"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
 import * as incrementalRows from "../src/composables/useIncrementalRows.js"
 import * as inlineFilters from "../src/composables/useInlineFilters.js"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import * as filterState from "../src/components/reports/reportFilterState.js"
 import { FilterService } from "@primevue/core/api"
 const reportExportModule = await import(new URL("../src/components/reports/reportExport.js", import.meta.url))
@@ -59,11 +60,14 @@ for (const configured of [dimensions, []]) {
 		const control = (props) => Vue.h("control", props)
 		const ref = Vue.ref
 		const component = loadComponent(resolve(import.meta.dirname, "../src/components/reports/StockBalanceReport.vue"), {
+			"vue-router": { useRoute: () => ({ path: "/fabric-store/reports" }) },
 			"primevue/button": control,
 			"@primevue/core/api": { FilterService },
 			"../common/DateField.vue": control,
 			"../common/LinkField.vue": control,
 			"../common/MultiSelectField.vue": control,
+			"./reportCellLink.js": reportCellLink,
+			"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
 			"./reportExport.js": reportExportModule,
 			"./ReportShell.vue": shell,
 			"./ReportColumnPicker.vue": control,

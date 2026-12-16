@@ -229,6 +229,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 	def set_item_defaults(self):
 		super().set_item_defaults()
+		_set_purchase_order_row_uom(self)
 		_set_dynamic_packing_piece_uom(self)
 
 	def before_submit(self):
@@ -259,17 +260,28 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 		validate_quality_inspection_passed(self)
 		plan_kind = _new_consumption_plan_kind(self)
 		if plan_kind:
+			from essdee_yrp.grn_delivered_limit import validate_receipt_within_delivered
+
 			if plan_kind == "fabric" and qualified_cloth:
 				from essdee_yrp.fabric_grn import calculate_consumption_plan
 
-				plan = calculate_consumption_plan(
-					self,
-					work_order_doc=self.flags.cloth_execution_locked_work_order,
-				)
+				def calculate_plan():
+					return calculate_consumption_plan(
+						self,
+						work_order_doc=self.flags.cloth_execution_locked_work_order,
+					)
 			else:
-				plan = _calculate_new_consumption_plan(self, plan_kind)
-			if not plan and any(
-				flt(row.get("stock_qty") or row.get("quantity")) > 0 for row in self.get("items") or []
+
+				def calculate_plan():
+					return _calculate_new_consumption_plan(self, plan_kind)
+
+			validate_receipt_within_delivered(self, calculate_plan)
+			plan = calculate_plan()
+			# A manual-entry process consumes only what the user entered, possibly nothing.
+			if (
+				not plan
+				and plan_kind != "manual"
+				and any(flt(row.get("stock_qty") or row.get("quantity")) > 0 for row in self.get("items") or [])
 			):
 				frappe.throw(_empty_consumption_plan_message(self, plan_kind))
 			from essdee_yrp.fabric_grn import load_submitted_consumption_plan, populate_grn_deliverables
@@ -642,6 +654,48 @@ def _guard_source_grn_allocations(grn):
 		)
 
 
+def _set_purchase_order_row_uom(grn):
+	"""Use the linked Purchase Order row's UOM instead of the Item master's current UOM.
+
+	Item master UOMs can change after a Purchase Order is submitted. Keeping each
+	PO-linked GRN row on its PO row's UOM, stock_uom, and conversion_factor
+	preserves PO-to-GRN consistency, while unlinked rows and non-PO GRNs keep
+	base YRP's Item-master resolution.
+	"""
+	if grn.get("against") != "Purchase Order":
+		return
+	linked_rows = [
+		row
+		for row in (grn.get("items") or [])
+		if row.get("ref_docname")
+		and (not row.get("ref_doctype") or row.get("ref_doctype") == "Purchase Order Item")
+	]
+	if not linked_rows:
+		return
+
+	ref_names = list(dict.fromkeys(row.ref_docname for row in linked_rows))
+	filters = {"name": ["in", ref_names]}
+	if grn.get("against_id"):
+		filters["parent"] = grn.against_id
+	po_rows = {
+		po_row.name: po_row
+		for po_row in frappe.get_all(
+			"Purchase Order Item",
+			filters=filters,
+			fields=["name", "uom", "stock_uom", "conversion_factor"],
+			limit_page_length=0,
+		)
+	}
+	for row in linked_rows:
+		po_row = po_rows.get(row.ref_docname)
+		if not po_row or not po_row.get("uom"):
+			continue
+		row.uom = po_row.uom
+		row.stock_uom = po_row.get("stock_uom") or po_row.uom
+		row.conversion_factor = flt(po_row.get("conversion_factor")) or 1.0
+		row.stock_qty = flt(row.quantity) * flt(row.conversion_factor)
+
+
 def _set_dynamic_packing_piece_uom(grn):
 	"""Keep current dynamic output quantities in Pieces, not legacy Boxes.
 
@@ -689,6 +743,10 @@ def _new_consumption_plan_kind(grn):
 		return "folding"
 	if grn.get("cutting_laysheet"):
 		return "cutting"
+	from essdee_yrp.manual_entry_grn import is_manual_entry_grn
+
+	if is_manual_entry_grn(grn):
+		return "manual"
 	if grn.get("includes_packing"):
 		return "packing"
 
@@ -719,6 +777,10 @@ def preview_consumed_materials(grn):
 	plan_kind = _new_consumption_plan_kind(grn)
 	if not plan_kind or plan_kind == "cutting":
 		return
+	if plan_kind == "manual":
+		from essdee_yrp.manual_entry_grn import prepare_manual_entries
+
+		return prepare_manual_entries(grn)
 	from essdee_yrp.fabric_grn import populate_grn_deliverables
 
 	message_count = len(frappe.local.message_log)
@@ -740,6 +802,12 @@ def preview_consumed_materials(grn):
 
 
 def _calculate_new_consumption_plan(grn, plan_kind):
+	if plan_kind == "manual":
+		from essdee_yrp.manual_entry_grn import calculate_manual_consumption_plan
+
+		return calculate_manual_consumption_plan(
+			grn, work_order_doc=grn.flags.get("cloth_execution_locked_work_order")
+		)
 	if plan_kind == "folding":
 		from essdee_yrp.folding_lot import calculate_folding_consumption_plan
 
@@ -1537,9 +1605,10 @@ def _update_returned_deliverables(grn, *, cancel):
 			if cancel
 			else flt(deliverable.pending_quantity) + quantity
 		)
-		if pending < -QTY_TOLERANCE or pending > flt(deliverable.qty) + QTY_TOLERANCE:
+		# Over-delivery keeps pending negative, as the Delivery Challan stores it.
+		if pending > flt(deliverable.qty) + QTY_TOLERANCE:
 			frappe.throw(_("Returned pending quantity is invalid for {0}.").format(deliverable.item_variant))
-		deliverable.db_set("pending_quantity", max(pending, 0), update_modified=False)
+		deliverable.db_set("pending_quantity", flt(pending), update_modified=False)
 	_update_work_order_status(work_order.name)
 
 

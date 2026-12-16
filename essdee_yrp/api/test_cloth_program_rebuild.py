@@ -172,6 +172,39 @@ class TestClothProgramRebuild(IntegrationTestCase):
 		self.lot.reload()
 		self.assertEqual(flt(self.lot.cloth_excess_percentage), 7.5)
 
+	def _add_old_fabric(self, received=0):
+		old_cloth = _ensure_item("ZZ TEST Rebuild Old Cloth")
+		self.lot.reload()
+		self.lot.append("lot_fabric_details", {"cloth_item": old_cloth})
+		self.lot.append(
+			"lot_fabric_programs",
+			{"cloth_item": old_cloth, "dia": self.dia14, "weight": 10, "received_weight": received},
+		)
+		self.lot.save(ignore_permissions=True)
+		return old_cloth
+
+	def _lot_cloths(self, table):
+		return set(frappe.get_all(table, filters={"parent": self.lot.name}, pluck="cloth_item"))
+
+	def test_rebuild_drops_fabric_the_ipd_no_longer_uses(self):
+		old_cloth = self._add_old_fabric()
+		cloth_program.build_cloth_programs(self.lot.name, [self.selection])
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Detail"), {self.cloth})
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Program"), {self.cloth})
+		self.assertNotIn(old_cloth, self._lot_cloths("SD YRP Lot Fabric Step Ledger"))
+
+	def test_recalculate_drops_fabric_the_ipd_no_longer_uses(self):
+		self._add_old_fabric()
+		cloth_program.recalculate_cloth_program(self.lot.name)
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Detail"), {self.cloth})
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Program"), {self.cloth})
+
+	def test_rebuild_keeps_unused_fabric_with_receipts(self):
+		old_cloth = self._add_old_fabric(received=5)
+		cloth_program.build_cloth_programs(self.lot.name, [self.selection])
+		self.assertEqual(self._lot_cloths("SD YRP Lot Fabric Detail"), {self.cloth, old_cloth})
+		self.assertIn(old_cloth, self._lot_cloths("SD YRP Lot Fabric Program"))
+
 	def test_route_additions_are_not_duplicated_on_actual_dia(self):
 		self._receive()
 		frappe.db.set_value(
@@ -341,6 +374,12 @@ class TestClothProgramAddWeight(IntegrationTestCase):
 	def test_reduction_below_zero_fails_loudly(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "below 0"):
 			cloth_program.recalculate_cloth_program(self.lot.name, additions=self._add_weight(-900))
+		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
+
+	def test_reduction_for_a_cloth_no_longer_demanded_is_ignored(self):
+		additions = self._add_weight(-1)
+		additions[0]["cloth_item"] = "ZZ TEST Dropped Cloth"
+		cloth_program.recalculate_cloth_program(self.lot.name, additions=additions)
 		self.assertEqual(self._weights(), {self.dia14: 496, self.dia19: 328})
 
 	def test_zero_add_weight_clears_the_stored_additions(self):

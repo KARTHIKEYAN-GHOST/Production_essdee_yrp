@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import test from "node:test"
 import { findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
+import * as linkTarget from "../src/utils/linkTarget.js"
 
 const reportUtils = {
 	attributeValue: (row, attribute) => row.attributes?.[attribute] || "",
@@ -9,7 +11,12 @@ const reportUtils = {
 	quantity: (value) => String(value ?? ""),
 	rowColour: (row) => row.attributes?.Colour,
 }
-const mount = (file, props) => mountComponent(loadComponent(new URL(`../src/departments/cutting/reports/${file}`, import.meta.url).pathname, { "../../../components/reports/reportUtils.js": reportUtils }), props)
+const mount = (file, props) => mountComponent(loadComponent(new URL(`../src/departments/cutting/reports/${file}`, import.meta.url).pathname, {
+	"vue-router": { useRoute: () => ({ path: "/cutting/reports" }), useRouter: () => undefined },
+	"../../../components/reports/reportUtils.js": reportUtils,
+	"./reportCellLink.js": reportCellLink,
+	"../../utils/linkTarget.js": linkTarget,
+}), props)
 const classOf = (node) => String(node.props.class || "")
 const rowsOf = (root) => findNodes(root, (node) => node.type === "tr")
 const cellsOf = (row) => findNodes(row, (node) => node.type === "td")

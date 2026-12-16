@@ -1,8 +1,18 @@
+from datetime import timedelta
+
 import frappe
+from frappe.utils import getdate
 
 from essdee_yrp.finishing_allocation import web
 from essdee_yrp.finishing_allocation.test_allocation import UNITS, make_allocation, payload_rows, planned_lot
-from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, use_company_holidays
+from essdee_yrp.time_and_action.create import create_time_and_action
+from essdee_yrp.time_and_action.test_rules import DEPENDENCIES, STEPS, set_window
+from essdee_yrp.time_and_action.testing import (
+	TimeAndActionTestCase,
+	make_master,
+	use_allocation_edit_user,
+	use_company_holidays,
+)
 
 ALLOCATION = "SD YRP Finishing Allocation"
 
@@ -16,6 +26,7 @@ class TestFinishingAllocationManualStart(TimeAndActionTestCase):
 
 	def setUp(self):
 		use_company_holidays([])
+		use_allocation_edit_user()
 		self.big, self.small, self.other = planned_lot(24000), planned_lot(1200), planned_lot(6000)
 
 	def allocation(self, *extra):
@@ -86,7 +97,7 @@ class TestFinishingAllocationManualStart(TimeAndActionTestCase):
 		)
 		self.type_start(doc.name, 1, "2026-12-10")
 		view = self.save(doc.name, lambda rows: rows[1].update(quantity=1000))
-		self.assertEqual([row["planned_qty"] for row in view["rows"]], [1200, 1018, 1000])
+		self.assertEqual([row["planned_qty"] for row in view["rows"]], [1200, 1000, 1018])
 		self.assertEqual(starts(view), [("2026-12-01", True), ("2026-12-10", False), ("2026-12-12", True)])
 		merged = web.merge_back(doc.name, view["modified"], view["rows"][2]["name"])["allocation"]
 		self.assertEqual(starts(merged), [("2026-12-01", True), ("2026-12-10", False)])
@@ -100,3 +111,65 @@ class TestFinishingAllocationManualStart(TimeAndActionTestCase):
 		view = self.type_start(doc.name, 2, "2026-12-20")
 		view = web.delete_row(doc.name, view["modified"], view["rows"][0]["name"])
 		self.assertEqual(starts(view), [("2026-12-01", True), ("2026-12-20", False)])
+
+	def test_a_time_and_action_row_in_the_middle_takes_a_typed_start(self):
+		set_window(3650, 3650)
+		create_time_and_action("SD YRP Lot", self.small, make_master(STEPS, DEPENDENCIES).name, "2026-11-02")
+		doc = self.allocation()
+		view = self.type_start(doc.name, 1, "2026-12-15")
+		self.assertTrue(view["rows"][1]["time_and_action"])
+		self.assertEqual(starts(view), [("2026-12-01", True), ("2026-12-15", False), ("2026-12-15", True)])
+		self.assertEqual(starts(web.get_allocation(doc.name)), starts(view))
+
+	def test_a_dispatched_row_takes_a_typed_start_and_the_rows_below_chain_from_it(self):
+		plan = frappe.get_all(
+			"SD YRP Finishing Plan", filters={"fp_status": "Ready to Pack"}, fields=["name", "lot"], limit=1
+		)[0]
+		frappe.db.delete("SD YRP Finishing Allocation Row", {"lot": plan.lot})
+		doc = make_allocation(
+			UNITS[0], "2026-12-01", [{"lot": self.small, "target": 12000}, {"lot": plan.lot, "target": 1000}]
+		)
+		frappe.db.set_value("SD YRP Finishing Plan", plan.name, "fp_status", "Dispatched")
+		view = self.type_start(doc.name, 1, "2026-12-10")
+		dispatched = view["rows"][1]
+		end = getdate("2026-12-10") + timedelta(days=int(dispatched["duration"]))
+		self.assertTrue(dispatched["is_done"])
+		self.assertEqual((starts(view)[1], getdate(dispatched["end_date"])), (("2026-12-10", False), end))
+		view = web.add_lots(doc.name, view["modified"], frappe.as_json([{"lot": self.other, "target": 6000}]))
+		self.assertEqual(starts(view)[1:], [("2026-12-10", False), (str(end + timedelta(days=1)), True)])
+		self.assertEqual(frappe.get_doc(ALLOCATION, doc.name).rows[1].is_start_auto, 0)
+
+	def test_only_the_allocation_edit_user_types_starts_and_drags_rows(self):
+		doc = self.allocation()
+		view = self.type_start(doc.name, 1, "2026-12-10")
+		self.assertTrue(web.get_allocations()["can_edit_allocation"])
+		for user in ("someone-else@example.com", None):
+			use_allocation_edit_user(user)
+			self.assertFalse(web.get_allocations()["can_edit_allocation"])
+			self.assertRaises(frappe.PermissionError, self.type_start, doc.name, 2, "2026-12-15")
+			self.assertRaises(frappe.PermissionError, self.type_start, doc.name, 1, "")
+			self.assertRaises(
+				frappe.PermissionError,
+				web.save_allocation,
+				doc.name,
+				view["modified"],
+				start_date="2026-12-07",
+			)
+			self.assertRaises(frappe.PermissionError, self.save, doc.name, lambda rows: rows.reverse())
+			target = make_allocation(UNITS[1], "2026-12-10", [{"lot": planned_lot(6000), "target": 6000}])
+			self.assertRaises(
+				frappe.PermissionError,
+				web.move_row,
+				doc.name,
+				view["rows"][0]["name"],
+				target.name,
+				0,
+				view["modified"],
+				str(target.modified),
+			)
+			target.delete()
+		view = self.save(doc.name, lambda rows: rows[0].update(target=6000))
+		self.assertEqual(starts(view)[1], ("2026-12-10", False))
+		use_allocation_edit_user()
+		view = self.save(doc.name, lambda rows: rows.reverse())
+		self.assertEqual(starts(view)[1], ("2026-12-10", False))

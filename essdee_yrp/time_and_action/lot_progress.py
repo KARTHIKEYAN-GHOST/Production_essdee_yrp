@@ -12,13 +12,13 @@ from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics
 from essdee_yrp.time_and_action.auto_date import get_process_names
 
 WAITING_FOR_IRONING = "Waiting for Ironing"
+WAITING_FOR_SEWING = "Waiting for Sewing"
 WAITING_FOR_CUTTING = "Waiting for Cutting"
 EMBELLISHMENT_ACTION = "emblishment"
 IN_EMBELLISHMENT = "In embellishment"
 IN_CUTTING = "In cutting"
 IN_SEWING = "In sewing"
 IRONING_ONWARD_STAGES = ("In ironing", "Ready for dispatch")
-SEWING_ONWARD_STAGES = (IN_SEWING, *IRONING_ONWARD_STAGES)
 FINAL_STAGES = ("Dispatched", "Completed")
 
 
@@ -43,18 +43,20 @@ class LotProgress:
 		return reached
 
 	def get_reached_stage(self, lot: str, stage: str) -> str:
-		"""A DC to a packing Work Order or a dispatch is ironing onward, ≥ 90% sewn without one Waiting for Ironing, pieces sent to sewing In sewing; dated sewing onward needs a sewing Work Order; without one an embellishment Work Order is In embellishment."""
+		"""A DC to a packing Work Order or a dispatch is ironing onward, ≥ 90% sewn without one Waiting for Ironing, pieces sent to sewing In sewing, else dates at sewing Waiting for Sewing; dated ironing onward needs a sewing Work Order; without one an embellishment Work Order is In embellishment."""
 		if lot in self.finishing_delivered_lots or self.dispatched_pieces.get(lot):
 			return stage if stage in IRONING_ONWARD_STAGES else "In ironing"
 		if self.is_waiting_for_ironing(lot):
 			return WAITING_FOR_IRONING
 		if self.has_sewing_started(lot):
 			return IN_SEWING
+		if stage == IN_SEWING:
+			return WAITING_FOR_SEWING
 		if self.has_sewing_work_order(lot):
-			return IN_SEWING if stage in SEWING_ONWARD_STAGES else stage
+			return IN_SEWING if stage in IRONING_ONWARD_STAGES else stage
 		if self.has_embellishment_work_order(lot):
 			return IN_EMBELLISHMENT
-		return IN_CUTTING if stage in SEWING_ONWARD_STAGES else stage
+		return IN_CUTTING if stage in IRONING_ONWARD_STAGES else stage
 
 	def get_sewing_orders(self, lot: str) -> list:
 		return [

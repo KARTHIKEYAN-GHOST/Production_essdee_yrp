@@ -5,7 +5,7 @@ from essdee_yrp.cut_panel_store import web_workspace as cut_panel_store
 from essdee_yrp.fabric_store import web_workspace as fabric_store
 from essdee_yrp.merch import web_workspace as merch
 from essdee_yrp.purchase import web_capabilities as purchase
-from essdee_yrp.web_common import report_access_scope
+from essdee_yrp.web_common import permission_flags, report_access_scope
 
 # Fabric Store sections the Purchase department shows; its reports come with them.
 PURCHASE_STORE_SECTIONS = ("purchase_orders", "stock_transfers", "item_conversions")
@@ -28,6 +28,10 @@ def get_capabilities() -> dict:
 	for key in CUT_PANEL_SECTIONS:
 		if key in cut_panel_sections:
 			sections[key] = cut_panel_sections[key]
+	sections["item_attribute_values"] = {
+		"label": _("Item Attribute Value"),
+		**permission_flags("YRP Item Attribute Value", ("read", "create")),
+	}
 
 	reports = {**store_sections.get("reports", {}).get("reports", {}), **merch_capabilities["reports"]}
 	sections["reports"] = {

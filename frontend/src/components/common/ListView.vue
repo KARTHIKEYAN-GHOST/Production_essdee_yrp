@@ -571,6 +571,8 @@ const props = defineProps({
 	filters: { type: [Array, Object], default: () => [] },
 	initialAdvancedFilters: { type: Array, default: () => [] },
 	excludedFilterFields: { type: Array, default: () => [] },
+	/** Fieldnames shown as quick filters even when the DocType does not mark them In Standard Filter. */
+	quickFilterFields: { type: Array, default: () => [] },
 	defaultOrderBy: { type: String, default: "modified desc" },
 	defaultColumns: { type: Array, default: () => [] },
 	extraFields: { type: Array, default: () => [] },
@@ -693,7 +695,7 @@ const eligibleFields = computed(() => allowedFields.value.map((field) => ({
 	doctype: props.doctype,
 	link_filters: props.linkFilters[field.fieldname] ?? field.link_filters ?? "",
 	inListView: Boolean(field.in_list_view),
-	inStandardFilter: Boolean(field.in_standard_filter),
+	inStandardFilter: Boolean(field.in_standard_filter) || props.quickFilterFields.includes(field.fieldname),
 })))
 
 function isFilterableField(field) {

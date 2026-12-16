@@ -75,7 +75,8 @@ export function applyAddition(values, lot, clothItem, fabricType, colour, weight
 	if (target) target.additional_weight = Number(weight) || 0
 }
 
-const isColourRow = (row, lot, clothItem, colour) => row.lot === lot && row.cloth_item === clothItem && (row.colour || "") === rowColour(colour)
+const isClothRow = (row, lot, clothItem) => row.lot === lot && row.cloth_item === clothItem
+const isColourRow = (row, lot, clothItem, colour) => isClothRow(row, lot, clothItem) && (row.colour || "") === rowColour(colour)
 
 /** A colour column is ticked while any of its cloth program rows is selected. */
 export function isColourSelected(clothPrograms, lot, clothItem, colour) {
@@ -84,6 +85,17 @@ export function isColourSelected(clothPrograms, lot, clothItem, colour) {
 
 export function setColourSelected(values, lot, clothItem, colour, checked) {
 	for (const row of values.cloth_programs || []) if (isColourRow(row, lot, clothItem, colour)) row.selected = checked ? 1 : 0
+}
+
+/** "all", "some" or "none" of a fabric card's rows are selected. */
+export function clothSelection(clothPrograms, lot, clothItem) {
+	const rows = (clothPrograms || []).filter((row) => isClothRow(row, lot, clothItem))
+	const selected = rows.filter((row) => Number(row.selected)).length
+	return selected && selected === rows.length ? "all" : selected ? "some" : "none"
+}
+
+export function setClothSelected(values, lot, clothItem, checked) {
+	for (const row of values.cloth_programs || []) if (isClothRow(row, lot, clothItem)) row.selected = checked ? 1 : 0
 }
 
 export const rowColour = (colour) => (colour === "No Colour" ? "" : colour || "")

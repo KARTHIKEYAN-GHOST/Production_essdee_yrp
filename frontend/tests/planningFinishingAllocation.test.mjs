@@ -15,12 +15,17 @@ const rows = [
 test("columns follow the sheet: style, lot, MRP, accessory, work order, qty, remarks, target, duration, dates, freeze, status", () => {
 	const keys = ALLOCATION_COLUMNS.map((column) => column.key)
 	assert.deepEqual(keys, [
-		"handle", "idx", "lot", "style", "mrp_status", "accessory_details", "work_order", "lot_qty", "quantity", "remarks",
+		"handle", "idx", "lot", "style", "mrp_status", "accessory_details", "work_order", "planned_qty", "quantity", "remarks",
 		"target", "duration", "start_date", "end_date", "revised_dispatch_date", "frozen_dispatch_date", "status",
 	])
 	assert.deepEqual(ALLOCATION_COLUMNS.filter((column) => column.editable).map((column) => column.key), ["accessory_details", "quantity", "remarks", "target"])
-	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "lot_qty").label, "Quantity")
+	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "planned_qty").label, "Quantity")
 	assert.equal(ALLOCATION_COLUMNS.some((column) => column.key === "pending_qty"), false)
+	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
+	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
+	assert.ok(cell.includes("column.key === 'planned_qty'") && cell.includes("formatQty(row.planned_qty)"))
+	assert.ok(!cell.includes("row.lot_qty"))
+	assert.ok(table.includes('planned_qty: "is-number"'))
 })
 
 test("a focused drag handle does not hold the row order; only a focused input does", () => {
@@ -60,7 +65,8 @@ test("the Finishing Allocation tab shows the page Total as a badge like Machine 
 	assert.ok(page.includes(`@counts="finishingPending = pendingTotal($event)"`))
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	assert.ok(tab.includes('emit("counts", counts)'))
-	assert.equal(tab.match(/setCounts\(await getPendingTabCounts\(\)\)/g).length, 2)
+	assert.equal(tab.match(/setCounts\(await getPendingTabCounts\(\)\)/g).length, 1)
+	assert.ok(tab.includes("setCounts(listed?.pending_counts || null)"))
 	assert.ok(page.includes('<Tab value="leave-allocation">Leave Allocation</Tab>'))
 })
 
@@ -110,6 +116,16 @@ test("every row offers Delete; Unassigned rows, Production Orders too, get a uni
 	assert.ok(tab.includes("{ lot: lot.lot, production_order: lot.production_order, target: lastTarget(unit) }"))
 })
 
+test("deleting a unit row reloads Unassigned and the counts from the server", () => {
+	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
+	const api = readFileSync(new URL("../src/api/finishingAllocation.js", import.meta.url), "utf8")
+	const deleteRow = tab.slice(tab.indexOf("function deleteRow("), tab.indexOf("function deleteUnassignedRow("))
+	assert.ok(deleteRow.includes("const listed = await getUnassignedLots()"))
+	assert.ok(deleteRow.includes("unassigned.lots = listed?.unassigned || []"))
+	assert.ok(deleteRow.includes("setCounts(listed?.pending_counts || null)"))
+	assert.ok(api.includes("callMethod(`${WEB}.get_unassigned_lots`)"))
+})
+
 test("chip tones", () => {
 	assert.equal(mrpTone("Updated"), "success")
 	assert.equal(mrpTone("Not updated"), "danger")
@@ -145,7 +161,14 @@ test("hover card lists dates as DD-MM-YYYY", () => {
 	assert.equal(Object.fromEntries(rowCard({ ...rows[1], frozen_dispatch_date: "2026-11-30", slip: -1 }).lines.map((line) => [line.label, line.value]))["Frozen dispatch"], "30-11-2026 (−1 working day)")
 	assert.equal(lines.Duration, "0.50 days")
 	assert.equal(lines.Quantity, "6,000 · Lot qty")
+	assert.equal(lines["Lot total"], undefined)
 	assert.equal(Object.fromEntries(rowCard({ ...rows[1], is_cutting_completed: true }).lines.map((line) => [line.label, line.value])).Quantity, "6,000 · Cutting qty (cutting completed)")
+	const splitLines = Object.fromEntries(rowCard(rows[2]).lines.map((line) => [line.label, line.value]))
+	assert.equal(splitLines.Quantity, "3,000 · Lot qty")
+	assert.equal(splitLines["Lot total"], "6,000")
+	const balanceLines = Object.fromEntries(rowCard({ lot: "F0826-19", quantity: null, is_balance: true, planned_qty: 1252, lot_qty: 1752 }).lines.map((line) => [line.label, line.value]))
+	assert.equal(balanceLines.Quantity, "1,252 · Lot qty")
+	assert.equal(balanceLines["Lot total"], "1,752")
 })
 
 test("the finishing grid freezes only # by default and chosen columns first, keeps the drag handle out of the column chooser", async () => {
@@ -183,16 +206,17 @@ test("the intro helper text is gone from the Finishing Allocation tab", () => {
 	assert.ok(!source.includes("Lots per finishing unit in priority order"))
 })
 
-test("every open row's Start is typed; the first open row's sets the unit start; a new unit has no start date field", async () => {
+test("every row's Start is typed, Dispatched rows included; the first open row's sets the unit start; a new unit has no start date field; only the Allocation Edit User gets the input", async () => {
 	const { startDateRow } = await import("../src/departments/planning/time-and-action/finishing-allocation/finishingAllocation.js")
 	assert.equal(startDateRow(rows).name, "b")
 	assert.equal(startDateRow([]), null)
 	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
-	assert.ok(cell.includes("column.key === 'start_date'") && cell.includes("v-if=\"canWrite && !row.is_done\""))
+	assert.ok(cell.includes("column.key === 'start_date'") && cell.includes('<DateField v-if="canWrite && canEditAllocation" class="fa-start"'))
 	assert.ok(cell.includes("props.row.is_start_auto = props.isStartRow || !value"))
 	const tab = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/FinishingAllocationTab.vue", import.meta.url), "utf8")
 	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
 	assert.ok(!tab.includes("First start date") && !table.includes("First start date"))
+	assert.ok(tab.includes("canEditAllocation.value = Boolean(payload?.can_edit_allocation)") && table.includes(':can-edit-allocation="canEditAllocation"'))
 })
 
 test("a typed Start shows a blue dot; an auto Start does not", () => {
@@ -307,4 +331,10 @@ test("lots come in on their own: no Add lots button or dialog, and the Columns m
 	assert.doesNotMatch(unit, /Add lots/)
 	assert.doesNotMatch(tab, /AddLotsDialog/)
 	assert.doesNotMatch(columns, /Tick to show/)
+})
+
+test("only the Allocation Edit User gets the drag handles", () => {
+	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
+	assert.ok(table.includes(`<span v-if="column.key === 'handle' && canWrite && canEditAllocation && !reorderBlocked" class="fa-handle__grip" draggable="true"`))
+	assert.ok(table.includes("reorderBlockedText({ canWrite: props.canWrite && props.canEditAllocation"))
 })

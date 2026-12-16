@@ -15,6 +15,7 @@ from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.utils import get_variant_attr_details
 
 from essdee_yrp.work_order_correction import can_create_correction
+from essdee_yrp.work_order_material_receipt import can_create_material_receipt
 
 
 def _processes(process_name: str | None) -> list[str]:
@@ -91,6 +92,7 @@ def get_work_order_action_context(work_order: str) -> dict:
 		),
 		"can_recalculate_deliverables": bool(can_write and _can_recalculate_deliverables(doc, processes, ipd)),
 		"can_make_material_issue": is_open and _can_create("YRP Stock Entry"),
+		"can_create_material_receipt": is_open and can_create_material_receipt(),
 		"material_issue_warehouse": material_issue_warehouse,
 		"can_make_cutting_plan": is_open and is_cutting and _can_create("SD YRP Cutting Plan"),
 		"can_make_delivery_challan": is_open and _can_create("YRP Delivery Challan"),

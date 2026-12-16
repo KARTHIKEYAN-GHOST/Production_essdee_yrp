@@ -226,6 +226,7 @@ frappe.ui.form.on("SD YRP Cutting Plan", {
         }
         add_change_approval_grammage_button(frm)
 		add_lot_transfer_button(frm)
+		add_verify_button(frm)
 		if (!frm.is_new()) {
 			frm.print_panel_summary = new frappe.production.ui.RecutPrintPanelView(frm.fields_dict['print_panel_html'].wrapper)
 			frm.print_panel_summary.load_data('Print Panel')
@@ -328,6 +329,33 @@ function remove_cancelled_cutting_plan_actions(frm) {
 	frm.remove_custom_button("Fetch and Calculate")
 	frm.remove_custom_button("Get or Update Completed")
 	frm.remove_custom_button("SD YRP Recut and Print Panel")
+}
+
+function add_verify_button(frm) {
+	if (frm.is_new() || !frm.doc.__onload?.can_verify) {
+		return;
+	}
+	frm.add_custom_button(__("Verify"), () => {
+		const dialog = new frappe.ui.Dialog({
+			title: __("Verify Cutting Plan {0}?", [frm.doc.name]),
+			fields: [{ fieldname: "comments", fieldtype: "Small Text", label: __("Comments") }],
+			primary_action_label: __("Verify"),
+			secondary_action_label: __("Cancel"),
+			secondary_action: () => dialog.hide(),
+			primary_action(values) {
+				frappe.call({
+					method: "essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan.verify_cutting_plan",
+					args: { cutting_plan: frm.doc.name, comments: values.comments || "" },
+					freeze: true,
+					callback() {
+						dialog.hide();
+						frm.reload_doc();
+					},
+				});
+			},
+		});
+		dialog.show();
+	});
 }
 
 function add_change_approval_grammage_button(frm) {

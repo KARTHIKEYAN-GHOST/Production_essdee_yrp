@@ -28,6 +28,7 @@ test("Lot Cut Quantity offers Copy Report and Print", async () => {
 		"../../departments/cutting/CuttingCompletedReport.vue": () => null,
 		"../../departments/cutting/cuttingCompletedReport.js": { normaliseCompletedGroups: () => [] },
 		"../../departments/cutting/reports/AsyncLinkMultiSelect.vue": () => null,
+		"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
 		"./ReportShell.vue": Vue.defineComponent({
 			props: { copyable: { type: Boolean, default: false }, printable: { type: Boolean, default: false } },
 			setup: props => { shellProps.push(props); return () => null },

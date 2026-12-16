@@ -247,6 +247,7 @@ export const LOTWISE_COMPUTED_FIELDS = [
 	"profit",
 	"profit_percent",
 	"profit_percent_markdown",
+	"per_piece_totals",
 ]
 
 const LOTWISE_COMPUTED_COLUMNS = {

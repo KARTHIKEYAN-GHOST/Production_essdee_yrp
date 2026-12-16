@@ -13,6 +13,8 @@
   "naming_series",
   "cutting_start_date",
   "cp_status",
+  "verification_status",
+  "verification_comments",
   "version",
   "no_of_colours",
   "column_break_nvaz",
@@ -330,6 +332,25 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
+   "default": "Not Verified",
+   "fieldname": "verification_status",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Verification Status",
+   "no_copy": 1,
+   "options": "Not Verified\nVerified",
+   "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "verification_comments",
+   "fieldtype": "Small Text",
+   "label": "Verification Comments",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "print_panel_html",
    "fieldtype": "HTML",
    "label": "Print Panel HTML"
@@ -361,7 +382,7 @@
    "link_fieldname": "cutting_plan"
   }
  ],
- "modified": "2026-10-24 19:00:00.000000",
+ "modified": "2026-12-11 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Cutting Plan",

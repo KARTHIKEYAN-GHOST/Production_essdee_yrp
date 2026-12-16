@@ -4,12 +4,13 @@
 			<template #filters>
 				<LinkField v-model="filters.lot" doctype="SD YRP Lot" label="Lot" required :show-open-button="false" show-clear />
 				<LinkField v-model="filters.process" doctype="YRP Process" label="Process" required :show-open-button="false" show-clear />
+				<LinkField v-model="filters.supplier" doctype="Supplier" label="Supplier" :show-open-button="false" show-clear />
 				<small v-if="hint" class="erp-help-text" role="status">{{ hint }}</small>
 			</template>
 			<template #status><ReportRunStatus :state="state" :job="job" :generated-at="generatedAt" :tracking-started-at="trackingStartedAt" :show-generated="reused" :error="reportError" @rebuild="rebuild" /></template>
 			
-			<h3 v-if="payload?.summary?.item">Item: {{ payload.summary.item }}</h3>
-			<PlanningReportTable title="In-house Quantity" :columns="columns" :rows="rows" :cell-tone="(column, row) => row.tones?.[column.fieldname] || ''" :cell-align="cellAlign" :formatted-cell="formattedCell" :cell-span="cellSpan" />
+			<h3 v-if="payload?.summary?.item">Item: <ReportDocumentLink doctype="Item" :name="payload.summary.item" /></h3>
+			<PlanningReportTable title="In-house Quantity" :columns="columns" :rows="rows" :cell-tone="(column, row) => row.tones?.[column.fieldname] || ''" :cell-align="cellAlign" :formatted-cell="formattedCell" :cell-span="cellSpan" :cell-document="cellDocument" />
 		</ReportShell>
 
 	</section>
@@ -19,6 +20,7 @@
 import Button from "primevue/button"
 import { computed, reactive, watch } from "vue"
 import { useRoute } from "vue-router"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import ReportRunStatus from "../../../components/reports/ReportRunStatus.vue"
 import { useWebReport } from "../../../composables/useWebReport.js"
@@ -28,7 +30,7 @@ import LinkField from "../../../components/common/LinkField.vue"
 import { quantityHint, quantityDeepLink, populatedFilters } from "./productionReportFilters.js"
 import { blockCellSpan, blockSpans } from "./inhouseQuantityBlocks.js"
 
-function defaultFilters() { return { lot: "", process: "" } }
+function defaultFilters() { return { lot: "", process: "", supplier: "" } }
 const filters = reactive(defaultFilters())
 const hint = computed(() => quantityHint(filters))
 const {
@@ -38,6 +40,9 @@ const {
 } = useWebReport({ reportKey: "planning-inhouse-quantity" })
 const { columns, rows, cellAlign, formattedCell } = usePlanningQuantityColumns("planning-inhouse-quantity", sourceColumns, sourceRows)
 const cellSpan = computed(() => blockCellSpan(blockSpans(rows.value)))
+const cellDocument = (column, row) => column.fieldname === "supplier" && !row.is_total_row && row.supplier_id
+	? { doctype: "Supplier", name: row.supplier_id, label: row.supplier || row.supplier_id }
+	: null
 
 function requestFilters() { return populatedFilters(filters) }
 function generate() { if (!hint.value) return generateReport(requestFilters()) }

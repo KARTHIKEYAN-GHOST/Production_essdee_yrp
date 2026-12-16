@@ -12,9 +12,9 @@
 	</span>
 	<span v-else-if="column.key === 'mrp_status'" class="fa-chip" :class="`fa-chip--${mrpTone(row.mrp_status)}`">{{ row.mrp_status }}</span>
 	<template v-else-if="column.key === 'work_order'"><DocumentLink v-if="row.work_order" doctype="YRP Work Order" :name="row.work_order" /><span v-else class="fa-muted">Not raised</span></template>
-	<span v-else-if="column.key === 'lot_qty'" :class="{ 'is-excess': row.split_excess }">{{ formatQty(row.lot_qty) }}</span>
+	<span v-else-if="column.key === 'planned_qty'" :class="{ 'is-excess': row.split_excess }">{{ formatQty(row.planned_qty) }}</span>
 	<span v-else-if="column.key === 'start_date'" class="fa-start-cell">
-		<DateField v-if="canWrite && !row.is_done" class="fa-start" :model-value="row.start_date || ''" :aria-label="`Start of ${rowName(row)}`" :show-button-bar="false" @update:model-value="typedStart" />
+		<DateField v-if="canWrite && canEditAllocation" class="fa-start" :model-value="row.start_date || ''" :aria-label="`Start of ${rowName(row)}`" :show-button-bar="false" @update:model-value="typedStart" />
 		<template v-else>{{ formatDisplayDate(row.start_date) }}</template>
 		<span v-if="row.is_start_auto === false" class="fa-typed-dot" aria-hidden="true" />
 	</span>
@@ -46,13 +46,14 @@ import DocumentLink from "../../../../components/common/DocumentLink.vue"
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
 import { formatDuration, formatQty, isSplitRow, mrpTone, rowName, slipText, slipTone, statusTone } from "./finishingAllocation.js"
 
-/** Content of one Finishing Allocation cell; editable inputs write the row in place and emit `edited` (a target only when above zero); an open row's typed Start stays on the row and shows a blue dot (`edited`; cleared goes back to auto), except the first open row's, which is the unit's first start date (`start-date`); a split Lot's row offers Merge back (`merge`); every row offers Delete (`delete`). */
+/** Content of one Finishing Allocation cell; editable inputs write the row in place and emit `edited` (a target only when above zero); every row's typed Start, Dispatched rows included, stays on the row (the Allocation Edit User's alone, `canEditAllocation`) and shows a blue dot (`edited`; cleared goes back to auto), except the first open row's, which is the unit's first start date (`start-date`); a split Lot's row offers Merge back (`merge`); every row offers Delete (`delete`). */
 const props = defineProps({
 	column: { type: Object, required: true },
 	row: { type: Object, required: true },
 	position: { type: Number, default: 0 },
 	warning: { type: String, default: "" },
 	canWrite: { type: Boolean, default: false },
+	canEditAllocation: { type: Boolean, default: false },
 	isStartRow: { type: Boolean, default: false },
 })
 const emit = defineEmits(["edited", "start-date", "merge", "merge-hover", "merge-leave", "delete"])

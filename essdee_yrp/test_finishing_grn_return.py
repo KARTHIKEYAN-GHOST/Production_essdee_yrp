@@ -82,6 +82,44 @@ class TestFinishingGRNReturn(IntegrationTestCase):
 
 		self.assertEqual(deliverable.pending_quantity, 4)
 
+	def test_return_on_over_delivered_deliverable_keeps_negative_pending(self):
+		deliverable = _deliverable(qty=100, pending_quantity=-2)
+		work_order = _doc(name="WO-1", deliverables=[deliverable])
+		grn = _doc(against_id="WO-1", items=[_row(quantity=1)])
+
+		with (
+			patch(
+				"essdee_yrp.overrides.goods_received_note.frappe.get_doc",
+				return_value=work_order,
+			),
+			patch("essdee_yrp.overrides.goods_received_note._update_work_order_status"),
+		):
+			_validate_return_quantities(grn)
+			_update_returned_deliverables(grn, cancel=False)
+			self.assertEqual(deliverable.pending_quantity, -1)
+			_update_returned_deliverables(grn, cancel=True)
+
+		self.assertEqual(deliverable.pending_quantity, -2)
+
+	def test_return_more_than_delivered_is_rejected(self):
+		deliverable = _deliverable(qty=100, pending_quantity=-2)
+		work_order = _doc(name="WO-1", deliverables=[deliverable])
+		grn = _doc(against_id="WO-1", items=[_row(quantity=103)])
+
+		with (
+			patch(
+				"essdee_yrp.overrides.goods_received_note.frappe.get_doc",
+				return_value=work_order,
+			),
+			patch("essdee_yrp.overrides.goods_received_note._update_work_order_status"),
+		):
+			with self.assertRaisesRegex(frappe.ValidationError, "exceeds delivered qty 102"):
+				_validate_return_quantities(grn)
+			with self.assertRaisesRegex(frappe.ValidationError, "Returned pending quantity is invalid"):
+				_update_returned_deliverables(grn, cancel=False)
+
+		self.assertEqual(deliverable.pending_quantity, -2)
+
 	@patch(
 		"essdee_yrp.overrides.goods_received_note.get_last_sle_rate",
 		return_value=(25, True),

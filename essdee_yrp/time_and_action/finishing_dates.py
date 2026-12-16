@@ -1,9 +1,12 @@
 """Auto actual dates for the Ironing + Packing and Dispatch actions from a Finishing Plan's GRNs and dispatches."""
 
+from collections import defaultdict
 from datetime import date
 
 import frappe
 from frappe.utils import flt, getdate
+from yrp import attribute_links as attribute_db
+from yrp.utils import get_variant_attr_details, update_if_string_instance
 
 from essdee_yrp.finishing.packing import get_finishing_packing_summary
 from essdee_yrp.finishing.status import get_finishing_plan_total_cutting, get_set_item_parts_count
@@ -16,6 +19,7 @@ from essdee_yrp.time_and_action.auto_date import (
 
 DISPATCH_ACTION = "DISPATCH"
 GOODS_RECEIVED_NOTE = "YRP Goods Received Note"
+PLAN_DISPATCH = "SD YRP Finishing Plan Dispatch"
 
 
 def apply_finishing_plan(finishing_doc, cancelled_on=None) -> None:
@@ -44,12 +48,13 @@ def get_keep_before(dates: dict, cancelled_on) -> dict:
 
 def get_finishing_actual_dates(finishing_doc, percentage: float) -> dict:
 	"""{action: date or None}: packing actions from the GRN behind Dispatched, Dispatch from the dispatches."""
-	dispatches = get_dispatches(finishing_doc)
+	logs = get_dispatch_logs(finishing_doc)
+	dispatches = [(getdate(row.actual_date), flt(row.dispatch_pieces)) for row in logs]
 	dispatched_on = get_threshold_date(
 		dispatches, get_finishing_plan_total_cutting(finishing_doc), get_dispatched_percentage()
 	)
 	packing_date = get_packing_date(finishing_doc, dispatched_on)
-	dispatch_date = get_threshold_date(dispatches, get_packed_pieces(finishing_doc), percentage)
+	dispatch_date = get_dispatch_date(finishing_doc, logs, percentage)
 	process_names = get_process_names(
 		frappe.db.get_value("YRP Work Order", finishing_doc.work_order, "process_name")
 	)
@@ -64,15 +69,88 @@ def get_dispatched_percentage() -> float:
 	return flt(frappe.db.get_single_value("SD YRP MRP Settings", "partially_dispatched_percentage"))
 
 
-def get_dispatches(finishing_doc) -> list[tuple]:
-	"""[(actual date, pieces)] of the plan's live dispatches, in actual date order."""
+def get_dispatch_logs(finishing_doc) -> list:
+	"""The plan's live dispatch logs, in actual date order."""
 	logs = [
 		row
 		for row in finishing_doc.get("finishing_plan_dispatch_logs") or []
 		if not row.cancelled and row.actual_date
 	]
 	logs.sort(key=lambda row: (getdate(row.actual_date), str(row.posting_time or ""), row.idx or 0))
-	return [(getdate(row.actual_date), flt(row.dispatch_pieces)) for row in logs]
+	return logs
+
+
+def get_dispatch_date(finishing_doc, logs: list, percentage: float):
+	"""Date of the first dispatch after which every size has dispatched `percentage` % of its cut."""
+	size_of = get_size_of(finishing_doc)
+	parts_count = get_set_item_parts_count(finishing_doc)
+	cut_by_size = defaultdict(float)
+	for row in finishing_doc.get("finishing_plan_details") or []:
+		cut_by_size[size_of(row.item_variant)] += flt(row.cutting_qty)
+	size_dispatches = [
+		(
+			getdate(log.actual_date),
+			{
+				size: pieces * parts_count
+				for size, pieces in get_dispatched_sizes(finishing_doc, log, size_of).items()
+			},
+		)
+		for log in logs
+	]
+	return get_size_threshold_date(size_dispatches, cut_by_size, percentage)
+
+
+def get_size_of(finishing_doc):
+	"""Item variant → its primary (size) attribute value for the plan's production detail."""
+	production_detail = finishing_doc.production_detail or frappe.db.get_value(
+		"SD YRP Lot", finishing_doc.lot, "production_detail"
+	)
+	primary = attribute_db.get_value(
+		"YRP Item Production Detail", production_detail, "primary_item_attribute"
+	)
+	return lambda item_variant: get_variant_attr_details(item_variant).get(primary, "")
+
+
+def get_dispatched_sizes(finishing_doc, log, size_of) -> dict:
+	"""{size: pieces} one dispatch log moved out of the plan, as the dispatch snapshot counts them.
+
+	Packing batches carry pieces per size; legacy rows are boxes of `pieces_per_box`.
+	"""
+	batches = update_if_string_instance(
+		frappe.db.get_value("YRP Stock Entry", log.stock_entry, "packing_batch_dispatch_json")
+	)
+	result = defaultdict(float)
+	for batch in batches or []:
+		if batch.get("finishing_plan", finishing_doc.name) != finishing_doc.name:
+			continue
+		for size, pieces in (update_if_string_instance(batch.get("size_pieces")) or {}).items():
+			result[size] += flt(pieces)
+	for item_variant, boxes in get_legacy_dispatch_rows(finishing_doc, log, has_batches=bool(batches)):
+		result[size_of(item_variant)] += flt(boxes) * flt(finishing_doc.pieces_per_box)
+	return dict(result)
+
+
+def get_legacy_dispatch_rows(finishing_doc, log, has_batches: bool) -> list[tuple]:
+	"""[(item variant, boxes)] the log dispatched outside packing batches."""
+	if log.source_doctype == PLAN_DISPATCH:
+		rows = frappe.get_all(
+			"SD YRP Finishing Plan Dispatch Item",
+			filters={
+				"parenttype": PLAN_DISPATCH,
+				"parent": log.source_name,
+				"against_id": finishing_doc.name,
+			},
+			fields=["item_variant", "quantity", "packing_source"],
+		)
+		return [(row.item_variant, row.quantity) for row in rows if row.packing_source != "batch"]
+	if has_batches:
+		return []
+	return frappe.get_all(
+		"YRP Stock Entry Detail",
+		filters={"parenttype": "YRP Stock Entry", "parent": log.stock_entry},
+		fields=["item", "qty"],
+		as_list=True,
+	)
 
 
 def get_threshold_date(dispatches: list[tuple], base_quantity: float, percentage: float):
@@ -84,6 +162,20 @@ def get_threshold_date(dispatches: list[tuple], base_quantity: float, percentage
 	for posting_date, pieces in dispatches:
 		total += pieces
 		if total > 0 and total >= required - 1e-6:
+			return posting_date
+	return None
+
+
+def get_size_threshold_date(size_dispatches: list[tuple], cut_by_size: dict, percentage: float):
+	"""Date of the first dispatch at which every size with a cut has `percentage` % of it dispatched."""
+	required = {size: flt(cut) * flt(percentage) / 100 for size, cut in cut_by_size.items() if flt(cut) > 0}
+	if not required:
+		return None
+	totals = defaultdict(float)
+	for posting_date, sizes in size_dispatches:
+		for size, pieces in sizes.items():
+			totals[size] += flt(pieces)
+		if all(totals[size] > 0 and totals[size] >= needed - 1e-6 for size, needed in required.items()):
 			return posting_date
 	return None
 

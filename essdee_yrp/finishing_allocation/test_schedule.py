@@ -139,6 +139,18 @@ class TestScheduleRows(TestCase):
 			[("2026-12-01", "2026-12-01"), ("2026-12-01", "2026-12-03")],
 		)
 
+	def test_typed_start_on_a_done_row_moves_it_and_the_rows_below_chain_from_it(self):
+		done = ScheduleRow(
+			2000, 1000, True, getdate("2026-10-01"), getdate("2026-10-03"), getdate("2026-12-10")
+		)
+		results = schedule_rows(
+			[ScheduleRow(1000, 1000), done, ScheduleRow(500, 1000)], getdate("2026-12-01"), calendar()
+		)
+		self.assertEqual(
+			dates(results),
+			[("2026-12-01", "2026-12-02"), ("2026-12-10", "2026-12-12"), ("2026-12-14", "2026-12-14")],
+		)
+
 	def test_done_rows_before_the_first_start_keep_their_dates_and_do_not_chain(self):
 		done = ScheduleRow(
 			9000,

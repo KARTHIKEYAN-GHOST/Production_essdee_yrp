@@ -50,6 +50,8 @@ NO_COPY_FIELDS = {
 	"SD YRP Lot": ("status", "last_calculated_time", "is_transferred", "transferred_lot", "has_transferred"),
 	"SD YRP Cutting Plan": (
 		"cp_status",
+		"verification_status",
+		"verification_comments",
 		"open_status",
 		"no_of_colours_completed",
 		"completed_items_json",

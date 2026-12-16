@@ -21,6 +21,7 @@
 						@select="selectedCloths[lot.lot] = $event"
 						@addition="(...args) => emit('addition', lot.lot, ...args)"
 						@selection="(...args) => emit('selection', lot.lot, ...args)"
+						@cloth-selection="(...args) => emit('cloth-selection', lot.lot, ...args)"
 					/>
 				</TabPanel>
 				<TabPanel :value="SUMMARY_TAB">
@@ -56,7 +57,7 @@ const props = defineProps({
 	updating: Boolean,
 	previewError: { type: String, default: "" },
 })
-const emit = defineEmits(["addition", "selection"])
+const emit = defineEmits(["addition", "selection", "cloth-selection"])
 const activeTab = ref("")
 const selectedCloths = reactive({})
 watch(() => props.lots.map((row) => row.lot), (names) => {

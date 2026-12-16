@@ -1,23 +1,34 @@
 <template>
 	<div class="pmr-lot-program">
 		<div class="pmr-fabrics" role="listbox" :aria-label="`Fabrics of ${lot.lot}`">
-			<button
+			<div
 				v-for="table in tables"
 				:key="table.cloth_item"
-				type="button"
 				role="option"
+				tabindex="0"
 				class="pmr-fabric"
 				:class="{ 'pmr-fabric--active': table.cloth_item === selected?.cloth_item }"
 				:aria-selected="table.cloth_item === selected?.cloth_item"
 				@click="emit('select', table.cloth_item)"
+				@keydown.enter.self.prevent="emit('select', table.cloth_item)"
+				@keydown.space.self.prevent="emit('select', table.cloth_item)"
 			>
 				<strong>{{ table.cloth_item }}</strong>
 				<span class="pmr-fabric__meta">{{ fabricMeta(table) }}</span>
 				<span class="pmr-fabric__figures">
-					<span>{{ formatKg(table.total) }} Kg</span>
+					<label class="pmr-fabric__pick" @click.stop>
+						<Checkbox
+							:model-value="clothSelection(clothPrograms, lot.lot, table.cloth_item) === 'all'"
+							:indeterminate="clothSelection(clothPrograms, lot.lot, table.cloth_item) === 'some'"
+							binary
+							:disabled="!editable"
+							:aria-label="`Select all ${table.cloth_item}`"
+							@update:model-value="emit('cloth-selection', table.cloth_item, $event)"
+						/>{{ formatKg(table.total) }} Kg
+					</label>
 					<span :class="clothAddition(table) ? 'pmr-fabric__add' : 'pmr-fabric__meta'">Add {{ formatSignedKg(clothAddition(table)) }}</span>
 				</span>
-			</button>
+			</div>
 		</div>
 		<PoMaterialRequestMatrix v-if="selected" :table="selected" :lot="lot.lot" :cloth-programs="clothPrograms" :editable="editable" @addition="(...args) => emit('addition', ...args)" @selection="(...args) => emit('selection', ...args)" />
 		<p v-else class="pmr-lot-program__empty">No cloth program.</p>
@@ -32,10 +43,11 @@
 </template>
 
 <script setup>
+import Checkbox from "primevue/checkbox"
 import { computed } from "vue"
 import PoMaterialRequestMatrix from "./PoMaterialRequestMatrix.vue"
 import PoMaterialRequestYarnTable from "./PoMaterialRequestYarnTable.vue"
-import { formatKg, formatSignedKg } from "./poMaterialRequestViews.js"
+import { clothSelection, formatKg, formatSignedKg } from "./poMaterialRequestViews.js"
 
 const props = defineProps({
 	lot: { type: Object, required: true },
@@ -46,7 +58,7 @@ const props = defineProps({
 	editable: Boolean,
 	dirty: Boolean,
 })
-const emit = defineEmits(["select", "addition", "selection"])
+const emit = defineEmits(["select", "addition", "selection", "cloth-selection"])
 const tables = computed(() => props.preview?.tables || [])
 const selected = computed(() => tables.value.find((table) => table.cloth_item === props.selectedCloth) || tables.value[0])
 const lotRows = computed(() => props.clothPrograms.filter((row) => row.lot === props.lot.lot))
@@ -70,6 +82,7 @@ function fabricMeta(table) {
 .pmr-fabric__meta { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 .pmr-fabric__figures { display: flex; justify-content: space-between; gap: var(--erp-space-2); font-size: var(--erp-font-size-table); font-weight: 600; font-variant-numeric: tabular-nums; }
 .pmr-fabric__add { color: var(--erp-accent-ink); }
+.pmr-fabric__pick { display: inline-flex; align-items: center; gap: var(--erp-space-2); cursor: pointer; }
 .pmr-lot-program__empty { color: var(--erp-text-muted); text-align: center; padding: var(--erp-space-6); }
 .pmr-lot-program__totals { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 18px; margin: 10px 0 var(--erp-space-1); font-size: var(--erp-font-size-table); }
 .pmr-lot-program__yarn-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--erp-space-2); margin: var(--erp-space-5) 0 var(--erp-space-2); font-size: var(--erp-font-size-body); }

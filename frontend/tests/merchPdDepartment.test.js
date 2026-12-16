@@ -56,12 +56,12 @@ test("the department combines Merch, Purchase and PD sections in the registry", 
 		lots: ["/merch-pd/lots", "/merch/lots", "/purchase/lots"],
 		item_production_details: ["/merch/item-production-details"],
 		purchase_orders: ["/purchase/purchase-orders"],
-		bill_tracking: ["/merch/bill-tracking", "/purchase/bill-tracking"],
+		bill_tracking: ["/merch/bill-tracking", "/purchase/bill-tracking", "/purchase/purchase-invoices"],
 		lotwise_item_profits: ["/pd/lotwise-item-profits"],
 		po_material_requests: ["/merch-pd/po-material-requests", "/merch/po-material-requests", "/purchase/po-material-requests"],
 		work_order_assignments: ["/merch-pd/work-order-assignments"],
 	})
-	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 23, "other combined departments keep every section")
+	assert.equal(Object.keys(getWorkspacePaths(departments.find((item) => item.key === "merch-purchase"))).length, 24, "other combined departments keep every section")
 	assert.deepEqual(locked.workspaces, workspaces)
 })
 

@@ -1318,6 +1318,7 @@ def build_cloth_programs(lot, selections, modified=None, excess_percentage=0):
 	if not built:
 		frappe.throw(_("No selected cloth matches the lot's cloth demand."))
 
+	drop_unused_fabrics(lot_doc, by_cloth)
 	lot_doc.cloth_excess_percentage = excess_percentage
 	route_additions = _store_program_additions(lot_doc, excess_percentage)
 	_update_cloth_program_quantities(lot_doc, payload, excess_percentage, route_additions)
@@ -1425,6 +1426,7 @@ def recalculate_cloth_program(lot, modified=None, additions=None, excess_percent
 				_("Cloth {0} requires its existing cloth IPD before recalculation.").format(cloth)
 			)
 		payload.setdefault(cloth, {})[(dia, colour)] = flt(kg)
+	drop_unused_fabrics(lot_doc, payload)
 	excess = flt(lot_doc.get("cloth_excess_percentage"))
 	route_additions = _store_program_additions(lot_doc, excess)
 	_update_cloth_program_quantities(lot_doc, payload, excess, route_additions)
@@ -1437,6 +1439,37 @@ def recalculate_cloth_program(lot, modified=None, additions=None, excess_percent
 	if errors:
 		frappe.throw(_("Cloth Program could not be recalculated for: {0}").format(", ".join(errors)))
 	return {"cloths_recalculated": len(payload)}
+
+
+UNUSED_FABRIC_LEDGERS = (
+	("lot_fabric_step_ledger", "SD YRP Lot Fabric Step Ledger"),
+	("lot_colour_programs", "SD YRP Lot Fabric Colour Program"),
+)
+
+
+def drop_unused_fabrics(lot_doc, demanded_cloths):
+	"""Remove fabrics the garment IPD no longer uses, unless receipts are tracked on them."""
+	tables = ("lot_fabric_programs", *(table for table, _doctype in UNUSED_FABRIC_LEDGERS))
+	received = {
+		row.cloth_item
+		for table in tables
+		for row in lot_doc.get(table) or []
+		if flt(row.get("received_weight")) or flt(row.get("compacted_weight"))
+	}
+	unused = {
+		row.cloth_item
+		for row in lot_doc.get("lot_fabric_details") or []
+		if row.cloth_item not in demanded_cloths and row.cloth_item not in received
+	}
+	if not unused:
+		return
+	# Ledgers are reloaded from the DB on save, so delete their rows there.
+	for table, doctype in UNUSED_FABRIC_LEDGERS:
+		for row in lot_doc.get(table) or []:
+			if row.cloth_item in unused:
+				frappe.delete_doc(doctype, row.name, ignore_permissions=True, force=True)
+	for table in ("lot_fabric_details", *tables):
+		lot_doc.set(table, [row for row in lot_doc.get(table) or [] if row.cloth_item not in unused])
 
 
 def _store_program_additions(lot_doc, excess_percentage):

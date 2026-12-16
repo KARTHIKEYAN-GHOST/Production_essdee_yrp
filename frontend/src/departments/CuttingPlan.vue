@@ -85,6 +85,7 @@
 					<DocumentShortcuts :busy="workspaceLoading || Boolean(lifecycleBusy)" :can-cancel="currentDocument?.docstatus === 1 && Boolean(editorProbe?.permissions?.can_cancel)" cancel-confirms @cancel="requestLifecycleAction('cancel')" />
 					<Button v-if="currentDocument?.docstatus === 1 && editorProbe?.permissions?.can_cancel" label="Cancel" :title="withShortcutHint('Cancel', 'cancel')" icon="pi pi-ban" severity="danger" outlined :disabled="workspaceLoading || Boolean(lifecycleBusy)" @click="requestLifecycleAction('cancel')" />
 					<Button v-if="currentDocument?.docstatus === 2 && editorProbe?.permissions?.can_amend" label="Amend" icon="pi pi-copy" severity="secondary" outlined :disabled="workspaceLoading || Boolean(lifecycleBusy)" @click="requestLifecycleAction('amend')" />
+					<CuttingPlanVerifyButton :name="doc.name" :can-verify="Boolean(workspaceData.permissions?.can_verify)" :disabled="workspaceLoading" @verified="refreshPage" />
 					<CuttingPlanActions
 						:doc="doc"
 						:data="workspaceData"
@@ -163,6 +164,7 @@ import CuttingPlanActions from "./cutting/CuttingPlanActions.vue"
 import DocumentPrintButton from "./cutting/DocumentPrintButton.vue"
 import CuttingPlanSidebar from "./cutting/CuttingPlanSidebar.vue"
 import CuttingPlanTabs from "./cutting/CuttingPlanTabs.vue"
+import CuttingPlanVerifyButton from "./cutting/CuttingPlanVerifyButton.vue"
 import CuttingPlanEditor from "./cutting/plan/CuttingPlanEditor.vue"
 import { PLANNING_ROUTES } from "./planning/planningViews.js"
 

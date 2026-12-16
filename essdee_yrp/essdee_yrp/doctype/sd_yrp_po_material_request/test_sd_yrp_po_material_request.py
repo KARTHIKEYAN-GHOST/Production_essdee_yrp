@@ -89,7 +89,7 @@ class TestSDYRPPOMaterialRequest(IntegrationTestCase):
 		cloth_program.build_cloth_programs(lot.name, [selection])
 		return lot.reload()
 
-	def _request(self, *lots):
+	def _fetched_request(self, *lots):
 		doc = frappe.get_doc(
 			{
 				"doctype": "SD YRP PO Material Request",
@@ -97,6 +97,13 @@ class TestSDYRPPOMaterialRequest(IntegrationTestCase):
 			}
 		)
 		doc.fetch_yarns()
+		return doc
+
+	def _request(self, *lots):
+		doc = self._fetched_request(*lots)
+		for row in doc.cloth_programs:
+			row.selected = 1
+		doc.set_yarns()
 		return doc
 
 	def _yarns(self, doc):
@@ -212,9 +219,17 @@ class TestSDYRPPOMaterialRequest(IntegrationTestCase):
 			if row.lot == lot.name and row.colour == colour:
 				row.selected = 0
 
-	def test_fetch_yarns_ticks_every_colour(self):
-		doc = self._request(self.lot_a, self.lot_b)
-		self.assertEqual({row.selected for row in doc.cloth_programs}, {1})
+	def test_fetch_yarns_ticks_no_colour(self):
+		doc = self._fetched_request(self.lot_a, self.lot_b)
+		self.assertEqual({row.selected for row in doc.cloth_programs}, {0})
+		self.assertEqual(self._yarns(doc), {})
+
+	def test_lot_added_after_fetch_starts_unticked(self):
+		doc = self._request(self.lot_a)
+		doc.append("lots", {"lot": self.lot_b.name})
+		doc.validate()
+		self.assertEqual({row.selected for row in doc.cloth_programs if row.lot == self.lot_b.name}, {0})
+		self.assertEqual({row.selected for row in doc.cloth_programs if row.lot == self.lot_a.name}, {1})
 
 	def test_unticked_colour_is_left_out_of_yarn_and_purchase_order(self):
 		doc = self._request(self.lot_a, self.lot_b)

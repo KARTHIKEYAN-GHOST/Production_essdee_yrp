@@ -24,18 +24,30 @@
 
 <script setup>
 import Button from "primevue/button"
-import { ref } from "vue"
+import { ref, watch } from "vue"
+import { useRoute } from "vue-router"
 
 import ListView from "../../../components/common/ListView.vue"
 import { takeNewDocumentDefaults } from "../../../utils/newDocumentDefaults.js"
 import ItemConversionDialog from "./ItemConversionDialog.vue"
 
 const props = defineProps({ capability: { type: Object, required: true } })
+const route = useRoute()
 
 const listView = ref(null)
 const documentVisible = ref(false)
 const selectedName = ref("")
 const newDefaults = ref({})
+let lastOpenedQuery = ""
+
+watch(() => route?.query?.name, (raw) => {
+	const name = String(Array.isArray(raw) ? raw[0] || "" : raw || "").trim()
+	if (!name || name === lastOpenedQuery) return
+	lastOpenedQuery = name
+	newDefaults.value = {}
+	selectedName.value = name
+	documentVisible.value = true
+}, { immediate: true })
 
 function createDocument() {
 	newDefaults.value = takeNewDocumentDefaults(props.capability.doctype)

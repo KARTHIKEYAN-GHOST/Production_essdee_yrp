@@ -61,7 +61,7 @@ def schedule_rows(rows: list[ScheduleRow], start_date, calendar: HolidayCalendar
 	The first open row starts on `start_date`. A later row starts on the
 	previous row's end date when that row took under a day, else on WORKDAY.INTL(previous end, 1).
 	Done rows keep their dates and, when they end on or after `start_date`, chain too. A row with a typed Start
-	(`fixed_start`) keeps it, and the rows below chain from it.
+	(`fixed_start`), Done or open, keeps it, ends `duration` later, and the rows below chain from it.
 	Without `start_date` every open row above the first typed Start stays undated."""
 	first_start = getdate(start_date) if start_date else None
 	previous_end, previous_duration = None, 0.0
@@ -70,7 +70,7 @@ def schedule_rows(rows: list[ScheduleRow], start_date, calendar: HolidayCalendar
 		if not row.target or row.target <= 0:
 			raise ValueError("Target must be greater than zero")
 		duration = (row.planned_qty or 0) / row.target
-		if row.is_done:
+		if row.is_done and row.start_date and not row.fixed_start:
 			results.append(ScheduledRow(duration, row.start_date, row.end_date))
 			if first_start and row.end_date and getdate(row.end_date) >= first_start:
 				previous_end, previous_duration = getdate(row.end_date), duration

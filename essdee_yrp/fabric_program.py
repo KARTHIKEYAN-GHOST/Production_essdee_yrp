@@ -296,7 +296,8 @@ def resolve_program_additions(lot_doc, excess_percentage):
 		_add_cell_routes(resolved, key, dias, bases.get(key) or {})
 	for key, weight in requested.items():
 		weight = int(math.copysign(_round_program_weight(abs(weight)), weight))
-		if key not in cells and weight and (weight < 0 or eligible.get(key)):
+		# A cloth/colour the Lot no longer demands has nothing to add to or take from.
+		if key not in cells and weight and key in bases and (weight < 0 or eligible.get(key)):
 			_add_resolved_routes(resolved, key, weight, eligible.get(key) or [])
 	return resolved
 

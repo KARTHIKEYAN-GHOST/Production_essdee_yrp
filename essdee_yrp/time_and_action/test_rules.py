@@ -86,6 +86,40 @@ class TestActualDateRules(TimeAndActionTestCase):
 		self.assertEqual(getdate(doc.end_date), getdate("2026-11-14"))
 		self.assertLess(doc.delay, 0)
 
+	def test_change_in_middle_with_successor_kept_in_same_save_is_refused(self):
+		save_actuals(self.name, {"TA-TEST-YARN": "2026-11-04"})
+		save_actuals(self.name, {"TA-TEST-KNIT": "2026-11-07"})
+		with self.assertRaisesRegex(frappe.ValidationError, "TA-TEST-KNIT"):
+			save_actuals(self.name, {"TA-TEST-YARN": "2026-11-05", "TA-TEST-TRIMS": "2026-11-05"})
+
+	def test_change_in_middle_with_successor_cleared_in_same_save_is_allowed(self):
+		save_actuals(self.name, {"TA-TEST-YARN": "2026-11-04"})
+		save_actuals(self.name, {"TA-TEST-KNIT": "2026-11-07"})
+		doc = save_actuals(self.name, {"TA-TEST-KNIT": None, "TA-TEST-YARN": "2026-11-05"})
+		self.assertEqual(getdate(doc.details[0].actual_date), getdate("2026-11-05"))
+
+	def test_bulk_entered_chain_reschedules_completed_rows(self):
+		"""All actuals in one save (sheet import): each completed row follows its dependencies' actual dates."""
+		doc = save_actuals(self.name, {"TA-TEST-YARN": "2026-11-06", "TA-TEST-KNIT": "2026-11-10"})
+		rows = {row.action: row for row in doc.details}
+		self.assertEqual(getdate(rows["TA-TEST-YARN"].rescheduled_date), getdate("2026-11-04"))
+		self.assertEqual(getdate(rows["TA-TEST-KNIT"].rescheduled_date), getdate("2026-11-09"))
+		self.assertEqual(getdate(rows["TA-TEST-KNIT"].rescheduled_start_date), getdate("2026-11-09"))
+		self.assertEqual(rows["TA-TEST-KNIT"].date_diff, -1)
+		self.assertEqual(rows["TA-TEST-KNIT"].performance, 85)
+		self.assertEqual(rows["TA-TEST-KNIT"].actual_delay, -3)
+		self.assertEqual(getdate(rows["TA-TEST-CUT"].rescheduled_date), getdate("2026-11-11"))
+
+	def test_reason_follows_rescheduled_date_from_same_save(self):
+		"""KNIT is on time against YARN's new actual date, so it needs no reason."""
+		doc = frappe.get_doc("SD YRP Time and Action", self.name)
+		rows = {row.action: row for row in doc.details}
+		rows["TA-TEST-YARN"].update({"actual_date": "2026-11-06", "reason": "late"})
+		rows["TA-TEST-KNIT"].actual_date = "2026-11-09"
+		frappe.flags.in_time_and_action_update = True
+		doc.save()
+		self.assertEqual(rows["TA-TEST-KNIT"].date_diff, 0)
+
 	def test_desk_save_of_actual_date_is_refused(self):
 		doc = frappe.get_doc("SD YRP Time and Action", self.name)
 		doc.details[0].actual_date = "2026-11-04"

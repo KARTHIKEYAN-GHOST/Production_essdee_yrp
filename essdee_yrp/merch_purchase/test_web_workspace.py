@@ -58,7 +58,7 @@ class TestMerchPurchaseWebWorkspace(TestCase):
 		sections = self.get_capabilities()["sections"]
 		self.assertEqual(
 			list(sections),
-			["lots", "production_orders", "work_orders", "po_material_requests", "items", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "reports"],
+			["lots", "production_orders", "work_orders", "po_material_requests", "items", "purchase_orders", "stock_transfers", "item_conversions", "box_stickers", "excel_stickers", "item_attribute_values", "reports"],
 		)
 		self.assertEqual(sections["excel_stickers"], CUT_PANEL["sections"]["excel_stickers"])
 		self.assertEqual(sections["po_material_requests"]["label"], "PO Material Request")
@@ -100,3 +100,11 @@ class TestMerchPurchaseWebWorkspace(TestCase):
 		self.assertNotIn("can_write", sections["lots"], "Purchase hides an unreadable Lot section")
 		self.assertTrue(sections["items"]["can_read"])
 		self.assertTrue(sections["production_orders"]["can_read"])
+
+	def test_item_attribute_values_follow_their_doctype_permission(self):
+		def has_permission(doctype, ptype="read", doc=None, *args, **kwargs):
+			return not (doctype == "YRP Item Attribute Value" and ptype == "create")
+
+		with patch("frappe.has_permission", side_effect=has_permission):
+			section = self.get_capabilities()["sections"]["item_attribute_values"]
+		self.assertEqual(section, {"label": "Item Attribute Value", "can_read": True, "can_create": False})

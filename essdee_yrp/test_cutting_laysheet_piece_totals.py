@@ -100,10 +100,77 @@ class TestLaySheetCancelRecalculation(TestCase):
 			patch.object(
 				plan_module, "calculate_laysheets", side_effect=lambda cp: calls.append(("calc", cp))
 			),
-			patch.object(module, "update_cutting_plan_dates"),
+			patch.object(
+				module, "update_cutting_plan_dates", side_effect=lambda cp: calls.append(("dates", cp))
+			),
 		):
 			module.cancel_laysheet("CLS-1")
-		self.assertEqual(calls, [("save", "Cancelled"), ("calc", "CP-1")])
+		self.assertEqual(calls, [("save", "Cancelled"), ("calc", "CP-1"), ("dates", "CP-1")])
+
+	def test_cancelling_non_label_printed_laysheet_skips_plan_recalculation(self):
+		from unittest.mock import MagicMock, patch
+
+		import frappe
+
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet import sd_yrp_cutting_laysheet as module
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan import sd_yrp_cutting_plan as plan_module
+
+		for previous_status in ("Started", "Completed", "Bundles Generated", "Approval Pending"):
+			with self.subTest(previous_status=previous_status):
+				doc = MagicMock(
+					status=previous_status,
+					goods_received_note=None,
+					cutting_plan="CP-1",
+					cutting_order=None,
+				)
+				with (
+					patch.object(frappe, "get_doc", return_value=doc),
+					patch.object(frappe, "get_roles", return_value=["System Manager"]),
+					patch.object(module, "_lock_cutting_laysheet"),
+					patch.object(module, "has_moved_bundles", return_value=False),
+					patch.object(module, "_save_laysheet_terminal_transition") as save_transition,
+					patch.object(plan_module, "calculate_laysheets") as calc_plan,
+					patch.object(module, "update_cutting_plan_dates") as update_dates,
+				):
+					module.cancel_laysheet("CLS-1")
+				self.assertEqual(doc.status, "Cancelled")
+				save_transition.assert_called_once_with(doc)
+				calc_plan.assert_not_called()
+				update_dates.assert_not_called()
+
+	def test_cancelling_cutting_order_laysheet_recalculates_only_when_label_printed(self):
+		from unittest.mock import MagicMock, patch
+
+		import frappe
+
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet import sd_yrp_cutting_laysheet as module
+
+		for previous_status, should_recalc in (
+			("Approval Pending", False),
+			("Completed", False),
+			("Label Printed", True),
+		):
+			with self.subTest(previous_status=previous_status):
+				doc = MagicMock(
+					status=previous_status,
+					goods_received_note=None,
+					cutting_plan=None,
+					cutting_order="CO-1",
+				)
+				with (
+					patch.object(frappe, "get_doc", return_value=doc),
+					patch.object(frappe, "get_roles", return_value=["System Manager"]),
+					patch.object(module, "_lock_cutting_laysheet"),
+					patch.object(module, "has_moved_bundles", return_value=False),
+					patch.object(module, "_save_laysheet_terminal_transition"),
+					patch.object(module, "calculate_cutting_order_laysheets") as calc_order,
+				):
+					module.cancel_laysheet("CLS-1")
+				self.assertEqual(doc.status, "Cancelled")
+				if should_recalc:
+					calc_order.assert_called_once_with("CO-1")
+				else:
+					calc_order.assert_not_called()
 
 	def test_plan_recalculation_is_enqueued_after_commit(self):
 		from unittest.mock import patch
@@ -119,3 +186,120 @@ class TestLaySheetCancelRecalculation(TestCase):
 		):
 			plan_module.calculate_laysheets("CP-1")
 		self.assertTrue(enqueue.call_args.kwargs["enqueue_after_commit"])
+
+
+class TestLaySheetCancelCompletedPlan(TestCase):
+	"""End-to-end DB checks on a Completed Cutting Plan using rollback savepoints."""
+
+	def _find_completed_plan_and_source_laysheet(self):
+		import frappe
+
+		rows = frappe.db.sql(
+			"""
+			SELECT cp.name, ls.name
+			FROM `tabSD YRP Cutting Plan` cp
+			JOIN `tabSD YRP Cutting LaySheet` ls ON ls.cutting_plan = cp.name
+			JOIN `tabSD YRP Cutting Marker` cm ON cm.name = ls.cutting_marker AND cm.docstatus = 1
+			WHERE cp.docstatus = 1 AND cp.cp_status = 'Completed'
+				AND IFNULL(cp.completed_items_json, '') != ''
+			ORDER BY cp.lay_no ASC, cp.creation DESC
+			LIMIT 1
+			"""
+		)
+		return rows[0] if rows else (None, None)
+
+	def _insert_test_laysheet(self, source_laysheet_name, status):
+		import frappe
+
+		source = frappe.get_doc("SD YRP Cutting LaySheet", source_laysheet_name)
+		ls = frappe.copy_doc(source)
+		ls.name = f"CLS-TEST-{frappe.generate_hash(length=8)}"
+		ls.docstatus = 0
+		ls.status = status
+		ls.goods_received_note = None
+		ls.reverted = 0
+		ls.cutting_bulk_lay_sheet = None
+		ls.lay_no = (frappe.db.get_value("SD YRP Cutting Plan", source.cutting_plan, "lay_no") or 1) + 1
+		ls.set("cutting_laysheet_details", [])
+		ls.set("cutting_laysheet_accessory_details", [])
+		ls.set("cutting_laysheet_bundles", [])
+		ls.set("cutting_laysheet_manual_items", [])
+		ls.set_user_and_timestamp()
+		ls.db_insert()
+		return ls.name
+
+	def _run_enqueued_inline(self, method, *args, **kwargs):
+		import frappe
+
+		target = kwargs.get("target")
+		target_kwargs = kwargs.get("target_kwargs") or {}
+		if target:
+			frappe.get_attr(target)(**target_kwargs)
+
+	def test_cancelling_non_label_printed_laysheet_keeps_completed_plan_completed(self):
+		from unittest.mock import patch
+
+		import frappe
+
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet.sd_yrp_cutting_laysheet import (
+			cancel_laysheet,
+		)
+
+		plan_name, source_ls = self._find_completed_plan_and_source_laysheet()
+		if not plan_name:
+			self.skipTest("No Completed Cutting Plan with a submitted Cutting Marker is available")
+
+		for status in ("Approval Pending", "Completed"):
+			with self.subTest(previous_status=status):
+				frappe.set_user("Administrator")
+				sp = f"cancel_non_lp_{status.lower().replace(' ', '_')}"
+				frappe.db.savepoint(sp)
+				try:
+					before_status, before_completed_json = frappe.db.get_value(
+						"SD YRP Cutting Plan", plan_name, ["cp_status", "completed_items_json"]
+					)
+					self.assertEqual(before_status, "Completed")
+					ls_name = self._insert_test_laysheet(source_ls, status)
+					with patch("essdee_yrp.cutting.laysheet_jobs.frappe.enqueue", side_effect=self._run_enqueued_inline):
+						cancel_laysheet(ls_name)
+					self.assertEqual(
+						frappe.db.get_value("SD YRP Cutting LaySheet", ls_name, "status"), "Cancelled"
+					)
+					after_status, after_completed_json = frappe.db.get_value(
+						"SD YRP Cutting Plan", plan_name, ["cp_status", "completed_items_json"]
+					)
+					self.assertEqual(after_status, "Completed")
+					self.assertEqual(after_completed_json, before_completed_json)
+				finally:
+					frappe.db.rollback(save_point=sp)
+
+	def test_cancelling_label_printed_laysheet_still_recalculates_completed_plan(self):
+		from unittest.mock import patch
+
+		import frappe
+
+		from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_laysheet.sd_yrp_cutting_laysheet import (
+			cancel_laysheet,
+		)
+
+		plan_name, source_ls = self._find_completed_plan_and_source_laysheet()
+		if not plan_name:
+			self.skipTest("No Completed Cutting Plan with a submitted Cutting Marker is available")
+
+		frappe.set_user("Administrator")
+		sp = "cancel_lp_completed_plan"
+		frappe.db.savepoint(sp)
+		try:
+			self.assertEqual(
+				frappe.db.get_value("SD YRP Cutting Plan", plan_name, "cp_status"), "Completed"
+			)
+			ls_name = self._insert_test_laysheet(source_ls, "Label Printed")
+			with patch("essdee_yrp.cutting.laysheet_jobs.frappe.enqueue", side_effect=self._run_enqueued_inline):
+				cancel_laysheet(ls_name)
+			self.assertEqual(
+				frappe.db.get_value("SD YRP Cutting LaySheet", ls_name, "status"), "Cancelled"
+			)
+			after_status = frappe.db.get_value("SD YRP Cutting Plan", plan_name, "cp_status")
+			self.assertNotEqual(after_status, "Completed")
+		finally:
+			frappe.db.rollback(save_point=sp)

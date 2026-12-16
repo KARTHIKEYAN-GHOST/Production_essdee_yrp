@@ -420,6 +420,14 @@ export async function searchLink(
 	return Array.isArray(rows) ? rows : []
 }
 
+/** Link options from a whitelisted Desk get_query method, as Desk's search_link returns them. */
+export async function searchLinkQuery(doctype, text, query, filters = {}, pageLength = 20) {
+	const rows = await linkRead("frappe.desk.search.search_link", { doctype, txt: text || "", query, filters, page_length: pageLength })
+	return (Array.isArray(rows) ? rows : []).map(row => ({
+		name: row.value, label: row.label || row.value, ...(row.description ? { description: row.description } : {}),
+	}))
+}
+
 export async function searchLinkedDocument(
 	doctype,
 	linkDoctype,

@@ -555,3 +555,20 @@ class TestDeskWebReports(IntegrationTestCase):
 				legacy = run_desk_report(name, filters={**filters, location: warehouse}, ignore_prepared_report=True, are_default_filters=True)
 				selected = run_desk_report(name, filters={**filters, location: supplier}, ignore_prepared_report=True, are_default_filters=True)
 				self.assertEqual(legacy["result"], selected["result"])
+
+	def test_purchase_audit_accepts_every_desk_filter_and_matches_desk(self):
+		entry = get_web_reports()["purchase-audit-report"]
+		self.assertEqual(entry.filters, {
+			"from_date": "Date", "to_date": "Date", "supplier": ("Link", "Supplier"),
+			"warehouse": ("Link", "Warehouse"), "item": ("MultiSelectList", "Item"),
+			"item_variant": ("Link", "Item"), "item_group": ("MultiSelectList", "Item Group"),
+			"received_type": ("Link", "YRP Received Type"), "summarized_view": "Check", "month_wise_report": "Check",
+		})
+		day = str(frappe.db.get_value("YRP Stock Ledger Entry", {"is_cancelled": 0}, "posting_date", order_by="posting_date desc") or "2026-10-20")
+		for view in ({}, {"summarized_view": 1}, {"summarized_view": 1, "month_wise_report": 1}):
+			with self.subTest(view=view):
+				filters = {"from_date": day, "to_date": day, **view}
+				desk = run_desk_report("SD YRP Purchase Audit Report", filters=filters, ignore_prepared_report=True, are_default_filters=True)
+				web = run_web_report("purchase-audit-report", filters)
+				self.assertEqual(web["columns"], desk["columns"])
+				self.assertEqual(web["result"], desk["result"])

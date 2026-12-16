@@ -6,7 +6,12 @@ from essdee_yrp.finishing_allocation.test_allocation import UNITS, make_allocati
 from essdee_yrp.time_and_action.create import create_time_and_action
 from essdee_yrp.time_and_action.test_create import submitted_production_order
 from essdee_yrp.time_and_action.test_rules import set_window
-from essdee_yrp.time_and_action.testing import TimeAndActionTestCase, make_master, use_company_holidays
+from essdee_yrp.time_and_action.testing import (
+	TimeAndActionTestCase,
+	make_master,
+	use_allocation_edit_user,
+	use_company_holidays,
+)
 from essdee_yrp.time_and_action.update import update_actual_dates
 
 TIME_AND_ACTION = "SD YRP Time and Action"
@@ -31,6 +36,7 @@ class TestFinishingAllocationTimeAndActionDates(TimeAndActionTestCase):
 
 	def setUp(self):
 		use_company_holidays([])
+		use_allocation_edit_user()
 		set_window(3650, 3650)
 		self.master = master = make_master(STEPS, {})
 		process = frappe.db.get_value("YRP Process", {"includes_packing": 1}, "name")

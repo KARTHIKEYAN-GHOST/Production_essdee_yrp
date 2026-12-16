@@ -23,6 +23,7 @@ test("Merch Work In Progress renders a report-table with typed cells and a shade
 		"primevue/select": stub(),
 		"../../../components/common/DateField.vue": stub(),
 		"../../../components/common/LinkField.vue": stub(),
+		"../../../components/reports/ReportDocumentLink.vue": (props) => Vue.h("a", props, String(props.label ?? props.name ?? "")),
 		"../../../components/reports/ReportShell.vue": stub(),
 		"../../../components/reports/PasteListDialog.vue": stub(),
 		"../../../components/reports/ReportFilterRow.vue": () => null,

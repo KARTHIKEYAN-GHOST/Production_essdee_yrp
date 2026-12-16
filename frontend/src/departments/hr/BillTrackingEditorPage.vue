@@ -100,7 +100,7 @@ import { useToast } from "primevue/usetoast"
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router"
 
-import { getBillTrackingEditor, getSupplierTaxIds, saveBillTracking } from "../../api/hr.js"
+import { getBillTrackingEditor, getPreviousBillDepartment, getSupplierTaxIds, saveBillTracking } from "../../api/hr.js"
 import DepartmentPage from "../../components/DepartmentPage.vue"
 import FormField from "../../components/common/FormField.vue"
 import WorkspaceLoadError from "../../components/common/WorkspaceLoadError.vue"
@@ -243,6 +243,16 @@ async function fetchSupplierTaxIds(supplier, previous) {
 		form.pan = taxIds.pan || ""
 	} catch {
 		// Saving still fetches GSTIN and PAN from the supplier on the server.
+	}
+}
+
+async function fillDepartmentFromPreviousBill(supplier, previous) {
+	if (loading.value || !supplier || supplier === previous) return
+	try {
+		const department = await getPreviousBillDepartment(supplier, currentName.value)
+		if (department && form.supplier === supplier) form.department = department
+	} catch {
+		// The department stays editable when the lookup fails.
 	}
 }
 
@@ -405,6 +415,7 @@ onBeforeUnmount(() => {
 })
 watch([currentName, duplicateFrom], load, { immediate: true })
 watch(() => form.supplier, fetchSupplierTaxIds)
+watch(() => form.supplier, fillDepartmentFromPreviousBill)
 </script>
 
 <style scoped>

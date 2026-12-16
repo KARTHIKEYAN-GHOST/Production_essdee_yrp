@@ -33,7 +33,10 @@
 				</thead>
 				<tbody>
 					<tr v-for="row in inlineFilter.filteredRows.value" :key="row.lot || 'total'" :class="{ 'report-total-row': row.is_total_row }">
-						<td v-for="column in sourceColumns" :key="column.fieldname" :class="[cellTypeClass(column), cellTone(row, column), { 'wip-number': column.fieldtype === 'Float' }]">{{ cellText(row, column) }}</td>
+						<td v-for="column in sourceColumns" :key="column.fieldname" :class="[cellTypeClass(column), cellTone(row, column), { 'wip-number': column.fieldtype === 'Float' }]">
+							<ReportDocumentLink v-if="cellDocument(row, column)" :doctype="cellDocument(row, column).doctype" :name="cellDocument(row, column).name" :label="cellText(row, column)" />
+							<template v-else>{{ cellText(row, column) }}</template>
+						</td>
 					</tr>
 				</tbody>
 			</table>
@@ -48,6 +51,7 @@ import Select from "primevue/select"
 import { computed, reactive, ref, watch } from "vue"
 import DateField from "../../../components/common/DateField.vue"
 import LinkField from "../../../components/common/LinkField.vue"
+import ReportDocumentLink from "../../../components/reports/ReportDocumentLink.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
 import { cellTypeClass } from "../../../composables/reportColumns.js"
 import { useWebReport } from "../../../composables/useWebReport.js"
@@ -68,6 +72,13 @@ const groups = computed(() => columnGroups(sourceColumns.value))
 // A stage cell outside the lot's current stage shows blank, so it filters as blank too.
 const inlineFilter = useInlineFilters(sourceRows, sourceColumns, { cellValue: (row, column) => cellText(row, column) === "" ? null : row[column.fieldname], cellText })
 const notInIpdProcesses = computed(() => payload.value?.not_in_ipd_processes || [])
+const WIP_LINK_DOCTYPES = { style: "Item", production_order: "YRP Production Order", lot: "SD YRP Lot" }
+function cellDocument(row, column) {
+	if (row?.is_total_row) return null
+	const doctype = WIP_LINK_DOCTYPES[column.fieldname]
+	const name = row?.[column.fieldname]
+	return doctype && name ? { doctype, name } : null
+}
 const formatNumber = (value) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })
 watch(filters, () => { errors.value = {}; report.filtersChanged(filters) }, { deep: true })
 function generate() {

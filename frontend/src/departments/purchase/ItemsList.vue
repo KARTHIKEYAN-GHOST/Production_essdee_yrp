@@ -62,10 +62,9 @@ const loading = ref(true)
 const error = ref("")
 const capability = ref(null)
 const attributeCounts = ref({})
-const mode = ref("purchase")
+const mode = ref("all")
 let attributeCountSequence = 0
 const modes = [
-	{ label: "Purchase items", value: "purchase" },
 	{ label: "All", value: "all" },
 	{ label: "Disabled", value: "disabled" },
 ]

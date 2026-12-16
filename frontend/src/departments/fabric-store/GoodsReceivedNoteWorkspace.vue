@@ -206,6 +206,7 @@
 			</template>
 
 			<template #after-matrix>
+				<GrnManualConsumption v-if="manualConsumption.enabled" v-model="manualQuantities" :context="manualConsumption" :editable="canEditDraft && !editingSubmitted" @update:model-value="markDirty" />
 				<div v-if="canEdit && afterMatrixFields.length" class="goods-received-note-after-matrix" aria-label="Goods Received Note final details">
 					<template v-if="canEdit">
 						<FormField v-for="field in afterMatrixFields" :key="`after-${fieldKey(field)}`" :class="{ 'goods-received-note-after-matrix__wide': field.fieldname === 'comments' }" :field="field" :model-value="form[field.fieldname]" :form="form" :required="Boolean(field.reqd || field.mandatory)" compact :search-handler="linkSearchHandler(field)" @update:model-value="setField(field.fieldname, $event)" />
@@ -316,6 +317,8 @@ import { additionalGrnFieldState, additionalGrnSourceContext } from "./grnAdditi
 import { autofillGoodsReceivedNoteLocation, GRN_LOCATION_AUTOFILL } from "./grnLocationAutofill.js"
 import { canEditLotForEntry, itemsNeedLotEditor, lotChoicesForEntry, lotNamesInOptions, unusedLotsForEntry } from "./grnLotOptions.js"
 import GrnCalculatePanel from "./GrnCalculatePanel.vue"
+import GrnManualConsumption from "./GrnManualConsumption.vue"
+import { manualConsumptionPayload, manualConsumptionQuantities } from "./grnManualConsumption.js"
 import InspectionEntryPanel from "./InspectionEntryPanel.vue"
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
 import { vSyncedHorizontalScroll } from "../../components/common/childGrid/syncedHorizontalScroll.js"
@@ -418,6 +421,8 @@ const canOfferSubmittedEdit = computed(() => Boolean(
 	&& !workspace.value.special_source?.read_only,
 ))
 const canEdit = computed(() => canEditDraft.value || editingSubmitted.value)
+const manualConsumption = computed(() => workspace.value.manual_consumption || {})
+const manualQuantities = ref({})
 const { collapsedStockNotice } = useCollapsedStockGuard({
 	enabled: () => canEditDraft.value && !Number(form.is_return || 0),
 	lot: () => form.lot,
@@ -614,6 +619,7 @@ function applyWorkspace(nextWorkspace) {
 	}
 	itemGroups.value = prepareActualDiaGroups(normalizeGroups(workspace.value.matrices?.items || workspace.value.item_groups || []), actualDia.value)
 	correctionGroups.value = clone(workspace.value.matrices?.correction_items || workspace.value.correction_item_groups || [])
+	manualQuantities.value = manualConsumptionQuantities(workspace.value.manual_consumption)
 	for (const correction of correctionGroups.value) correction.item_details = normalizeGroups(correction.item_details || [])
 	if (!workspace.value.capabilities?.calculate) calculationOpen.value = false
 	if (!workspace.value.capabilities?.create_inspection) inspectionOpen.value = false
@@ -766,6 +772,7 @@ async function save(submit) {
 				...clone(form),
 				item_details: clone(itemGroups.value),
 				correction_item_details: clone(correctionGroups.value),
+				...(manualConsumption.value.editable ? { manual_consumption: manualConsumptionPayload(manualQuantities.value) } : {}),
 			}
 		const saved = await saveGoodsReceivedNote(values, {
 			name: requestedName,

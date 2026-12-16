@@ -5,6 +5,7 @@
 			<WorkspaceLoadError v-else-if="capability && !capability.can_read" title="Cutting Plans unavailable" message="You do not have permission to view Cutting Plans." :retryable="false" />
 			<ListView
 				v-else
+				:key="listTabs.statusOptions.length"
 				:can-read="Boolean(capability?.can_read)"
 				doctype="SD YRP Cutting Plan"
 				title="Cutting Plans"
@@ -15,7 +16,8 @@
 				row-mark="CP"
 				min-table-width="980px"
 				status-field="cp_status"
-				:status-options="statusOptions"
+				:status-options="listTabs.statusOptions"
+				:excluded-filter-fields="listTabs.excludedFilterFields"
 				:default-columns="defaultColumns"
 				viewport-bounded
 				clickable
@@ -35,7 +37,7 @@
 <script setup>
 import Button from "primevue/button"
 import { useRouter } from "vue-router"
-import { onMounted, ref } from "vue"
+import { computed, onMounted, ref } from "vue"
 
 import { getCuttingCapabilities } from "../api/cuttingWorkspaces.js"
 import DepartmentPage from "../components/DepartmentPage.vue"
@@ -43,6 +45,7 @@ import ListView from "../components/common/ListView.vue"
 import WorkspaceLoadError from "../components/common/WorkspaceLoadError.vue"
 import DocumentStatusBadge from "../components/documents/DocumentStatusBadge.vue"
 import { openListDocument } from "../router/listDocumentNavigation.js"
+import { getCuttingPlanListTabs } from "./cutting/plan/cuttingPlanListTabs.js"
 
 const props = defineProps({
 	backTo: { type: String, default: "/cutting" },
@@ -58,7 +61,7 @@ const loadingCapability = ref(true)
 const defaultColumns = ["lot", "item", "cp_status", "no_of_colours", "no_of_colours_completed"]
 const columnLabels = { cp_status: "Status", no_of_colours: "Colours", no_of_colours_completed: "Completed Colours" }
 const linkFilters = { item: { has_variants: 1 } }
-const statusOptions = ["Draft", "Planned", "Fabric Partially Received", "Ready to Cut", "Cutting In Progress", "Partially Completed", "Completed", "Cut Panel Dispatch Pending", "Cancelled"]
+const listTabs = computed(() => getCuttingPlanListTabs(capability.value))
 
 function openCuttingPlan(row, snapshot) {
 	return openListDocument(router, row, snapshot, { routeName: props.viewRouteName, paramName: "cuttingPlanId" })

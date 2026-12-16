@@ -22,6 +22,7 @@ SECTIONS = {
 		_("Vendor Bill Tracking"),
 		("read", "create", "write", "submit"),
 	),
+	"purchase_invoices": ("YRP Purchase Invoice", _("Purchase Invoice"), ("read", "create")),
 	"po_material_requests": (
 		"SD YRP PO Material Request",
 		_("PO Material Request"),

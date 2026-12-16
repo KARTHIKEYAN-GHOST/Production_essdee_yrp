@@ -3,6 +3,7 @@ import test from "node:test"
 import { Vue, findNodes, loadComponent, mountComponent, typeInto } from "../../scripts/helpers/vue_renderer.mjs"
 import * as inlineFilterComposable from "../src/composables/useInlineFilters.js"
 import * as incrementalRows from "../src/composables/useIncrementalRows.js"
+import * as reportCellLink from "../src/components/reports/reportCellLink.js"
 import * as reportColumns from "../src/composables/reportColumns.js"
 import * as inlineFilterHelpers from "../src/components/reports/inlineFilters.js"
 import { columnTotal, createRowFilter, filteredTotalRow, guessFilter, splitTotalRow } from "../src/components/reports/inlineFilters.js"
@@ -127,7 +128,7 @@ const pause = () => new Promise((done) => setTimeout(done, INLINE_FILTER_DELAY +
 const bodyTexts = (root) => nodesOf(nodesOf(root, "tbody")[0], "tr").map((tr) => nodesOf(tr, "td").map((td) => findNodes(td, (node) => node.type === "text").map((node) => node.text).join("")))
 
 test("PlanningReportTable filters only when a report opts in, so block layouts keep every row", async () => {
-	const table = loadComponent(new URL("../src/departments/planning/reports/PlanningReportTable.vue", import.meta.url).pathname, { "vue-router": { RouterLink: () => null }, "primevue/button": (props) => Vue.h("button", props), "../../../composables/useIncrementalRows.js": incrementalRows, "../../../composables/useInlineFilters.js": inlineFilterComposable, "../../../composables/reportColumns.js": reportColumns })
+	const table = loadComponent(new URL("../src/departments/planning/reports/PlanningReportTable.vue", import.meta.url).pathname, { "vue-router": { RouterLink: () => null, useRoute: () => ({ path: "/planning/reports" }) }, "primevue/button": (props) => Vue.h("button", props), "../../../components/reports/ReportDocumentLink.vue": (props) => Vue.h("a", props, String(props.label ?? props.name ?? "")), "../../../components/reports/reportCellLink.js": reportCellLink, "../../../composables/useIncrementalRows.js": incrementalRows, "../../../composables/useInlineFilters.js": inlineFilterComposable, "../../../composables/reportColumns.js": reportColumns })
 	const props = { title: "Work Order", columns, rows, cellAlign: () => "", formattedCell: (column, row) => String(row[column.fieldname] ?? "") }
 	const plain = mountComponent(table, props)
 	assert.equal(nodesOf(plain, "input").length, 0)
@@ -140,7 +141,9 @@ test("PlanningReportTable filters only when a report opts in, so block layouts k
 
 test("SewingReportMatrix recomputes its footer totals over the filtered rows", async () => {
 	const matrix = loadComponent(new URL("../src/departments/sewing/components/SewingReportMatrix.vue", import.meta.url).pathname, {
-		"../../../components/reports/inlineFilters.js": inlineFilterHelpers, "../../../composables/useInlineFilters.js": inlineFilterComposable,
+		"../../../components/reports/inlineFilters.js": inlineFilterHelpers,
+		"../../../components/reports/ReportDocumentLink.vue": Vue.defineComponent({ props: ["label", "name"], setup: (linkProps) => () => Vue.h("span", linkProps.label ?? linkProps.name) }),
+		"../../../composables/useInlineFilters.js": inlineFilterComposable,
 	})
 	const matrixColumns = [{ key: "date", label: "Date" }, { key: "polo", label: "Polo", numeric: true }]
 	const matrixRows = [{ date: "01-10-2026", polo: 4 }, { date: "02-10-2026", polo: 6 }, { date: "03-10-2026", polo: 10 }]

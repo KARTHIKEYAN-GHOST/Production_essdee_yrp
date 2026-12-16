@@ -51,6 +51,7 @@ from essdee_yrp.garment_grn import (
 )
 from essdee_yrp.identical_receivables import merge_grn_receivable_rows
 from essdee_yrp.item_matrix import get_duplicate_row_message
+from essdee_yrp.manual_entry_grn import get_manual_consumption_context, set_entered_quantities
 from essdee_yrp.overrides.goods_received_note import (
 	_lock_versioned_cloth_lot,
 	get_empty_draft_rows,
@@ -560,6 +561,7 @@ def get_goods_received_note_workspace(name: str | None = None, source=None) -> d
 			"actual_dia": _actual_dia_context(doc),
 			"is_dia_locked": _is_dia_locked(doc),
 			"special_source": _special_source_context(doc),
+			"manual_consumption": get_manual_consumption_context(doc),
 			"inspection": inspection,
 			"related": related,
 			# Compatibility keys used by the common popup shell.
@@ -730,6 +732,7 @@ def _new_workspace(doc, defaults: Mapping, can_submit: bool) -> dict:
 		"actual_dia": _actual_dia_context(doc),
 		"is_dia_locked": _is_dia_locked(doc),
 		"special_source": _special_source_context(doc),
+		"manual_consumption": get_manual_consumption_context(doc),
 		"inspection": {"initial_payload": [], "entries": [], "reason": "", "can_create": False},
 		"related": {},
 		"item_groups": item_matrix,
@@ -1261,6 +1264,8 @@ def save_goods_received_note(
 		)
 	doc.set("items", items)
 	doc.set("correction_items", corrections)
+	if not submitted_update and "manual_consumption" in values:
+		set_entered_quantities(doc, _as_list(values["manual_consumption"]))
 	from essdee_yrp.fabric_grn import validate_actual_dia_rows
 
 	validate_actual_dia_rows(doc)

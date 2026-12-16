@@ -998,6 +998,9 @@ const routes = [
 	{ path: "/merch-purchase/po-material-requests", name: MERCH_PURCHASE_ROUTES.poMaterialRequests, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestsList.vue"), props: { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
 	{ path: "/merch-purchase/po-material-requests/new", name: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } },
 	{ path: "/merch-purchase/po-material-requests/:requestId", name: MERCH_PURCHASE_ROUTES.poMaterialRequest, component: () => import("../departments/merch-purchase/po-material-request/PoMaterialRequestPage.vue"), props: idProps("requestId", { poMaterialRequestRoutes: MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES }) },
+	{ path: "/merch-purchase/item-attribute-values", name: MERCH_PURCHASE_ROUTES.itemAttributeValues, component: () => import("../departments/merch-purchase/item-attribute-value/ItemAttributeValuesList.vue") },
+	{ path: "/merch-purchase/item-attribute-values/new", name: MERCH_PURCHASE_ROUTES.itemAttributeValueNew, component: () => import("../departments/merch-purchase/item-attribute-value/ItemAttributeValuePage.vue") },
+	{ path: "/merch-purchase/item-attribute-values/:valueId", name: MERCH_PURCHASE_ROUTES.itemAttributeValue, component: () => import("../departments/merch-purchase/item-attribute-value/ItemAttributeValuePage.vue"), props: true },
 	{ path: "/accounts/lots", name: ACCOUNTS_ROUTES.lots, component: AccountsLotsList },
 	{ path: "/accounts/lots/new", name: ACCOUNTS_ROUTES.lotNew, component: AccountsLotEditorPage },
 	{ path: "/accounts/lots/:lotId", name: ACCOUNTS_ROUTES.lot, component: AccountsLotPage, props: true },
@@ -1153,7 +1156,23 @@ const routes = [
 	},
 	{
 		path: "/purchase/bill-tracking/:billTrackingId", name: PURCHASE_ROUTES.billTracking, component: BillTracking,
-		props: idProps("billTrackingId", { backTo: "/purchase/bill-tracking", backLabel: "Bill Tracking", listRouteName: PURCHASE_ROUTES.billTrackings, editRouteName: PURCHASE_ROUTES.billTrackingEdit }),
+		props: idProps("billTrackingId", { backTo: "/purchase/bill-tracking", backLabel: "Bill Tracking", listRouteName: PURCHASE_ROUTES.billTrackings, editRouteName: PURCHASE_ROUTES.billTrackingEdit, purchaseInvoiceNewRouteName: PURCHASE_ROUTES.purchaseInvoiceNew, purchaseInvoiceViewRouteName: PURCHASE_ROUTES.purchaseInvoice }),
+	},
+	{
+		path: "/purchase/purchase-invoices", name: PURCHASE_ROUTES.purchaseInvoices, component: PurchaseInvoices,
+		props: { backTo: "/purchase", backLabel: "Purchase", eyebrow: "Purchase", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, newRouteName: PURCHASE_ROUTES.purchaseInvoiceNew },
+	},
+	{
+		path: "/purchase/purchase-invoices/new", name: PURCHASE_ROUTES.purchaseInvoiceNew, component: PurchaseInvoiceEditorPage,
+		props: { basePath: "/purchase/purchase-invoices", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, listRouteName: PURCHASE_ROUTES.purchaseInvoices },
+	},
+	{
+		path: "/purchase/purchase-invoices/:purchaseInvoiceId/edit", name: PURCHASE_ROUTES.purchaseInvoiceEdit, component: PurchaseInvoiceEditorPage,
+		props: idProps("purchaseInvoiceId", { basePath: "/purchase/purchase-invoices", viewRouteName: PURCHASE_ROUTES.purchaseInvoice, listRouteName: PURCHASE_ROUTES.purchaseInvoices }),
+	},
+	{
+		path: "/purchase/purchase-invoices/:purchaseInvoiceId", name: PURCHASE_ROUTES.purchaseInvoice, component: PurchaseInvoice,
+		props: idProps("purchaseInvoiceId", { backTo: "/purchase/purchase-invoices", backLabel: "Purchase Invoices", listRouteName: PURCHASE_ROUTES.purchaseInvoices, editRouteName: PURCHASE_ROUTES.purchaseInvoiceEdit }),
 	},
 	{
 		path: "/purchase/stock-transfers",

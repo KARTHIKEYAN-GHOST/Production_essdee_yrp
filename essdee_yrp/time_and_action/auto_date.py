@@ -4,6 +4,7 @@ import frappe
 from frappe.utils import flt, getdate
 
 from essdee_yrp.time_and_action.create import LOT, TIME_AND_ACTION, get_time_and_action
+from essdee_yrp.time_and_action.derived import apply_schedule
 from essdee_yrp.time_and_action.rules import LOCKED_STATUSES, ActualDateState
 
 AUTO_REASON = "NA"
@@ -155,6 +156,15 @@ def get_rule_error(check) -> str | None:
 	return None
 
 
+def mark_late_rows(doc, actions: list[str]) -> None:
+	"""Reason NA on automation dates later than the expected date from this same batch."""
+	apply_schedule(doc)
+	for row in doc.details:
+		late = row.actual_date and getdate(row.actual_date) > getdate(row.rescheduled_date)
+		if row.action in actions and row.auto_actual_date and late and not row.reason:
+			row.reason = AUTO_REASON
+
+
 def save_quietly(doc, actions: list[str]) -> bool:
 	"""Save through the normal T&A validation; on failure roll back to a savepoint and log."""
 	previous = frappe.flags.in_time_and_action_update
@@ -162,6 +172,7 @@ def save_quietly(doc, actions: list[str]) -> bool:
 	frappe.db.savepoint("time_and_action_auto_date")
 	frappe.flags.in_time_and_action_update = True
 	try:
+		mark_late_rows(doc, actions)
 		doc.save(ignore_permissions=True)
 		return True
 	except Exception:

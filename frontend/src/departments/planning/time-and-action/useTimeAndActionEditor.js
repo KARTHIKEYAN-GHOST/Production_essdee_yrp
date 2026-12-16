@@ -3,7 +3,7 @@ import { computed, ref, toRaw } from "vue"
 import {
 	completeTimeAndAction, getSupplierChips, getUpdateData, previewActualDates, reviseDates, setPlannedSuppliers, updateActualDates,
 } from "../../../api/timeAndAction.js"
-import { canEditRow, countStatuses, getBlockedBy, getRowStatus, isLate, todayIso } from "./timeAndAction.js"
+import { canEditRow, countStatuses, getBlockedBy, getLockReason, getRowStatus, isLate, todayIso } from "./timeAndAction.js"
 
 /** State of one T&A editor: server data, pending changes, per-row server errors; the server validates every date. */
 export function useTimeAndActionEditor(name) {
@@ -32,6 +32,8 @@ export function useTimeAndActionEditor(name) {
 		const old = baseRows.value[row.action] || row
 		const status = getRowStatus(row, { hasError: Boolean(error), today })
 		const late = !error && isLate(row)
+		const canEdit = canEditRow(data.value, row)
+		const lockReason = error ? "" : getLockReason(row)
 		return {
 			...row,
 			index,
@@ -39,7 +41,9 @@ export function useTimeAndActionEditor(name) {
 			inputValue: error ? error.actual_date : row.actual_date || "",
 			status,
 			blockedBy: getBlockedBy(row),
-			editable: canEditRow(data.value, row) && status !== "blocked",
+			lockReason,
+			editable: canEdit && !lockReason,
+			reasonEditable: canEdit && (!lockReason || Boolean(row.actual_date)),
 			edited: Boolean(changes.value[row.action] || error),
 			late,
 			needsReason: late && !(row.reason || "").trim(),

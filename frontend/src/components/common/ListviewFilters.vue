@@ -112,14 +112,10 @@
 						show-clear
 						fluid
 					/>
-					<DateTimeField
+					<DateTimeRangeFilter
 						v-else-if="usesDateRangeEditor(row) && fieldFor(row)?.fieldtype === 'Datetime'"
 						v-model="row.value"
-						:aria-label="`${fieldFor(row)?.label || 'Date'} range`"
-						value-type="date"
-						selection-mode="range"
-						placeholder="DD-MM-YYYY - DD-MM-YYYY"
-						show-clear
+						:label="fieldFor(row)?.label || 'Date'"
 					/>
 					<DateField
 						v-else-if="usesDateRangeEditor(row)"
@@ -207,6 +203,8 @@ import { computed, ref, watch } from "vue"
 
 import DateField from "./DateField.vue"
 import DateTimeField from "./DateTimeField.vue"
+import DateTimeRangeFilter from "./DateTimeRangeFilter.vue"
+import { datetimeRangeValue } from "./listDateRangeFilters.js"
 import LinkField from "./LinkField.vue"
 import LinkMultiSelectField from "./LinkMultiSelectField.vue"
 import MultiSelectField from "./MultiSelectField.vue"
@@ -620,10 +618,10 @@ function splitValues(value) {
 function normaliseValue(row) {
 	const field = fieldFor(row)
 	let value = row.value
-	if (row.operator === "Between" && ["Date", "Datetime"].includes(field?.fieldtype)) {
-		value = (Array.isArray(value) ? value : []).map((item) =>
-			formatDate(item, field?.fieldtype === "Datetime"),
-		)
+	if (row.operator === "Between" && field?.fieldtype === "Datetime") {
+		value = datetimeRangeValue(value)
+	} else if (row.operator === "Between" && field?.fieldtype === "Date") {
+		value = (Array.isArray(value) ? value : []).map((item) => formatDate(item))
 	} else if (MULTI_CONDITIONS.has(row.operator)) {
 		value = splitValues(value)
 	} else if (["like", "not like"].includes(row.operator)) {

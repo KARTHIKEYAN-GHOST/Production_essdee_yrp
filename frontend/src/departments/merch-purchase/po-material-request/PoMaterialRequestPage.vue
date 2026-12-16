@@ -15,7 +15,7 @@
 					<div class="pmr-lot-picker"><span class="erp-field-label">Lots<span v-if="editable" class="erp-required-mark">*</span></span><div class="pmr-chips"><span v-for="row in lots" :key="row.lot" class="pmr-chip"><strong>{{ row.lot }}</strong><small>{{ row.item }}</small><Button v-if="editable" text rounded severity="secondary" icon="pi pi-times" :disabled="busy" :aria-label="`Remove ${row.lot}`" @click="removeLot(row.lot)" /></span><LinkField v-if="editable" ref="lotPicker" model-value="" :reset-version="lotPickerVersion" doctype="SD YRP Lot" label="" placeholder="Search Lot…" :allow-create="false" :disabled="busy" @select="pickLot" /></div></div>
 				</div>
 			</section>
-			<PoMaterialRequestProgram :lots="lots" :previews="previews" :cloth-programs="values.cloth_programs" :yarns="yarns" :editable="editable && !busy" :dirty="dirty" :fetched="fetched" :updating="previewing" :preview-error="previewError" @addition="changeAddition" @selection="changeSelection" />
+			<PoMaterialRequestProgram :lots="lots" :previews="previews" :cloth-programs="values.cloth_programs" :yarns="yarns" :editable="editable && !busy" :dirty="dirty" :fetched="fetched" :updating="previewing" :preview-error="previewError" @addition="changeAddition" @selection="changeSelection" @cloth-selection="changeClothSelection" />
 		</div>
 		<PoMaterialRequestSubmitDialog v-model:visible="submitVisible" :busy="busy" :lots="lots" :index="submitIndex" :values="values" :yarns="yarns" @confirm="confirmSubmitStep" />
 		<PoMaterialRequestPurchaseOrderDialog v-model:visible="poVisible" :busy="busy" :yarns="yarns" @create="createPurchaseOrder" />
@@ -45,7 +45,7 @@ import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vu
 import PoMaterialRequestProgram from "./PoMaterialRequestProgram.vue"
 import PoMaterialRequestPurchaseOrderDialog from "./PoMaterialRequestPurchaseOrderDialog.vue"
 import PoMaterialRequestSubmitDialog from "./PoMaterialRequestSubmitDialog.vue"
-import { applyAddition, draftValues, setColourSelected, valuesSignature, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, PO_MATERIAL_REQUEST_DOCTYPE, requestActions } from "./poMaterialRequestViews.js"
+import { applyAddition, draftValues, setClothSelected, setColourSelected, valuesSignature, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, PO_MATERIAL_REQUEST_DOCTYPE, requestActions } from "./poMaterialRequestViews.js"
 
 const props = defineProps({ requestId: { type: String, default: "" }, poMaterialRequestRoutes: { type: Object, default: () => MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } })
 const poMaterialRequestRoutes = props.poMaterialRequestRoutes
@@ -170,6 +170,11 @@ function changeAddition(lot, clothItem, fabricType, colour, weight) {
 }
 function changeSelection(lot, clothItem, colour, checked) {
 	setColourSelected(values, lot, clothItem, colour, checked)
+	cancelPreview()
+	refreshPreview()
+}
+function changeClothSelection(lot, clothItem, checked) {
+	setClothSelected(values, lot, clothItem, checked)
 	cancelPreview()
 	refreshPreview()
 }

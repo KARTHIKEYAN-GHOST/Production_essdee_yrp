@@ -9,6 +9,7 @@ const read = path => fs.readFileSync(new URL(path, import.meta.url), "utf8")
 function mountMatrix(props) {
 	const component = loadComponent(new URL("../src/departments/sewing/components/SewingReportMatrix.vue", import.meta.url).pathname, {
 		"../../../components/reports/inlineFilters.js": { columnTotal: () => 0 },
+		"../../../components/reports/ReportDocumentLink.vue": Vue.defineComponent({ props: ["label", "name"], setup: (linkProps) => () => Vue.h("span", linkProps.label ?? linkProps.name) }),
 		"../../../components/reports/ReportFilterRow.vue": Vue.defineComponent({ render: () => null }),
 		"../../../composables/useInlineFilters.js": { useInlineFilters: () => ({ filteredRows: Vue.ref([]), isFiltered: Vue.ref(false) }) },
 	})
