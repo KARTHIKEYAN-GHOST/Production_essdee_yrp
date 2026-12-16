@@ -1357,3 +1357,115 @@ class TestBillTrackingInvoiceDefaults(TestCase):
 					self.assertRaises(frappe.PermissionError),
 				):
 					get_bill_tracking_invoice_defaults(self.bill.name)
+
+
+class TestPurchaseInvoiceGRNUOM(FrappeTestCase):
+	def setUp(self):
+		super().setUp()
+		setting = patch(
+			"yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment.is_stock_adjustment_enabled",
+			return_value=True,
+		)
+		setting.start()
+		self.addCleanup(setting.stop)
+		commit = patch.object(frappe.db, "commit")
+		commit.start()
+		self.addCleanup(commit.stop)
+
+	def _setup_grn_with_changed_item_master_uom(self, grn_uom="Nos", new_item_uom="Pieces"):
+		from yrp.stock.test_uom import _ensure_uom, _simple_item_variant
+		from yrp.yrp.doctype.yrp_goods_received_note.test_purchase_order_grn import (
+			_purchase_order,
+			_purchase_order_grn,
+			_warehouse,
+		)
+
+		_ensure_uom(grn_uom)
+		_ensure_uom(new_item_uom)
+		item = _simple_item_variant(grn_uom)
+		warehouse = _warehouse(f"_Test PI GRN UOM WH {frappe.generate_hash(length=6)}")
+		po = _purchase_order(qty=4, warehouse=warehouse, item_variant=item.name, rate=25)
+		grn = _purchase_order_grn(po, qty=4)
+		grn.submit()
+		grn.reload()
+		self.assertEqual(grn.items[0].uom, grn_uom)
+
+		frappe.db.set_value("Item", item.name, "stock_uom", new_item_uom, update_modified=False)
+		frappe.clear_document_cache("Item", item.name)
+		return po, grn
+
+	def test_purchase_invoice_from_grn_keeps_grn_row_uom_and_submits_with_valuation_adjustment(self):
+		from frappe.utils import flt, nowdate
+
+		from essdee_yrp.purchase_invoice import fetch_grn_details
+
+		po, grn = self._setup_grn_with_changed_item_master_uom(grn_uom="Nos", new_item_uom="Pieces")
+
+		data = fetch_grn_details([grn.name], "Purchase Order", supplier=po.supplier)
+		invoice = frappe.get_doc(
+			{
+				"doctype": "YRP Purchase Invoice",
+				"supplier": po.supplier,
+				"billing_supplier": po.supplier,
+				"against": "Purchase Order",
+				"bill_no": f"BILL-UOM-{frappe.generate_hash(length=6)}",
+				"bill_date": nowdate(),
+				"allow_to_change_rate": data["allow_to_change_rate"],
+				"grn": [{"grn": grn.name}],
+				"items": data["items"],
+				"total_quantity": data["total_quantity"],
+				**data.get("additional_field_values", {}),
+			}
+		)
+		invoice.insert(ignore_permissions=True)
+		self.assertEqual(invoice.items[0].uom, "Nos")
+		self.assertEqual(invoice.essdee_items[0].uom, "Nos")
+
+		invoice.essdee_items[0].rate = flt(invoice.essdee_items[0].source_rate) + 5
+		invoice.save(ignore_permissions=True)
+		self.assertEqual(invoice.items[0].uom, "Nos")
+		self.assertEqual(invoice.essdee_items[0].uom, "Nos")
+
+		with patch(
+			"yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment.enqueue_adjustment"
+		):
+			invoice.submit()
+
+		self.assertEqual(invoice.docstatus, 1)
+		adjustment = frappe.db.get_value(
+			"YRP Stock Valuation Adjustment",
+			{
+				"source_doctype": invoice.doctype,
+				"source_name": invoice.name,
+				"adjustment_type": "Purchase Invoice Rate Difference",
+			},
+			["name", "total_source_difference"],
+			as_dict=True,
+		)
+		self.assertIsNotNone(adjustment)
+		self.assertAlmostEqual(flt(adjustment.total_source_difference), 20)
+
+	def test_purchase_invoice_without_essdee_projection_keeps_grn_row_uom(self):
+		from frappe.utils import nowdate
+		from yrp.yrp.doctype.yrp_purchase_invoice.yrp_purchase_invoice import (
+			fetch_grn_details as base_fetch_grn_details,
+		)
+
+		po, grn = self._setup_grn_with_changed_item_master_uom(grn_uom="Nos", new_item_uom="Pieces")
+
+		data = base_fetch_grn_details([grn.name], "Purchase Order", po.supplier)
+		invoice = frappe.get_doc(
+			{
+				"doctype": "YRP Purchase Invoice",
+				"supplier": po.supplier,
+				"billing_supplier": po.supplier,
+				"against": "Purchase Order",
+				"bill_no": f"BILL-BASE-UOM-{frappe.generate_hash(length=6)}",
+				"bill_date": nowdate(),
+				"grn": [{"grn": grn.name}],
+				"items": data["items"],
+				"total_quantity": data["total_quantity"],
+			}
+		)
+		invoice.insert(ignore_permissions=True)
+		self.assertEqual(invoice.items[0].uom, "Nos")

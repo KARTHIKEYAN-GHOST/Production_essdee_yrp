@@ -102,19 +102,21 @@ def get_split_changed_rows(doc, previous) -> list:
 
 
 def split_off_new_rows(doc, facts, previous):
-	"""A Split Qty typed on a Lot's full or balance row splits that qty off into a new row right after it, carrying the
-	row's typed fields; the typed row keeps the rest (2018, split 1000 → 1018 + new 1000)."""
+	"""A Split Qty typed on a Lot's full or balance row keeps that qty on the typed row and appends a new blank-quantity
+	balance row right after it, carrying the row's editable fields (1752, split 500 → 500 + new balance 1252)."""
 	lot_rows = get_lot_rows(doc)
 	for row in get_split_changed_rows(doc, previous):
 		if row.name not in previous or previous[row.name]:
 			continue
 		key = get_row_key(row)
+		if any(not item.quantity for item in lot_rows[key]):
+			continue
 		others = sum(flt(item.quantity) for item in lot_rows[key] if item is not row)
 		if flt(row.quantity) >= get_fact(facts, key, "lot_qty") - others:
 			continue
-		values = {field: row.get(field) for field in EDITABLE_FIELDS}
-		row.quantity = 0
-		doc.append("rows", values, position=doc.rows.index(row) + 1)
+		values = {field: row.get(field) for field in EDITABLE_FIELDS} | {"quantity": 0}
+		balance_row = doc.append("rows", values, position=doc.rows.index(row) + 1)
+		lot_rows[key].append(balance_row)
 
 
 def balance_split_rows(doc, facts):
@@ -136,7 +138,8 @@ def balance_split_rows(doc, facts):
 		elif balance <= 0:
 			for row in blank:
 				doc.remove(row)
-			if balance == 0 and sum(1 for row in lot_rows[lot] if row.quantity) == 1:
+			other_blank = any(not row.quantity for row in lot_rows[lot] if row not in blank)
+			if balance == 0 and sum(1 for row in lot_rows[lot] if row.quantity) == 1 and not other_blank:
 				edited_row.quantity = 0
 	for position, row in enumerate(doc.rows, start=1):
 		row.idx = position
@@ -248,7 +251,7 @@ def get_pending_keys(keys) -> set:
 
 def get_allocation_view(doc) -> dict:
 	"""The allocation with live-computed rows, as the /web tab shows it; `is_pending` rows are the Lots and Production
-	Orders pending on the Machine or Manual tab; `lot_qty` is the Quantity column (get_lot_column_qty)."""
+	Orders pending on the Machine or Manual tab; `planned_qty` is each row's Quantity column and `lot_qty` is the Lot total."""
 	facts = get_row_facts(doc.rows)
 	add_mrp_statuses(facts)
 	completed = get_completed_lots(list(facts))

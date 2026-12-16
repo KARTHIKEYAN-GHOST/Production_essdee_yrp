@@ -15,12 +15,17 @@ const rows = [
 test("columns follow the sheet: style, lot, MRP, accessory, work order, qty, remarks, target, duration, dates, freeze, status", () => {
 	const keys = ALLOCATION_COLUMNS.map((column) => column.key)
 	assert.deepEqual(keys, [
-		"handle", "idx", "lot", "style", "mrp_status", "accessory_details", "work_order", "lot_qty", "quantity", "remarks",
+		"handle", "idx", "lot", "style", "mrp_status", "accessory_details", "work_order", "planned_qty", "quantity", "remarks",
 		"target", "duration", "start_date", "end_date", "revised_dispatch_date", "frozen_dispatch_date", "status",
 	])
 	assert.deepEqual(ALLOCATION_COLUMNS.filter((column) => column.editable).map((column) => column.key), ["accessory_details", "quantity", "remarks", "target"])
-	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "lot_qty").label, "Quantity")
+	assert.equal(ALLOCATION_COLUMNS.find((column) => column.key === "planned_qty").label, "Quantity")
 	assert.equal(ALLOCATION_COLUMNS.some((column) => column.key === "pending_qty"), false)
+	const cell = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/AllocationCell.vue", import.meta.url), "utf8")
+	const table = readFileSync(new URL("../src/departments/planning/time-and-action/finishing-allocation/UnitAllocationTable.vue", import.meta.url), "utf8")
+	assert.ok(cell.includes("column.key === 'planned_qty'") && cell.includes("formatQty(row.planned_qty)"))
+	assert.ok(!cell.includes("row.lot_qty"))
+	assert.ok(table.includes('planned_qty: "is-number"'))
 })
 
 test("a focused drag handle does not hold the row order; only a focused input does", () => {
@@ -156,7 +161,14 @@ test("hover card lists dates as DD-MM-YYYY", () => {
 	assert.equal(Object.fromEntries(rowCard({ ...rows[1], frozen_dispatch_date: "2026-11-30", slip: -1 }).lines.map((line) => [line.label, line.value]))["Frozen dispatch"], "30-11-2026 (−1 working day)")
 	assert.equal(lines.Duration, "0.50 days")
 	assert.equal(lines.Quantity, "6,000 · Lot qty")
+	assert.equal(lines["Lot total"], undefined)
 	assert.equal(Object.fromEntries(rowCard({ ...rows[1], is_cutting_completed: true }).lines.map((line) => [line.label, line.value])).Quantity, "6,000 · Cutting qty (cutting completed)")
+	const splitLines = Object.fromEntries(rowCard(rows[2]).lines.map((line) => [line.label, line.value]))
+	assert.equal(splitLines.Quantity, "3,000 · Lot qty")
+	assert.equal(splitLines["Lot total"], "6,000")
+	const balanceLines = Object.fromEntries(rowCard({ lot: "F0826-19", quantity: null, is_balance: true, planned_qty: 1252, lot_qty: 1752 }).lines.map((line) => [line.label, line.value]))
+	assert.equal(balanceLines.Quantity, "1,252 · Lot qty")
+	assert.equal(balanceLines["Lot total"], "1,752")
 })
 
 test("the finishing grid freezes only # by default and chosen columns first, keeps the drag handle out of the column chooser", async () => {

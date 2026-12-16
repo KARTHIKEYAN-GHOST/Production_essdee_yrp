@@ -7,6 +7,8 @@ from essdee_yrp.planning.dashboard import ladder
 from essdee_yrp.planning.reports.production_quantities import child_rows
 
 PPO = "YRP Production Order"
+LOT = "SD YRP Lot"
+TIME_AND_ACTION = "SD YRP Time and Action"
 OPEN_PPO_FILTERS = {"docstatus": 1, "status": "Open"}
 LOT_FIELDS = [
 	"name",
@@ -115,6 +117,21 @@ def get_lots_with_work_orders(lot_names):
 			pluck="lot",
 			distinct=True,
 			limit_page_length=0,
+		)
+	)
+
+
+def get_time_and_actions(against, against_ids):
+	"""Set of `against_id` names with at least one non-cancelled SD YRP Time and Action."""
+	names = list(dict.fromkeys(name for name in against_ids if name))
+	if not names:
+		return set()
+	return set(
+		frappe.db.sql(
+			"""select distinct against_id from `tabSD YRP Time and Action`
+			where against=%(against)s and against_id in %(names)s and docstatus<>2""",
+			{"against": against, "names": tuple(names)},
+			pluck=True,
 		)
 	)
 

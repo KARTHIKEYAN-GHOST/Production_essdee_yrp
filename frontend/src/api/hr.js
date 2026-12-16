@@ -24,6 +24,13 @@ export function getSupplierTaxIds(supplier) {
 	return callMethod(`${WORKSPACE_METHOD}.get_supplier_tax_ids`, { supplier })
 }
 
+export function getPreviousBillDepartment(supplier, excludeName = null) {
+	return callRead(`${BILL_TRACKING_OVERRIDE_METHOD}.get_previous_bill_department`, {
+		supplier,
+		exclude_name: excludeName || undefined,
+	})
+}
+
 export function saveBillTracking(values, options = {}) {
 	return callMethod(`${WORKSPACE_METHOD}.save_bill_tracking`, {
 		values,

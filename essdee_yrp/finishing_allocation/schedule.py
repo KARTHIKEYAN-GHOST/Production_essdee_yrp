@@ -70,7 +70,7 @@ def schedule_rows(rows: list[ScheduleRow], start_date, calendar: HolidayCalendar
 		if not row.target or row.target <= 0:
 			raise ValueError("Target must be greater than zero")
 		duration = (row.planned_qty or 0) / row.target
-		if row.is_done and not row.fixed_start:
+		if row.is_done and row.start_date and not row.fixed_start:
 			results.append(ScheduledRow(duration, row.start_date, row.end_date))
 			if first_start and row.end_date and getdate(row.end_date) >= first_start:
 				previous_end, previous_duration = getdate(row.end_date), duration
