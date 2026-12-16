@@ -206,3 +206,30 @@ class TestPlanningMerchCardSections(TestCase):
 			"label": "Process Cost", "can_read": True, "can_create": False,
 		}})
 		self.assertEqual(self.sections({"create"}, "YRP Process Cost"), {})
+
+
+class TestPlanningProductSeasonSection(TestCase):
+	def sections(self, granted):
+		empty = {"sections": {}}
+		with (
+			patch.object(web_workspace.sewing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.finishing_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.sales_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.fabric_store_workspace, "get_capabilities", return_value=empty),
+			patch.object(web_workspace.cutting_capabilities, "get_capabilities", return_value={}),
+			patch.object(web_workspace, "_reports_section", return_value={"can_read": False}),
+			patch.object(
+				web_workspace.frappe, "has_permission",
+				side_effect=lambda name, ptype, doc=None: name == "SD YRP Product Season" and ptype in granted,
+			),
+		):
+			return web_workspace.get_capabilities()["sections"]
+
+	def test_product_season_card_follows_product_season_permissions(self):
+		self.assertEqual(self.sections({"read", "write", "create", "delete"}), {"product_seasons": {
+			"label": "Product Season", "can_read": True, "can_write": True, "can_create": True, "can_delete": True,
+		}})
+		self.assertEqual(self.sections({"read"}), {"product_seasons": {
+			"label": "Product Season", "can_read": True, "can_write": False, "can_create": False, "can_delete": False,
+		}})
+		self.assertEqual(self.sections({"create"}), {})

@@ -35,6 +35,7 @@ const SEGMENT_DOCTYPES = {
 	inspections: "SD YRP Essdee Quality Inspection",
 	suppliers: "Supplier",
 	"item-attribute-values": "YRP Item Attribute Value",
+	"product-seasons": "SD YRP Product Season",
 	"laysheet-grammage-approvals": "SD YRP Cutting LaySheet",
 }
 

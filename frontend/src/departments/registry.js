@@ -116,7 +116,7 @@ export const departments = [
 		label: "Planning",
 		shortLabel: "PL",
 		path: "/planning",
-		sections: { dashboard: "dashboard", cutting_plans: "cutting-plans", sewing_plans: "sewing-plans", finishing_plans: "finishing-plans", lots: "lots", item_production_details: "item-production-details", process_costs: "process-costs", time_and_action_update: "time-and-action-update", time_and_action_sheet: "time-and-action", action_masters: "action-masters", action_master_templates: "action-master-templates", production_orders: "production-orders", work_orders: "work-orders", bulk_close: "bulk-close", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", dispatches: "dispatches", stock_transfers: "stock-transfers", rework_details: "rework-details", purchase_orders: "purchase-orders", box_stickers: "box-sticker-prints", reports: "reports" },
+		sections: { dashboard: "dashboard", cutting_plans: "cutting-plans", sewing_plans: "sewing-plans", finishing_plans: "finishing-plans", lots: "lots", item_production_details: "item-production-details", process_costs: "process-costs", time_and_action_update: "time-and-action-update", time_and_action_sheet: "time-and-action", action_masters: "action-masters", action_master_templates: "action-master-templates", production_orders: "production-orders", work_orders: "work-orders", bulk_close: "bulk-close", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", dispatches: "dispatches", stock_transfers: "stock-transfers", rework_details: "rework-details", purchase_orders: "purchase-orders", box_stickers: "box-sticker-prints", product_seasons: "product-seasons", reports: "reports" },
 		component: landing("planning", () => import("./Planning.vue")),
 	},
 	{

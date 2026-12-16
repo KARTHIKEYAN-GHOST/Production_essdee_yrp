@@ -16,6 +16,7 @@ const recordRoutes = {
 	"SD YRP Finishing Plan Dispatch": (name) => `/web/finishing/dispatches/${encodeURIComponent(name)}`,
 	"SD YRP Product": (name) => `/web/pd/products/${encodeURIComponent(name)}`,
 	"SD YRP Product Release": (name) => `/web/pd/product-releases/${encodeURIComponent(name)}`,
+	"SD YRP Product Season": (name) => `/web/planning/product-seasons/${encodeURIComponent(name)}`,
 	"SD YRP Lotwise Item Profit": (name) => `/web/pd/lotwise-item-profits/${encodeURIComponent(name)}`,
 	"YRP Purchase Invoice": (name) => `/web/accounts/purchase-invoices/${encodeURIComponent(name)}`,
 	"YRP Bill Tracking": (name) => `/web/hr/bill-tracking/${encodeURIComponent(name)}`,

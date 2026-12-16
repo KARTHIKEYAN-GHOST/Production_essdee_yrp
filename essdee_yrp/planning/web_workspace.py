@@ -122,6 +122,10 @@ def get_capabilities() -> dict:
 			"Box Sticker Print",
 			permission_flags("SD YRP Box Sticker Print", ("read", "create", "write", "submit")),
 		),
+		"product_seasons": _with_label(
+			"Product Season",
+			permission_flags("SD YRP Product Season", ("read", "write", "create", "delete")),
+		),
 		"bulk_close": _bulk_close_section(),
 		"reports": _reports_section(sewing_sections, finishing_sections),
 	}
