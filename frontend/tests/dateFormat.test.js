@@ -99,7 +99,7 @@ test("typed day-first dates parse with /, -, . or space and 2-digit years", () =
 test("date fields commit typed dates on blur and Enter; Desk T&A Update accepts typed dates", () => {
 	const field = source("../src/components/common/TemporalFieldBase.vue")
 	assert.match(field, /@input="onInput"/)
-	assert.match(field, /commitTypedDate\(event\?\.value \|\| typedText\)/)
+	assert.match(field, /commitTypedDate\(typedText \|\| event\?\.value\)/)
 	assert.match(field, /@blur="onBlur"/)
 	assert.match(field, /@keydown="onKeydown"/)
 	assert.match(field, /parseTypedDate\(text\)/)
