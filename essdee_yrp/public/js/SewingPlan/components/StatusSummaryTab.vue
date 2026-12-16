@@ -388,7 +388,7 @@ const rowValue = (row, header) => {
     if (header === 'SD YRP Lot') return row.lot || '-'
     if (header === 'Colour') return frappe.yrp.attribute_value(row.colour) || row.display_colour || getAttrValue(row, row.pack_attr)
     if (header === 'Part') return frappe.yrp.attribute_value(row.part) || (row.is_set_item ? getAttrValue(row, row.set_attr) : '-')
-    if (['FI Date', 'Input Date', 'Last Sewing Output'].includes(header)) return formatDate(row[header])
+    if (['FI Date', 'Input Date', 'Delivered Date', 'Last Sewing Output'].includes(header)) return formatDate(row[header])
     return row[header] ?? '-'
 }
 

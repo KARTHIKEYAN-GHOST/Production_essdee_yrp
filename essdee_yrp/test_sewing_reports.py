@@ -289,10 +289,16 @@ class TestSewingReports(IntegrationTestCase):
 	def test_status_dates_readiness_and_running_days_are_explicit(self):
 		result = api.get_sp_status_summary(self.supplier)
 		row = result["data"][1]
-		for label in ("FI Date", "Input Date", "Last Sewing Output", "Total Running Days"):
+		for label in ("FI Date", "Input Date", "Delivered Date", "Last Sewing Output", "Total Running Days"):
 			self.assertIn(label, result["header1"])
+		self.assertEqual(
+			result["header1"].index("Delivered Date"),
+			result["header1"].index("Input Date") + 1,
+		)
 		self.assertEqual(getdate(row["fi_date"]), getdate("2090-01-10"))
 		self.assertEqual(getdate(row["input_date"]), getdate("2090-01-01"))
+		self.assertIsNone(row["delivered_date"])
+		self.assertIsNone(row["Delivered Date"])
 		self.assertEqual(getdate(row["last_output_date"]), getdate("2090-01-03"))
 		self.assertEqual(row["running_days"], 2)
 		for label, key, expected in (
@@ -305,6 +311,87 @@ class TestSewingReports(IntegrationTestCase):
 			self.assertEqual(row[label], expected)
 			self.assertEqual(row[key], expected)
 
+	def _insert_dc(self, work_order, posting_date, items, *, docstatus=1, correction_items=()):
+		dc = frappe.get_doc(
+			{
+				"doctype": "YRP Delivery Challan",
+				"name": f"REPORT-DC-{frappe.generate_hash(length=10)}",
+				"work_order": work_order,
+				"posting_date": posting_date,
+				"supplier": self.supplier,
+				"docstatus": docstatus,
+			}
+		)
+		dc.db_insert()
+		uom = frappe.db.get_value("Item", self.variant, "stock_uom") or "Nos"
+		for parentfield, rows in (("items", items), ("correction_items", correction_items)):
+			for item_variant, set_combination, qty in rows:
+				frappe.get_doc(
+					{
+						"doctype": "YRP Delivery Challan Item",
+						"parent": dc.name,
+						"parenttype": "YRP Delivery Challan",
+						"parentfield": parentfield,
+						"item_variant": item_variant,
+						"set_combination": set_combination,
+						"qty": qty,
+						"delivered_quantity": qty,
+						"uom": uom,
+					}
+				).db_insert()
+		return dc
+
+	def test_status_delivered_date_uses_last_submitted_dc_per_colour(self):
+		# Find a second variant of the same item/IPD with a different colour, or create two plans
+		# under the same WO by adding a second colour row on this WO/plan.
+		other_rows = frappe.db.sql(
+			"""select d.item_variant, d.set_combination
+			from `tabSD YRP Sewing Plan Order Detail` d
+			join `tabSD YRP Sewing Plan` sp on sp.name = d.parent
+			where sp.item = %s and d.item_variant != %s and d.set_combination != %s
+			limit 1""",
+			(self.source.item, self.variant, self.combination),
+			as_dict=True,
+		)
+		plan = self._plan(self.other_supplier)
+		# Same colour on 3 submitted DCs (10-12, 13-12, 16-12) + 1 cancelled DC on 20-12 + correction_item on 22-12
+		self._insert_dc(plan.work_order, "2026-12-10", [(self.variant, self.combination, 20)])
+		self._insert_dc(plan.work_order, "2026-12-16", [(self.variant, self.combination, 30)])
+		self._insert_dc(plan.work_order, "2026-12-13", [(self.variant, self.combination, 15)])
+		self._insert_dc(plan.work_order, "2026-12-20", [(self.variant, self.combination, 10)], docstatus=2)
+		self._insert_dc(
+			plan.work_order,
+			"2026-12-22",
+			[(self.variant, self.combination, 0)],
+			correction_items=[(self.variant, self.combination, 5)],
+		)
+		if other_rows:
+			second = other_rows[0]
+			frappe.get_doc(
+				{
+					"doctype": "SD YRP Sewing Plan Order Detail",
+					"parent": plan.name,
+					"parenttype": "SD YRP Sewing Plan",
+					"parentfield": "sewing_plan_order_details",
+					"item_variant": second.item_variant,
+					"set_combination": second.set_combination,
+					"quantity": 50,
+				}
+			).db_insert()
+			self._insert_dc(plan.work_order, "2026-12-15", [(second.item_variant, second.set_combination, 25)])
+		result = api.get_sp_status_summary(self.other_supplier)
+		self.assertEqual(
+			result["header1"].index("Delivered Date"),
+			result["header1"].index("Input Date") + 1,
+		)
+		rows = result["data"][1:]
+		first_row = rows[0]
+		self.assertEqual(getdate(first_row["delivered_date"]), getdate("2026-12-16"))
+		self.assertEqual(getdate(first_row["Delivered Date"]), getdate("2026-12-16"))
+		if other_rows:
+			self.assertEqual(len(rows), 2)
+			self.assertEqual(getdate(rows[1]["delivered_date"]), getdate("2026-12-15"))
+
 	def test_status_missing_dates_and_readiness_stay_blank(self):
 		plan = self._plan(self.other_supplier)
 		frappe.db.set_value(
@@ -313,7 +400,7 @@ class TestSewingReports(IntegrationTestCase):
 			{"fi_date": None, "pre_final": 0, "final_inspection": 0},
 		)
 		row = api.get_sp_status_summary(self.other_supplier)["data"][1]
-		for key in ("fi_date", "input_date", "last_output_date", "running_days"):
+		for key in ("fi_date", "input_date", "delivered_date", "last_output_date", "running_days"):
 			self.assertIn(key, row)
 			self.assertIsNone(row[key])
 		for label, key in (

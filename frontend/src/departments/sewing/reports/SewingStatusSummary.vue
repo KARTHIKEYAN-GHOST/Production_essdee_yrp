@@ -30,8 +30,8 @@ let mounted = true
 const identities = [{ key: "lot", label: "Lot" }, { key: "item", label: "Item" }, { key: "colour", label: "Colour" }, { key: "part", label: "Part" }]
 const identityKeys = { Item: "item", "SD YRP Lot": "lot", Colour: "colour", Part: "part" }
 const columnDoctypes = { item: "Item", lot: "SD YRP Lot" }
-const dateColumns = new Set(["FI Date", "Input Date", "Last Sewing Output"])
-const frozenWidths = { Item: 224, "SD YRP Lot": 120, Colour: 128, Part: 76, "FI Date": 104, "Input Date": 104, "Last Sewing Output": 108, "Total Running Days": 80 }
+const dateColumns = new Set(["FI Date", "Input Date", "Delivered Date", "Last Sewing Output"])
+const frozenWidths = { Item: 224, "SD YRP Lot": 120, Colour: 128, Part: 76, "FI Date": 104, "Input Date": 104, "Delivered Date": 108, "Last Sewing Output": 108, "Total Running Days": 80 }
 const rows = computed(() => (data.value.data || []).filter(row => !row.is_total))
 const columns = computed(() => [
 	...(data.value.header1 || []).map(label => {
