@@ -5,7 +5,6 @@ from collections import defaultdict
 import frappe
 from frappe.utils import add_days, flt
 from yrp.party_addresses import get_party_address
-from yrp.stock.save_stock_items import group_items_for_ui
 
 from essdee_yrp.api.work_order import (
 	_variant_attrs,
@@ -18,6 +17,7 @@ from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import (
 	allocate_rolls,
 	move_to_offered_dias,
 )
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 TAG = "Migrated from old DC/GRN: {number}"
 FABRIC_STORE = "S-0005"

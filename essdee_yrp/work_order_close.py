@@ -33,7 +33,7 @@ def close_work_order(
 	close_remarks=None,
 ):
 	"""Close with full actual excess usage or fail without clipping stock."""
-	from yrp.stock.stock_ledger import enqueue_voucher_repost, make_sl_entries
+	from yrp.stock.stock_ledger import enqueue_voucher_repost
 	from yrp.stock.utils import (
 		close_voucher_reservations,
 		get_conversion_factor,
@@ -43,6 +43,7 @@ def close_work_order(
 		_get_warehouse_for_supplier,
 	)
 
+	from essdee_yrp.secondary_uom.ledger import make_sl_entries
 	from essdee_yrp.work_order_correction import write_off_correction_stock
 
 	selected_reason, other_reason = _validate_close_reason(

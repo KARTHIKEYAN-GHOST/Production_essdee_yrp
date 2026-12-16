@@ -365,6 +365,59 @@ def throw_secondary_shortage(entry, row, available, needed):
 	)
 
 
+def make_sl_entries(
+	sl_entries, cancel=False, allow_negative_stock=False, return_details=False, force_inline=False
+):
+	"""yrp's make_sl_entries, then the secondary entries of each voucher it posted or cancelled."""
+	from yrp.stock import stock_ledger
+
+	result = stock_ledger.make_sl_entries(
+		sl_entries,
+		cancel=cancel,
+		allow_negative_stock=allow_negative_stock,
+		return_details=return_details,
+		force_inline=force_inline,
+	)
+	vouchers = dict.fromkeys((entry["voucher_type"], entry["voucher_no"]) for entry in sl_entries or [])
+	for voucher_type, voucher_no in vouchers:
+		if cancel:
+			cancel_secondary_entries(voucher_type, voucher_no, allow_negative=allow_negative_stock)
+		else:
+			post_voucher_secondary_entries(voucher_type, voucher_no, allow_negative=allow_negative_stock)
+	return result
+
+
+def post_on_submit(doc, method=None):
+	post_voucher_secondary_entries(doc.doctype, doc.name)
+
+
+def cancel_on_cancel(doc, method=None):
+	cancel_secondary_entries(doc.doctype, doc.name)
+
+
+def post_voucher_secondary_entries(voucher_type, voucher_no, allow_negative=False):
+	"""Write secondary entries for the voucher's posted SLEs that have none; an incoming transfer leg reuses its outgoing leg's."""
+	filters = {"voucher_type": voucher_type, "voucher_no": voucher_no, "is_cancelled": 0}
+	written = set(frappe.get_all(DOCTYPE, filters=filters, pluck="stock_ledger_entry"))
+	sles = frappe.get_all(
+		"YRP Stock Ledger Entry",
+		filters=filters,
+		fields=["name", "qty", "paired_stock_ledger_entry"],
+		order_by="creation asc, name asc",
+	)
+	for sle in sles:
+		if sle.name in written:
+			continue
+		paired = None
+		if flt(sle.qty) > 0 and sle.paired_stock_ledger_entry:
+			paired = frappe.get_all(
+				DOCTYPE,
+				filters={"stock_ledger_entry": sle.paired_stock_ledger_entry, "is_cancelled": 0},
+				fields=["name", "secondary_uom", "qty"],
+			)
+		make_secondary_entries(sle.name, paired=paired, allow_negative=allow_negative)
+
+
 def cancel_secondary_entries(voucher_type, voucher_no, allow_negative=False):
 	entries = frappe.get_all(
 		DOCTYPE,

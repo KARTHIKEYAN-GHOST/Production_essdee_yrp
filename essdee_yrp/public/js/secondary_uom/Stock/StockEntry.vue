@@ -16,7 +16,6 @@
 </template>
 
 <script setup>
-import EventBus from '../bus.js';
 import ItemDimensionFetcher from './components/ItemDimensionFetch.vue';
 import { ref, onMounted, onUnmounted } from 'vue';
 
@@ -52,11 +51,11 @@ const _purposeHandler = (purpose) => {
 
 onMounted(() => {
     _purposeHandler(cur_frm.doc.purpose);
-    EventBus.$on("purpose_updated", _purposeHandler);
+    frappe.yrp.eventBus.$on("purpose_updated", _purposeHandler);
 });
 
 onUnmounted(() => {
-    EventBus.$off("purpose_updated", _purposeHandler);
+    frappe.yrp.eventBus.$off("purpose_updated", _purposeHandler);
 });
 
 function update_status() {
@@ -83,7 +82,7 @@ function load_data(all_items) {
 
 function get_items() { return items.value; }
 
-function updated() { EventBus.$emit('stock_updated', true); }
+function updated() { frappe.yrp.eventBus.$emit('stock_updated', true); }
 
 defineExpose({ items, load_data, update_status, get_items });
 </script>

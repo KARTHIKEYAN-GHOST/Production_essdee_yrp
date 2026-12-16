@@ -37,7 +37,6 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { groupItemsForDisplay } from '../Stock/groupItemsForDisplay.js';
-import EventBus from '../bus.js';
 import ItemDimensionFetcher from '../Stock/components/ItemDimensionFetch.vue';
 import GoodsReceivedNoteEditor from './GoodsReceivedNoteEditor.vue';
 import { itemsNeedLotEditor } from 'yrp/public/js/WorkOrder/grnReceiptRows.mjs';
@@ -300,7 +299,7 @@ function applyPurchaseOrderPrice(row, price) {
 }
 
 function updated() {
-    EventBus.$emit('work_order_items_updated', props.editorType);
+    frappe.yrp.eventBus.$emit('work_order_items_updated', props.editorType);
 }
 
 defineExpose({ load_data, get_items, update_status });

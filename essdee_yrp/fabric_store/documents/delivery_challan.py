@@ -14,12 +14,6 @@ from frappe import _
 from frappe.contacts.doctype.address.address import get_address_display
 from frappe.utils import cint, flt
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import (
-	group_correction_items_for_ui,
-	group_items_for_ui,
-	ungroup_correction_items_from_ui,
-	ungroup_items_from_ui,
-)
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	get_return_delivery_items,
 	make_dc_completion,
@@ -39,6 +33,12 @@ from essdee_yrp.fabric_store.documents.common import (
 	send_supplier_notification,
 )
 from essdee_yrp.item_matrix import _canonical_json
+from essdee_yrp.secondary_uom.editor import (
+	group_correction_items_for_ui,
+	group_items_for_ui,
+	ungroup_correction_items_from_ui,
+	ungroup_items_from_ui,
+)
 from essdee_yrp.secondary_uom.returns import add_return_secondary_rules
 from essdee_yrp.secondary_uom.rule import add_secondary_quantities, clean_secondary_quantities
 from essdee_yrp.work_order_actions import get_delivery_challan_defaults

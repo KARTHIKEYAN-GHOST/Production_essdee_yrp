@@ -16,7 +16,6 @@ from frappe.utils import cint, flt
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.dimensions import apply_dimension_defaults, get_dimension_fieldnames
-from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.utils import get_variant_attr_details
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_get_warehouse_for_supplier,
@@ -37,6 +36,7 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_bundle_movement_ledger.sd_yrp_cut_
 	validate_exact_bundles_not_collapsed,
 )
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import get_dia_attribute
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 _COMPLETION_PURPOSES = {"DC Completion", "GRN Completion", "Receive at Warehouse"}
 _ROOT_TRANSACTION_DOCTYPES = (

@@ -18,13 +18,18 @@ from yrp.stock.dimensions import (
 from yrp.stock.uom import apply_item_uom
 from yrp.stock.utils import get_stock_balance
 from yrp.yrp.doctype.yrp_item.yrp_item import (
-	get_attribute_details,
 	get_or_create_variant,
 	get_parent_item,
 	get_variant,
 )
 
-from essdee_yrp.secondary_uom.rule import clean_secondary_quantities, set_secondary_quantities
+from essdee_yrp.secondary_uom.item import get_attribute_details
+from essdee_yrp.secondary_uom.rule import (
+	apply_secondary_quantities,
+	clean_secondary_quantities,
+	get_variant_secondary_uoms,
+	set_secondary_quantities,
+)
 
 VALUATION_RATE_PRECISION = 9
 
@@ -122,6 +127,7 @@ class SDYRPItemConversion(Document):
 				messages.append(_("{0} Negative Valuation Rate is not allowed").format(prefix))
 
 			apply_item_uom(row, item_field="item")
+			apply_secondary_quantities(row, get_variant_secondary_uoms(row.item))
 			row.stock_qty = flt(
 				flt(row.qty) * flt(row.conversion_factor),
 				self.precision("stock_qty", row),
@@ -203,7 +209,7 @@ class SDYRPItemConversion(Document):
 			)
 
 	def update_stock_ledger(self, cancel: bool = False):
-		from yrp.stock.stock_ledger import make_sl_entries
+		from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 		from_row = self.from_items[0]
 		to_row = self.to_items[0]

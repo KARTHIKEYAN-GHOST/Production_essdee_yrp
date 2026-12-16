@@ -11,8 +11,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 from yrp.yrp.doctype.yrp_inspection_entry.yrp_inspection_entry import (
-	_attach_display_meta,
 	_approver_role,
+	_attach_display_meta,
 )
 from yrp.yrp.doctype.yrp_inspection_entry.yrp_inspection_entry import (
 	get_initial_payload as get_base_initial_payload,
@@ -117,7 +117,9 @@ def convert_stock(name):
 	if source_against_id:
 		_validate_locked_inspection_source(doc, source_against_id, source_items)
 
-	from yrp.stock.stock_ledger import enqueue_voucher_repost, make_sl_entries
+	from yrp.stock.stock_ledger import enqueue_voucher_repost
+
+	from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 	entries = doc._build_sl_entries(cancel=False)
 	if entries:

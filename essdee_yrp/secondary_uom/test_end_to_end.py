@@ -393,10 +393,18 @@ class TestEssdeeOwnsSecondaryUOMSetup(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, group.insert, ignore_permissions=True)
 
 	def test_item_master_template_prefills_and_validates_the_table(self):
-		from yrp.yrp.doctype.yrp_item_master_template import yrp_item_master_template as template
-
-		self.assertEqual(template.PREFILL_TABLES["secondary_uoms"], "secondary_uoms")
-		self.assertNotIn("secondary_unit_of_measure", template.PREFILL_FIELDS)
+		_ensure_uom("Roll")
+		template = frappe.get_doc(
+			{
+				"doctype": "YRP Item Master Template",
+				"secondary_unit_of_measure": "Roll",
+				"secondary_uoms": [{"uom": "Roll", "is_default": 1}],
+			}
+		)
+		item = frappe.new_doc("Item")
+		template.prefill_item(item)
+		self.assertEqual([row.uom for row in item.secondary_uoms], ["Roll"])
+		self.assertFalse(item.get("secondary_unit_of_measure"))
 		hooks = frappe.get_hooks("doc_events")["YRP Item Master Template"]["validate"]
 		self.assertIn("essdee_yrp.secondary_uom.item.validate_item_master_template", hooks)
 

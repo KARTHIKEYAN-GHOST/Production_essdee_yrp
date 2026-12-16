@@ -88,11 +88,12 @@ def calculate_grn_receivables(
 			)
 
 	from yrp.stock.dimensions import apply_dimension_defaults
-	from yrp.stock.save_stock_items import group_items_for_ui
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 		_apply_dimension_values_to_rows,
 		_get_production_group_dimensions,
 	)
+
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	canonical_rows = get_calculation_base_rows(grn, work_order, desired_by_receivable, received_type)
 	canonical_rows = _apply_calculated_receivable_quantities(

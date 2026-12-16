@@ -1,9 +1,16 @@
 import frappe
 from frappe import _
 from frappe.utils import flt
+from yrp.stock.dimensions import get_dimension_fieldnames
 
-from essdee_yrp.secondary_uom.rule import get_stored_secondary_quantities, get_variant_secondary_uoms
+from essdee_yrp.secondary_uom.rule import (
+	QUANTITIES_FIELD,
+	get_stored_secondary_quantities,
+	get_variant_secondary_uoms,
+	read_secondary_quantities,
+)
 
+GOODS_RECEIVED_NOTE = "YRP Goods Received Note"
 WORK_ORDER = "YRP Work Order"
 DELIVERY_CHALLAN = "YRP Delivery Challan"
 
@@ -86,3 +93,26 @@ def validate_sent_secondary_uoms(grn):
 				),
 				title=_("Secondary UOM Not Sent"),
 			)
+
+
+def add_saved_secondary_quantities(item_details, saved_rows):
+	"""yrp's GRN matrix with each cell's secondary quantities, summed from the saved rows of its source row and dimensions."""
+	from essdee_yrp.secondary_uom.editor import add_secondary_rules, get_editor_config
+
+	dimensions = get_dimension_fieldnames()
+
+	def key(source, values):
+		return (source, *(values.get(fieldname) or "" for fieldname in dimensions))
+
+	saved = {}
+	for row in saved_rows or []:
+		totals = saved.setdefault(key(row.get("ref_docname") or row.get("delivery_challan_item"), row), {})
+		for entry in read_secondary_quantities(row):
+			totals[entry["uom"]] = totals.get(entry["uom"], 0) + flt(entry["qty"])
+	for group in item_details or []:
+		for item in group.get("items") or []:
+			for cell in (item.get("values") or {}).values():
+				source = cell.get("ref_docname") or cell.get("delivery_challan_item")
+				if totals := saved.get(key(source, item.get("dimensions") or {})):
+					cell[QUANTITIES_FIELD] = [{"uom": uom, "qty": qty} for uom, qty in totals.items()]
+	return add_secondary_rules(item_details, get_editor_config(GOODS_RECEIVED_NOTE))

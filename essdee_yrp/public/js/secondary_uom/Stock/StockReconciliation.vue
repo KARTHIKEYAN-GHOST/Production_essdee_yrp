@@ -16,7 +16,6 @@
 </template>
 
 <script setup>
-import EventBus from '../bus.js';
 import ItemDimensionFetcher from './components/ItemDimensionFetch.vue';
 import { ref } from 'vue';
 
@@ -51,7 +50,7 @@ function update_status() {
 
 function load_data(all_items) { items.value = all_items || []; }
 function get_items() { return items.value; }
-function updated() { EventBus.$emit('stock_updated', true); }
+function updated() { frappe.yrp.eventBus.$emit('stock_updated', true); }
 
 defineExpose({ items, load_data, update_status, get_items });
 </script>

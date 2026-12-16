@@ -3,10 +3,10 @@ import json
 import frappe
 from frappe import _
 from frappe.utils import cstr, flt, getdate, strip_html_tags
-from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.yrp.doctype.yrp_work_order.yrp_work_order import _get_wo_close_approver_role, _is_wo_close_manager
 
 from essdee_yrp.api.work_order import fetch_summary_details
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 from essdee_yrp.work_order_close import close_work_order
 
 

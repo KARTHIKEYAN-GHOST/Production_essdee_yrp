@@ -327,9 +327,8 @@ def _transaction_item_groups(doc, table_field):
 	if not rows:
 		return []
 
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	if doc.doctype == "SD YRP Lot Transfer":
 		from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer import (
@@ -765,9 +764,8 @@ def _plan_stock_item_groups(rows):
 	"""Project live stock balances into the Desk parent-item matrix shape."""
 	if not rows:
 		return []
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	display_rows = []
 	for source in rows:
@@ -923,12 +921,13 @@ def get_stock_operation_editor(cutting_plan, operation):
 def _get_stock_item_schema_data(item, require_stock_item=True):
 	"""Return the attribute matrix schema; purchase callers also allow non-stock Items."""
 	from yrp.yrp.doctype.yrp_item.yrp_item import (
-		get_attribute_details,
 		get_attribute_values,
 		validate_cancelled_item,
 		validate_disabled,
 		validate_is_stock_item,
 	)
+
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	selected = frappe.get_doc("Item", item)
 	selected.check_permission("read")
@@ -1142,7 +1141,7 @@ def _normalize_stock_item_details(plan, context, operation, item_details):
 				)
 			attributes = dict(entry.get("attributes") or {})
 			primary, primary_values, default_uom = _applicable_item_schema(schema, attributes)
-			from yrp.stock.save_stock_items import get_stage_secondary_rule
+			from essdee_yrp.secondary_uom.editor import get_stage_secondary_rule
 
 			secondary_rule = get_stage_secondary_rule(schema, attributes) or {}
 			secondary_uoms = secondary_rule.get("uoms") or [
@@ -1337,7 +1336,7 @@ def _create_grouped_stock_document(plan, context, operation, values):
 	# balance for every primary-attribute variant; the generic controller's
 	# default flattening intentionally drops zero cells for most transactions.
 	if operation == "stock_reconciliation":
-		from yrp.stock.save_stock_items import ungroup_items_from_ui
+		from essdee_yrp.secondary_uom.editor import ungroup_items_from_ui
 
 		for row in ungroup_items_from_ui(
 			item_details, "YRP Stock Reconciliation", keep_zero=True

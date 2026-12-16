@@ -771,7 +771,7 @@ class TestGoodsReceivedNoteCustomization(FrappeTestCase):
 				return_value=["lot", "received_type"],
 			),
 			patch(
-				"yrp.stock.save_stock_items.group_items_for_ui",
+				"essdee_yrp.secondary_uom.editor.group_items_for_ui",
 				return_value=["grouped"],
 			) as group_items,
 		):
@@ -1050,6 +1050,10 @@ class TestDefaultKnittingActualDia(unittest.TestCase):
 					"item_field": "item_variant", "qty_field": "quantity",
 					"value_fields": ["ref_docname", "received_type", "secondary_uom", "secondary_qty"],
 				}
+				attribute_details = {
+					"attributes": ["Colour"], "primary_attribute": "Dia",
+					"primary_attribute_values": ["14", "14.5", "19"],
+				}
 				with (
 					patch.object(frappe, "get_doc", side_effect=get_doc),
 					patch("essdee_yrp.overrides.goods_received_note._default_received_type", return_value="Accepted"),
@@ -1064,10 +1068,8 @@ class TestDefaultKnittingActualDia(unittest.TestCase):
 					patch("essdee_yrp.fabric_store.documents.goods_received_note._dimension_fieldnames", return_value=()),
 					patch("essdee_yrp.fabric_store.documents.goods_received_note._", side_effect=lambda text: text),
 					patch("yrp.yrp.doctype.yrp_item.yrp_item.get_parent_item", return_value="Greige"),
-					patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value={
-						"attributes": ["Colour"], "primary_attribute": "Dia",
-						"primary_attribute_values": ["14", "14.5", "19"],
-					}),
+					patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value=attribute_details),
+					patch("essdee_yrp.secondary_uom.editor.get_attribute_details", return_value=attribute_details),
 				):
 					matrix = document.get_item_details_for_ui()
 					browser_rows = ungroup_items_from_ui(matrix, "YRP Goods Received Note")
@@ -1203,7 +1205,8 @@ class TestItemDetailsGroupedOnce(unittest.TestCase):
 				"yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note.GoodsReceivedNote.get_item_details_for_ui",
 				return_value=["base"],
 			) as base,
-			patch("yrp.stock.save_stock_items.group_items_for_ui", return_value=["essdee"]) as group,
+			patch("essdee_yrp.secondary_uom.editor.group_items_for_ui", return_value=["essdee"]) as group,
+			patch(f"{self.MODULE}.add_saved_secondary_quantities", side_effect=lambda details, rows: details),
 			patch(f"{self.MODULE}.normalize_cutting_grn_row_indexes", side_effect=lambda rows: rows),
 			patch(f"{self.MODULE}.aggregate_packing_grn_rows_for_ui", side_effect=lambda rows: rows),
 			patch(f"{self.MODULE}._selected_draft_receivable_rows", return_value=[{"item_variant": "V-S"}]),

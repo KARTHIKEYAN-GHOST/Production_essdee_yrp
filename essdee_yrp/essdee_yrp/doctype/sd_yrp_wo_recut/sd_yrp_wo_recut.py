@@ -5,8 +5,9 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
-from yrp.stock.save_stock_items import group_items_for_ui, ungroup_items_from_ui
 from yrp.utils import update_if_string_instance
+
+from essdee_yrp.secondary_uom.editor import group_items_for_ui, ungroup_items_from_ui
 
 
 class SDYRPWORecut(Document):

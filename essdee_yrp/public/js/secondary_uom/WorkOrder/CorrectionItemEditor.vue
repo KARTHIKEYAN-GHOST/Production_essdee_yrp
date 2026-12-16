@@ -28,7 +28,6 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import EventBus from '../bus.js';
 import ItemDimensionFetcher from '../Stock/components/ItemDimensionFetch.vue';
 
 const props = defineProps({
@@ -106,7 +105,7 @@ function get_items() {
 }
 
 function updated() {
-    EventBus.$emit('work_order_items_updated', props.editorType);
+    frappe.yrp.eventBus.$emit('work_order_items_updated', props.editorType);
 }
 
 defineExpose({ load_data, get_items, update_status });

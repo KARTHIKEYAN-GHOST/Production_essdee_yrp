@@ -1354,7 +1354,7 @@ class TestDeliveryChallanItemDetailsOnload(FrappeTestCase):
 				"yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan.DeliveryChallan.get_item_details_for_ui",
 				return_value=grouped,
 			) as base,
-			patch("yrp.stock.save_stock_items.group_items_for_ui", return_value=grouped) as group,
+			patch("essdee_yrp.secondary_uom.editor.group_items_for_ui", return_value=grouped) as group,
 			patch("essdee_yrp.item_matrix.normalize_item_matrix_row_indexes", side_effect=lambda rows: rows),
 			patch("essdee_yrp.print_helpers.get_dc_grn_letter_head", return_value="LH"),
 		):
@@ -1368,9 +1368,9 @@ class TestDeliveryChallanItemDetailsOnload(FrappeTestCase):
 		self.assertEqual(doc.get_onload("item_details")[0]["items"][0]["values"]["S"]["pending_quantity"], 0)
 		self.assertEqual(doc.letter_head, "LH")
 
-	def test_plain_draft_dc_keeps_base_grouping_and_excess_adapter(self):
+	def test_plain_draft_dc_groups_with_secondary_quantities_and_excess_adapter(self):
 		doc, base_calls, group_calls = self.onload()
 
-		self.assertEqual((base_calls, group_calls), (1, 0))
+		self.assertEqual((base_calls, group_calls), (0, 1))
 		self.assertIsNone(doc.get_onload("item_details")[0]["items"][0]["values"]["S"]["pending_quantity"])
 		self.assertEqual(doc.letter_head, "LH")

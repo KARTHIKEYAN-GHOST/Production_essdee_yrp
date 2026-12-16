@@ -5,7 +5,8 @@ import json
 import frappe
 from frappe.utils import flt, get_time, getdate
 from six import string_types
-from yrp.stock.save_stock_items import group_items_for_ui
+
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 
 def _normalize_multiselect_filter(value):

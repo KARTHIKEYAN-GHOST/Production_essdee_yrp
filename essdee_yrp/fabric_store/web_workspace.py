@@ -14,10 +14,6 @@ from frappe import _
 from frappe.model import get_permitted_fields
 from frappe.utils import cint, flt, nowdate, nowtime
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import (
-	group_items_for_ui,
-	ungroup_items_from_ui,
-)
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	get_return_delivery_items,
 	make_dc_completion,
@@ -48,6 +44,10 @@ from essdee_yrp.fabric_store.documents.common import (
 from essdee_yrp.print_registry import get_document_print_formats
 from essdee_yrp.purchase.lot_cut_quantity import can_view_lot_cut_quantity
 from essdee_yrp.purchase_order_approval import is_approval_item
+from essdee_yrp.secondary_uom.editor import (
+	group_items_for_ui,
+	ungroup_items_from_ui,
+)
 from essdee_yrp.secondary_uom.returns import add_return_secondary_rules
 from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 from essdee_yrp.web_common import get_scoped_report_access, report_access_scope

@@ -43,6 +43,8 @@ class TestLotTransferEditorParity(TestCase):
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_parent_item", return_value="STYLE"),
 			patch("essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer.get_parent_item", return_value="STYLE"),
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value={"item": "STYLE", "attributes": [], "primary_attribute": "Size", "primary_attribute_values": ["XS", "S"], "default_uom": "Box"}),
+			patch("essdee_yrp.secondary_uom.editor.get_attribute_details", return_value={"item": "STYLE", "attributes": [], "primary_attribute": "Size", "primary_attribute_values": ["XS", "S"], "default_uom": "Box"}),
+			patch("essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer.get_variant_secondary_uoms", return_value=SecondaryUOMs([])),
 			patch("yrp.stock.save_stock_items._resolve_or_create_variant", side_effect=lambda item, attributes: f"{item}-{attributes['Size']}"),
 			patch("yrp.stock.save_stock_items.get_dimension_fieldnames", return_value=["received_type", "quality_grade"]),
 			patch("essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer.get_dimension_fieldnames", return_value=["lot", "received_type", "quality_grade"]),

@@ -19,12 +19,6 @@ from frappe import _
 from frappe.utils import cint, flt
 from yrp.party_addresses import get_party_address
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import (
-	group_correction_items_for_ui,
-	group_items_for_ui,
-	ungroup_correction_items_from_ui,
-	ungroup_items_from_ui,
-)
 from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 	get_purchase_order_defaults,
 	get_purchase_order_lot_fieldname,
@@ -61,6 +55,12 @@ from essdee_yrp.overrides.goods_received_note import (
 )
 from essdee_yrp.overrides.inspection_entry import (
 	get_initial_payload as get_inspection_initial_payload,
+)
+from essdee_yrp.secondary_uom.editor import (
+	group_correction_items_for_ui,
+	group_items_for_ui,
+	ungroup_correction_items_from_ui,
+	ungroup_items_from_ui,
 )
 from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 

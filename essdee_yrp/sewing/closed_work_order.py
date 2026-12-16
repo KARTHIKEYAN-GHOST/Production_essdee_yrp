@@ -7,7 +7,6 @@ from frappe import _
 from frappe.desk.reportview import get_match_cond
 from frappe.utils import cint, cstr, flt, getdate, nowtime, today
 from yrp.stock.dimensions import apply_dimension_defaults
-from yrp.stock.save_stock_items import group_items_for_ui, ungroup_items_from_ui
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_apply_dimension_values_to_rows,
 	_get_production_group_dimensions,
@@ -17,6 +16,7 @@ from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 )
 
 from essdee_yrp.overrides.goods_received_note import get_sewing_plan_remaining_quantities
+from essdee_yrp.secondary_uom.editor import group_items_for_ui, ungroup_items_from_ui
 
 
 def is_closed_sewing_grn(doc) -> bool:

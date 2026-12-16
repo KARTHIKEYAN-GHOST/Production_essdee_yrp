@@ -16,7 +16,6 @@ from six import string_types
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.attribute_values import get_mapping_document
-from yrp.stock.stock_ledger import make_sl_entries
 from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	_get_warehouse_for_supplier,
@@ -52,6 +51,7 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings impor
 from essdee_yrp.fabric_requirement import get_stich_details, get_stitching_combination
 from essdee_yrp.ipd_attribute_links import major_stitching_value
 from essdee_yrp.print_helpers import set_attribute_display_values
+from essdee_yrp.secondary_uom.ledger import make_sl_entries
 from essdee_yrp.time_and_action.cutting_dates import apply_cutting_plan
 
 

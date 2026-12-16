@@ -112,7 +112,7 @@ class TestStockEntryCustomization(FrappeTestCase):
 				return_value=projected,
 			) as normalize,
 			patch(
-				"yrp.stock.save_stock_items.group_items_for_ui",
+				"essdee_yrp.secondary_uom.editor.group_items_for_ui",
 				return_value=grouped,
 			) as group,
 		):
@@ -138,7 +138,7 @@ class TestStockEntryCustomization(FrappeTestCase):
 				return_value=projected,
 			) as normalize,
 			patch(
-				"yrp.stock.save_stock_items.group_items_for_ui",
+				"essdee_yrp.secondary_uom.editor.group_items_for_ui",
 				return_value=grouped,
 			) as group,
 		):

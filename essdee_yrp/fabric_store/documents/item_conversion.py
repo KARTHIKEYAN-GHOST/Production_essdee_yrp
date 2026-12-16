@@ -6,10 +6,10 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, nowdate, nowtime
 from yrp.attribute_links import value as attribute_value
-from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details
 
 from essdee_yrp.fabric_store.documents.common import assert_expected_modified, get_document_permissions
 from essdee_yrp.print_registry import get_document_print_formats
+from essdee_yrp.secondary_uom.item import get_attribute_details
 from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 
 DOCTYPE = "SD YRP Item Conversion"

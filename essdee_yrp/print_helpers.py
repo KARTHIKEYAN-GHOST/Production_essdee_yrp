@@ -111,7 +111,7 @@ def _work_order_lot(rows):
 
 
 def _group_items(rows, parent_doctype, *, lot=None):
-	from yrp.stock.save_stock_items import group_items_for_ui
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	groups = group_items_for_ui(rows or [], parent_doctype)
 	for group in groups:
@@ -289,8 +289,9 @@ def fetch_item_details(items, include_id=False):
 	Rows are ordered and grouped like MRP: ``row_index`` sorted as text, and a
 	size-wise item only shares a table with earlier rows of the same item.
 	"""
-	from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details
 	from yrp.yrp.doctype.yrp_purchase_order.yrp_purchase_order import get_item_group_index
+
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	delivery_dates = {}
 	for row in items or []:
@@ -649,7 +650,7 @@ def _generic_work_order_items(items):
 	item variants and quantities, so the print adapter groups those rows
 	directly without inventing a garment IPD.
 	"""
-	from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	rows = [row.as_dict() if callable(getattr(row, "as_dict", None)) else dict(row) for row in (items or [])]
 	if not rows:

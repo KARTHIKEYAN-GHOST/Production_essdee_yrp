@@ -9,6 +9,8 @@ from yrp.stock.dimensions import apply_dimension_defaults, get_dimension_fieldna
 from yrp.stock.uom import apply_item_uom
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
+from essdee_yrp.secondary_uom.rule import apply_secondary_quantities, get_variant_secondary_uoms
+
 ITEM_EDITOR_CONFIG = {
 	"child_doctype": "SD YRP Lot Transfer Item",
 	"item_field": "item",
@@ -25,7 +27,7 @@ SAVED_ITEM_EDITOR_CONFIG = {
 
 class SDYRPLotTransfer(Document):
 	def onload(self):
-		from yrp.stock.save_stock_items import group_items_for_ui
+		from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 		# Historical row indexes are not guaranteed to identify a unique item.
 		rows = []
@@ -43,7 +45,7 @@ class SDYRPLotTransfer(Document):
 		from yrp.stock.utils import apply_posting_datetime
 
 		if self.get("item_details") and self._action != "submit":
-			from yrp.stock.save_stock_items import ungroup_items_from_ui
+			from essdee_yrp.secondary_uom.editor import ungroup_items_from_ui
 
 			self.set(
 				"items", ungroup_items_from_ui(self.item_details, self.doctype, config=SAVED_ITEM_EDITOR_CONFIG)
@@ -79,6 +81,7 @@ class SDYRPLotTransfer(Document):
 		from yrp.stock.utils import get_stock_balance
 
 		apply_item_uom(row, item_field="item")
+		apply_secondary_quantities(row, get_variant_secondary_uoms(row.item))
 		row.stock_qty = flt(row.qty) * flt(row.conversion_factor)
 		source_dimensions = self._stock_dimensions(row, row.from_lot)
 		row.stock_dimensions = frappe.as_json(source_dimensions)
@@ -109,7 +112,7 @@ class SDYRPLotTransfer(Document):
 		self._repost_future_entries()
 
 	def _update_stock_ledger(self):
-		from yrp.stock.stock_ledger import make_sl_entries
+		from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 		entries = []
 		for row in self.items:
@@ -296,8 +299,9 @@ def get_delivery_challan_details(doc_name, work_order, from_location, target_lot
 
 	items = get_lot_transfer_delivery_items(transfer_items, work_order_doc.deliverables, target_lot)
 	from frappe.contacts.doctype.address.address import get_address_display
-	from yrp.stock.save_stock_items import group_items_for_ui
 	from yrp.yrp.doctype.yrp_supplier.yrp_supplier import get_primary_address
+
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	from_address = get_primary_address(from_location)
 	if not from_address:

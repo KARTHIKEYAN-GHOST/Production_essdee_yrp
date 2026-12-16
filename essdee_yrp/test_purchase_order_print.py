@@ -38,7 +38,7 @@ class TestPurchaseOrderPrint(IntegrationTestCase):
 
 		with (
 			patch.object(print_helpers, "_group_items", return_value=[{"items": entries}]),
-			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", side_effect=details),
+			patch("essdee_yrp.secondary_uom.item.get_attribute_details", side_effect=details),
 		):
 			return print_helpers.fetch_item_details(rows)
 

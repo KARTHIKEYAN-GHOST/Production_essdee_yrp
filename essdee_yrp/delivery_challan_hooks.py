@@ -54,9 +54,8 @@ def onload(doc, method=None):
 	if not doc.get("cut_panel_movement"):
 		return
 
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	doc.set_onload(
 		"item_details",

@@ -4,11 +4,11 @@ from collections import defaultdict
 
 import frappe
 from frappe.utils import flt
-from yrp.stock.save_stock_items import group_items_for_ui
 
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.data import YARN_RATES
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import FABRIC_STORE, get_tag, set_posting
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.plan import get_missing_rates, get_yarn_shortfall
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 RECEIPT_TIME = "22:59:59"
 

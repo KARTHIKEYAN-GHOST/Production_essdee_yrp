@@ -4,12 +4,12 @@ from unittest.mock import patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from yrp.stock.test_uom import _dependent_item_variant
-from yrp.stock.uom import apply_item_uom, resolve_item_uom
 
 from essdee_yrp.secondary_uom.rule import (
 	SecondaryUOMs,
 	apply_secondary_quantities,
 	get_item_secondary_uoms,
+	get_variant_secondary_uoms,
 	get_variant_stage,
 	normalize_secondary_quantities,
 	validate_secondary_uom_rows,
@@ -50,6 +50,10 @@ def _item(secondary_uoms, **extra):
 			**extra,
 		}
 	)
+
+
+def _apply_rule(row):
+	apply_secondary_quantities(row, get_variant_secondary_uoms(row.item_variant))
 
 
 def _dc_row(item_code, entries=None, docstatus=0, delivered_quantity=5):
@@ -153,15 +157,17 @@ class TestStageSecondaryUOMRule(FrappeTestCase):
 		validate_secondary_uom_rows([], stages)
 
 	def test_new_variant_keeps_only_its_stage_rows_unstaged(self):
-		from yrp.yrp.doctype.yrp_item.yrp_item import _set_variant_secondary_uoms
+		from essdee_yrp.secondary_uom.item import copy_template_secondary_uoms
 
 		template = frappe._dict(
 			dependent_attribute="Stage",
 			secondary_uoms=_staged(("Cut", "Kg", 0, 1), ("Piece", "Kg", 0, 1), ("Piece", "Box", 0, 1)),
 		)
 		variant = frappe.new_doc("Item")
+		variant.variant_of = "Template"
 		variant.dependent_attribute_value = "Piece"
-		_set_variant_secondary_uoms(template, variant)
+		with patch.object(frappe, "get_cached_doc", return_value=template):
+			copy_template_secondary_uoms(variant)
 		self.assertEqual(
 			[(row.uom, row.stage) for row in variant.secondary_uoms], [("Kg", None), ("Box", None)]
 		)
@@ -199,10 +205,10 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, _item([{"uom": "Roll"}]).insert, ignore_permissions=True)
 		item = _item([{"uom": "Roll", "is_mandatory": 1}, {"uom": "Bag", "is_mandatory": 1}])
 		item.insert(ignore_permissions=True)
-		details = resolve_item_uom(item.name)
-		self.assertEqual(details.mandatory_secondary_uoms, ["Roll", "Bag"])
-		self.assertEqual(details.secondary_uom, "Roll")
-		self.assertIsNone(details.default_secondary_uom)
+		rule = get_variant_secondary_uoms(item.name)
+		self.assertEqual(rule.mandatory, ["Roll", "Bag"])
+		self.assertEqual(rule.primary, "Roll")
+		self.assertIsNone(rule.default)
 
 	def test_legacy_single_field_becomes_default_row(self):
 		item = _item([], secondary_unit_of_measure="Roll").insert(ignore_permissions=True)
@@ -213,7 +219,7 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		item = _item([{"uom": "Roll", "is_mandatory": 1}, {"uom": "Bag", "is_mandatory": 1}])
 		item.insert(ignore_permissions=True)
 		row = _dc_row(item.name, [{"uom": "Bag", "qty": 4}])
-		apply_item_uom(row)
+		_apply_rule(row)
 		self.assertEqual(
 			json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 4}]
 		)
@@ -223,16 +229,16 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		item = _item([{"uom": "Roll", "is_default": 1}, {"uom": "Bag"}]).insert(ignore_permissions=True)
 		row = _dc_row(item.name)
 		row.secondary_uom, row.secondary_qty = "Roll", 7
-		apply_item_uom(row)
+		_apply_rule(row)
 		self.assertEqual(json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 7}])
 
 	def test_submitted_row_requires_a_manage_stock_qty(self):
 		item = _item([{"uom": "Roll", "is_mandatory": 1}, {"uom": "Bag", "is_mandatory": 1}])
 		item.insert(ignore_permissions=True)
 		row = _dc_row(item.name, [{"uom": "Bag", "qty": 0}], docstatus=1)
-		self.assertRaises(frappe.ValidationError, apply_item_uom, row)
-		apply_item_uom(_dc_row(item.name, [{"uom": "Bag", "qty": 1}], docstatus=1))
-		apply_item_uom(_dc_row(item.name, [], docstatus=1, delivered_quantity=0))
+		self.assertRaises(frappe.ValidationError, _apply_rule, row)
+		_apply_rule(_dc_row(item.name, [{"uom": "Bag", "qty": 1}], docstatus=1))
+		_apply_rule(_dc_row(item.name, [], docstatus=1, delivered_quantity=0))
 
 	def test_optional_uom_is_never_required(self):
 		item = _item([{"uom": "Roll", "is_default": 1}]).insert(ignore_permissions=True)
@@ -245,20 +251,20 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		item.insert(ignore_permissions=True)
 		row = _dc_row(item.name, [{"uom": "Roll", "qty": 2}])
 		row.secondary_uom, row.secondary_qty = "Bag", 9
-		apply_item_uom(row)
+		_apply_rule(row)
 		self.assertEqual(
 			json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 9}]
 		)
 
 		row = _dc_row(item.name, [{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 5}])
 		row.secondary_uom, row.secondary_qty = "Roll", 2
-		apply_item_uom(row)
+		_apply_rule(row)
 		self.assertEqual(
 			json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 5}]
 		)
 		row = _dc_row(item.name, [{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 5}], docstatus=1)
 		row.secondary_uom, row.secondary_qty = "Roll", 0
-		apply_item_uom(row)
+		_apply_rule(row)
 		self.assertEqual(
 			json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 5}]
 		)
@@ -276,7 +282,7 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		with patch("frappe.db.get_value", return_value=saved):
 			row.secondary_quantities = json.dumps([{"uom": "Roll", "qty": 3}, {"uom": "Bag", "qty": 1}])
 			self.assertFalse(is_secondary_pair_edited(row))
-			apply_item_uom(row)
+			_apply_rule(row)
 			self.assertEqual(
 				json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 3}, {"uom": "Bag", "qty": 1}]
 			)
@@ -300,7 +306,7 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		item = _item([{"uom": "Roll", "is_default": 1}, {"uom": "Bag"}]).insert(ignore_permissions=True)
 		row = _dc_row(item.name, [{"uom": "Roll", "qty": 2}])
 		row.secondary_uom, row.secondary_qty = "Bag", 3
-		self.assertRaises(frappe.ValidationError, apply_item_uom, row)
+		self.assertRaises(frappe.ValidationError, _apply_rule, row)
 
 	def test_variant_follows_its_stage_rule(self):
 		item, variant = _dependent_item_variant(_ensure_uom("Piece"), _ensure_uom("Box"))
@@ -311,8 +317,7 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		item.save(ignore_permissions=True)
 		frappe.clear_document_cache("Item", item.name)
 
-		details = resolve_item_uom(variant.name)
-		self.assertEqual(details.mandatory_secondary_uoms, ["Roll", "Bag"])
+		self.assertEqual(get_variant_secondary_uoms(variant.name).mandatory, ["Roll", "Bag"])
 		self.assertEqual(get_item_secondary_uoms(item.name, "_Test Other Stage").default, "Piece")
 
 		item.append("secondary_uoms", {"stage": "_Test Missing Stage", "uom": "Box", "is_default": 1})
@@ -320,32 +325,30 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 
 
 class TestDraftGRNSecondaryQuantity(FrappeTestCase):
-	def test_rebuilt_draft_rows_keep_the_saved_secondary_qty(self):
-		from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
-			_carry_saved_secondary_quantities,
-		)
+	def test_draft_grn_matrix_shows_the_saved_secondary_qty(self):
+		from essdee_yrp.secondary_uom.grn import add_saved_secondary_quantities
 
 		saved = [
-			frappe._dict(
-				ref_docname="R1",
-				item_variant="V",
-				received_type="Accepted",
-				secondary_uom="Kg",
-				secondary_qty=4,
-			),
-			frappe._dict(
-				ref_docname="R1",
-				item_variant="V",
-				received_type="Accepted",
-				secondary_uom="Kg",
-				secondary_qty=6,
-			),
+			frappe._dict(ref_docname="R1", received_type="Accepted", secondary_uom="Kg", secondary_qty=4),
+			frappe._dict(ref_docname="R1", received_type="Accepted", secondary_uom="Kg", secondary_qty=6),
 		]
-		rows = [
-			{"ref_docname": "R1", "item_variant": "V", "received_type": "Accepted", "quantity": 100},
-			{"ref_docname": "R2", "item_variant": "V", "received_type": "Accepted", "quantity": 5},
+		details = [
+			{
+				"items": [
+					{
+						"dimensions": {"received_type": "Accepted"},
+						"values": {"S": {"ref_docname": "R1"}, "M": {"ref_docname": "R2"}},
+					}
+				]
+			}
 		]
-		_carry_saved_secondary_quantities(rows, saved)
-		self.assertEqual(json.loads(rows[0]["secondary_quantities"]), [{"uom": "Kg", "qty": 10}])
-		self.assertEqual((rows[0]["secondary_uom"], rows[0]["secondary_qty"]), ("Kg", 10))
-		self.assertNotIn("secondary_uom", rows[1])
+		with (
+			patch("essdee_yrp.secondary_uom.grn.get_dimension_fieldnames", return_value=["received_type"]),
+			patch(
+				"essdee_yrp.secondary_uom.editor.add_secondary_rules",
+				side_effect=lambda details, config: details,
+			),
+		):
+			values = add_saved_secondary_quantities(details, saved)[0]["items"][0]["values"]
+		self.assertEqual(values["S"]["secondary_quantities"], [{"uom": "Kg", "qty": 10}])
+		self.assertNotIn("secondary_quantities", values["M"])

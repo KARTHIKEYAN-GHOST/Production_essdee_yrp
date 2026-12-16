@@ -6,10 +6,9 @@ from frappe import _dict
 from frappe.tests import UnitTestCase
 from yrp.stock import dimensions, save_stock_items, stock_ledger, uom
 from yrp.stock.test_save_stock_items import SHIRT_DETAILS, _patched_item_master, _shirt_row
-from yrp.yrp.doctype.yrp_goods_received_note import yrp_goods_received_note
 from yrp.yrp_stock import web_reports
 
-from essdee_yrp.secondary_uom import yrp_functions, yrp_patches
+from essdee_yrp.secondary_uom import editor, ledger, yrp_patches
 
 
 def _group_rows(rows, parent_doctype, secondary_uom, secondary_uoms=None):
@@ -17,26 +16,23 @@ def _group_rows(rows, parent_doctype, secondary_uom, secondary_uoms=None):
 	with ExitStack() as stack:
 		for patcher in _patched_item_master():
 			stack.enter_context(patcher)
-		stack.enter_context(
-			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value=details)
-		)
-		return save_stock_items.group_items_for_ui(rows, parent_doctype)[0]["items"][0]
+		for target in (
+			"yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details",
+			"essdee_yrp.secondary_uom.editor.get_attribute_details",
+		):
+			stack.enter_context(patch(target, return_value=details))
+		return editor.group_items_for_ui(rows, parent_doctype)[0]["items"][0]
 
 
 class TestYRPPatchesApplied(UnitTestCase):
-	def test_yrp_functions_are_extended(self):
-		self.assertIs(save_stock_items.group_items_for_ui, yrp_functions.group_items_for_ui)
-		self.assertIs(uom.apply_item_uom, yrp_functions.apply_item_uom)
-		self.assertIs(
-			yrp_goods_received_note._purchase_receipt_splits, yrp_functions._purchase_receipt_splits
+	def test_yrp_functions_are_left_as_they_are(self):
+		self.assertEqual(save_stock_items.group_items_for_ui.__module__, "yrp.stock.save_stock_items")
+		self.assertEqual(uom.apply_item_uom.__module__, "yrp.stock.uom")
+		self.assertFalse(hasattr(stock_ledger.make_sl_entries, "__wrapped__"))
+		self.assertNotIn(yrp_patches.SECONDARY_LEDGER, dimensions.STOCK_DOCTYPES)
+		self.assertNotIn(
+			"secondary_quantities", save_stock_items.PARENT_CHILD_MAP["YRP Stock Entry"]["value_fields"]
 		)
-		self.assertEqual(stock_ledger.make_sl_entries.__wrapped__.__module__, "yrp.stock.stock_ledger")
-
-	def test_apply_is_idempotent(self):
-		before = list(dimensions.STOCK_DOCTYPES)
-		yrp_patches.apply()
-		self.assertEqual(dimensions.STOCK_DOCTYPES, before)
-		self.assertEqual(before.count(yrp_patches.SECONDARY_LEDGER), 1)
 
 	def test_stock_balance_lists_secondary_qty_after_balance_qty(self):
 		columns = list(web_reports.STATIC_COLUMNS)
@@ -75,7 +71,7 @@ class TestSecondaryStockEditor(UnitTestCase):
 		with ExitStack() as stack:
 			for patcher in _patched_item_master():
 				stack.enter_context(patcher)
-			saved = save_stock_items.ungroup_items_from_ui(
+			saved = editor.ungroup_items_from_ui(
 				[{**SHIRT_DETAILS, "items": [entry]}], "YRP Delivery Challan"
 			)
 		self.assertEqual(json.loads(saved[0]["secondary_quantities"]), expected)
@@ -87,29 +83,50 @@ class TestSecondaryStockEditor(UnitTestCase):
 			"dependent_attribute": "Colour",
 			"dependent_attribute_details": {"attr_list": {"Red": {"secondary_uoms": cut}, "Blue": {}}},
 		}
-		self.assertEqual(yrp_functions.get_stage_secondary_rule(details, {"Colour": "Red"}), cut)
-		self.assertIsNone(yrp_functions.get_stage_secondary_rule(details, {"Colour": "Blue"}))
+		self.assertEqual(editor.get_stage_secondary_rule(details, {"Colour": "Red"}), cut)
+		self.assertIsNone(editor.get_stage_secondary_rule(details, {"Colour": "Blue"}))
 
 
 class TestSecondaryTransferPairing(UnitTestCase):
-	def test_incoming_leg_reuses_outgoing_entries(self):
-		sles = {
-			"OUT": {"qty": -2, "paired_stock_ledger_entry": "IN"},
-			"IN": {"qty": 2, "paired_stock_ledger_entry": "OUT"},
-		}
+	def test_incoming_leg_reuses_outgoing_entries_and_written_sles_are_skipped(self):
+		sles = [
+			_dict(name="DONE", qty=-1, paired_stock_ledger_entry=None),
+			_dict(name="OUT", qty=-2, paired_stock_ledger_entry="IN"),
+			_dict(name="IN", qty=2, paired_stock_ledger_entry="OUT"),
+		]
+		out_entries = [_dict(name="OUT-entry", secondary_uom="Roll", qty=-2)]
+
+		def get_all(doctype, filters=None, **kwargs):
+			if doctype == "YRP Stock Ledger Entry":
+				return sles
+			if kwargs.get("pluck"):
+				return ["DONE"]
+			return out_entries if filters.get("stock_ledger_entry") == "OUT" else []
+
 		calls = []
-
-		def make_entries(name, paired=None, allow_negative=False):
-			calls.append((name, paired))
-			return [f"{name}-entry"]
-
 		with (
-			patch.object(yrp_patches.frappe.db, "get_value", side_effect=lambda *a, **k: _dict(sles[a[1]])),
-			patch.object(yrp_patches, "make_secondary_entries", side_effect=make_entries),
+			patch.object(ledger.frappe, "get_all", side_effect=get_all),
+			patch.object(
+				ledger,
+				"make_secondary_entries",
+				side_effect=lambda name, paired=None, allow_negative=False: calls.append((name, paired)),
+			),
 		):
-			yrp_patches.post_secondary_entries(["OUT", "IN"], allow_negative_stock=False)
+			ledger.post_voucher_secondary_entries("YRP Stock Entry", "STE-1")
 
-		self.assertEqual(calls, [("OUT", None), ("IN", ["OUT-entry"])])
+		self.assertEqual(calls, [("OUT", None), ("IN", out_entries)])
+
+	def test_essdee_posting_writes_the_voucher_secondary_entries(self):
+		entries = [{"voucher_type": "YRP Stock Entry", "voucher_no": "STE-1"}]
+		with (
+			patch("yrp.stock.stock_ledger.make_sl_entries", return_value="posted"),
+			patch.object(ledger, "post_voucher_secondary_entries") as post,
+			patch.object(ledger, "cancel_secondary_entries") as cancel,
+		):
+			self.assertEqual(ledger.make_sl_entries(entries), "posted")
+			ledger.make_sl_entries(entries, cancel=True)
+		post.assert_called_once_with("YRP Stock Entry", "STE-1", allow_negative=False)
+		cancel.assert_called_once_with("YRP Stock Entry", "STE-1", allow_negative=False)
 
 
 class TestCompletionSecondaryQuantities(UnitTestCase):
@@ -149,3 +166,33 @@ class TestCompletionSecondaryQuantities(UnitTestCase):
 			yrp_patches.set_linked_secondary_quantities(entry)
 		self.assertEqual(get_all.call_args.kwargs["filters"]["stock_ledger_entry"], "SLE-1")
 		self.assertEqual(json.loads(entry.items[0].secondary_quantities), [{"uom": "Roll", "qty": 0.5}])
+
+
+class TestSecondaryDimensionFields(UnitTestCase):
+	def test_ledger_and_reconciliation_get_the_stock_dimensions(self):
+		from essdee_yrp.secondary_uom import dimensions as secondary_dimensions
+
+		configured = [
+			{"fieldname": "lot", "dimension_doctype": "SD YRP Lot", "label": "Lot", "is_production_group": 1},
+			{
+				"fieldname": "received_type",
+				"dimension_doctype": "YRP Received Type",
+				"label": "Type",
+				"is_production_group": 0,
+			},
+		]
+		with (
+			patch("yrp.stock.dimensions.get_stock_dimensions", return_value=configured),
+			patch.object(secondary_dimensions, "create_custom_fields") as create,
+			patch.object(secondary_dimensions, "delete_removed_dimension_fields") as delete,
+		):
+			secondary_dimensions.create_secondary_dimension_fields()
+
+		fields = create.call_args.args[0]
+		required = {
+			doctype: {field["fieldname"]: field["reqd"] for field in rows} for doctype, rows in fields.items()
+		}
+		self.assertEqual(required["YRP Secondary Stock Ledger Entry"], {"lot": 1, "received_type": 1})
+		self.assertEqual(required["YRP Secondary Stock Reconciliation Item"], {"lot": 0, "received_type": 0})
+		self.assertEqual(required["YRP Secondary Stock Reconciliation"], {"lot": 0})
+		delete.assert_called_once_with({"lot", "received_type"})
