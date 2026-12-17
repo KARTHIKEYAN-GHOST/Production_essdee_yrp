@@ -323,6 +323,58 @@ class TestItemSecondaryUOMs(FrappeTestCase):
 		item.append("secondary_uoms", {"stage": "_Test Missing Stage", "uom": "Box", "is_default": 1})
 		self.assertRaises(frappe.ValidationError, item.save, ignore_permissions=True)
 
+	def test_apply_row_secondary_quantities_ignores_yrp_pair_reset_after_before_validate(self):
+		from essdee_yrp.secondary_uom import editor, test_ledger
+		from essdee_yrp.secondary_uom import rule as secondary_rule
+
+		item = _item([{"uom": "Roll", "is_mandatory": 1}, {"uom": "Bag", "is_mandatory": 1}]).insert(
+			ignore_permissions=True
+		)
+		# Simulate an existing item that still carries legacy secondary_unit_of_measure in DB.
+		frappe.db.set_value("Item", item.name, "secondary_unit_of_measure", "Roll", update_modified=False)
+		frappe.clear_document_cache("Item", item.name)
+
+		warehouse = frappe.db.get_value("Warehouse", {"is_group": 0, "disabled": 0}, "name")
+		entry = frappe.get_doc(
+			{
+				"doctype": "YRP Stock Entry",
+				"purpose": "Material Receipt",
+				"to_warehouse": warehouse,
+				"items": [
+					{
+						"item": item.name,
+						"qty": 10,
+						"rate": 5,
+						"uom": "Kg",
+						"secondary_quantities": json.dumps([{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 4}]),
+						"secondary_uom": "Bag",
+						"secondary_qty": 4,
+						**test_ledger._dimension_values(),
+					}
+				],
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual((entry.items[0].secondary_uom, entry.items[0].secondary_qty), ("Bag", 4))
+
+		# Re-saving runs before_validate (keep_entered_secondary_pairs) -> yrp apply_item_uom (resets secondary_uom to "Roll")
+		# -> validate (apply_row_secondary_quantities). Bag: 4 must NOT be overwritten with Roll: 4, and
+		# is_secondary_pair_edited must only run once (in before_validate), not again in validate.
+		with patch.object(
+			secondary_rule, "is_secondary_pair_edited", wraps=secondary_rule.is_secondary_pair_edited
+		) as rule_pair_check:
+			with patch.object(
+				editor, "is_secondary_pair_edited", wraps=editor.is_secondary_pair_edited
+			) as editor_pair_check:
+				entry.save(ignore_permissions=True)
+
+		self.assertEqual(
+			json.loads(entry.items[0].secondary_quantities),
+			[{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 4}],
+		)
+		self.assertEqual((entry.items[0].secondary_uom, entry.items[0].secondary_qty), ("Bag", 4))
+		self.assertEqual(editor_pair_check.call_count, 1)
+		self.assertEqual(rule_pair_check.call_count, 0)
+
 
 class TestDraftGRNSecondaryQuantity(FrappeTestCase):
 	def test_draft_grn_matrix_shows_the_saved_secondary_qty(self):

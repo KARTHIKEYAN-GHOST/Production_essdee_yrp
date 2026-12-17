@@ -19,7 +19,13 @@ from yrp.stock.dimensions import get_dimension_fieldnames
 from yrp.stock.shortage import get_dimension_text, get_stock_qty_precision, get_stock_shortage
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
-from essdee_yrp.secondary_uom.rule import get_variant_secondary_uoms, read_secondary_quantities
+from essdee_yrp.secondary_uom.rule import (
+	QUANTITIES_FIELD,
+	get_variant_secondary_uoms,
+	read_secondary_quantities,
+	scale_secondary_quantities,
+	set_secondary_quantities,
+)
 
 DOCTYPE = "YRP Secondary Stock Ledger Entry"
 RECONCILIATION = "YRP Stock Reconciliation"
@@ -395,17 +401,63 @@ def cancel_on_cancel(doc, method=None):
 	cancel_secondary_entries(doc.doctype, doc.name)
 
 
+# Completion purpose: (source row doctype, source row quantity field).
+COMPLETION_SOURCES = {
+	"GRN Completion": ("YRP Goods Received Note Item", "quantity"),
+	"DC Completion": ("YRP Delivery Challan Item", "delivered_quantity"),
+}
+
+
+def set_linked_secondary_quantities(doc, method=None):
+	"""Stock Entry rows made from another record carry its secondary quantities.
+
+	DC and GRN Completion rows take the pending share of the source row's quantities; a row
+	restoring a Stock Ledger Entry (Work Order reopen) takes back what that entry wrote off.
+	"""
+	source = COMPLETION_SOURCES.get(doc.get("purpose"))
+	for row in doc.get("items") or []:
+		if row.get(QUANTITIES_FIELD):
+			continue
+		if row.get("against") == "YRP Stock Ledger Entry":
+			entries = get_restored_secondary_quantities(row.against_id_detail)
+		elif source and row.get("against") == source[0]:
+			source_row = frappe.get_doc(source[0], row.against_id_detail)
+			share = flt(row.qty) / (flt(source_row.get(source[1])) or 1)
+			entries = scale_secondary_quantities(source_row, share)
+		else:
+			continue
+		if entries:
+			set_secondary_quantities(row, entries)
+
+
+def get_restored_secondary_quantities(stock_ledger_entry):
+	"""The secondary quantities a Stock Ledger Entry moved, with the sign reversed."""
+	moved = frappe.get_all(
+		DOCTYPE,
+		filters={"stock_ledger_entry": stock_ledger_entry, "is_cancelled": 0},
+		fields=["secondary_uom", "qty"],
+	)
+	return [{"uom": entry.secondary_uom, "qty": -flt(entry.qty)} for entry in moved]
+
+
 def post_voucher_secondary_entries(voucher_type, voucher_no, allow_negative=False):
 	"""Write secondary entries for the voucher's posted SLEs that have none; an incoming transfer leg reuses its outgoing leg's."""
 	filters = {"voucher_type": voucher_type, "voucher_no": voucher_no, "is_cancelled": 0}
-	written = set(frappe.get_all(DOCTYPE, filters=filters, pluck="stock_ledger_entry"))
 	sles = frappe.get_all(
 		"YRP Stock Ledger Entry",
 		filters=filters,
-		fields=["name", "qty", "paired_stock_ledger_entry"],
+		fields=["name", "item", "qty", "creation", "paired_stock_ledger_entry"],
 		order_by="creation asc, name asc",
 	)
-	for sle in sles:
+	managed_sles = [sle for sle in sles if get_variant_secondary_uoms(sle.item).mandatory]
+	if not managed_sles:
+		return
+	written = set(frappe.get_all(DOCTYPE, filters=filters, pluck="stock_ledger_entry"))
+	ordered = sorted(
+		managed_sles,
+		key=lambda sle: (0 if flt(sle.qty) < 0 else 1, str(sle.get("creation") or ""), sle.get("name") or ""),
+	)
+	for sle in ordered:
 		if sle.name in written:
 			continue
 		paired = None

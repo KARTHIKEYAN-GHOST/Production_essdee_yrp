@@ -69,7 +69,7 @@
                             <span v-else>{{ formatQty(qty(split.entry, col.key)) }}</span>
 							<div v-if="secondaryUom(split.entry, col.key)" class="mt-1">
 								<SecondaryQtyInputs v-if="edit" :cell="valueDetail(split.entry, col.key)" :item-rule="split.entry.secondary_uoms"
-									:fallback-uom="secondaryUom(split.entry, col.key)" size="sm" @change="emit('itemupdated', true)" />
+									:fallback-uom="secondaryUom(split.entry, col.key)" size="sm" @change="onSecondaryChange(split, col.key)" />
 								<small v-else>{{ secondaryQtyText(valueDetail(split.entry, col.key)) }}</small>
 							</div>
                         </td>
@@ -333,6 +333,23 @@ function onQtyInput(row, split, key, event) {
 
 function onCommentInput(split, event) {
 	setSplitComment(split, event.target.value);
+	emit('itemupdated', true);
+}
+
+function onSecondaryChange(split, key) {
+	const edited = valueDetail(split.entry, key);
+	const sources = split.sourceEntries || [split.entry];
+	const first = valueDetail(sources[0], key);
+	if (first !== edited) {
+		first.secondary_quantities = edited.secondary_quantities
+			? JSON.parse(JSON.stringify(edited.secondary_quantities))
+			: edited.secondary_quantities;
+		first.secondary_uom = edited.secondary_uom;
+		first.secondary_qty = edited.secondary_qty;
+	}
+	for (const source of sources.slice(1)) {
+		clearSecondaryQuantities(valueDetail(source, key));
+	}
 	emit('itemupdated', true);
 }
 

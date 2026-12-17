@@ -467,7 +467,13 @@ function secondary_field_label(rule, fallback_uom) {
 
 const form_secondary_rule = computed(() => {
     const stage_attribute = cur_item.value.dependent_attribute;
-    return stageSecondaryRule(cur_item.value, stage_attribute ? item.value?.attributes?.[stage_attribute] : null);
+    const stage = stage_attribute
+        ? (cur_dependent_attribute_value.value || item.value?.attributes?.[stage_attribute])
+        : null;
+    if (stage_attribute && is_edit.value && stage && stage === cur_item.value.initial_stage && cur_item.value.secondary_uoms) {
+        return cur_item.value.secondary_uoms;
+    }
+    return stageSecondaryRule(cur_item.value, stage);
 });
 
 const editable_qty_fields = computed(() => {
@@ -623,6 +629,7 @@ function set_item_details(item_details, item1) {
         }
         if (item_details.dependent_attribute) {
             item.value.attributes[item_details.dependent_attribute] = "";
+            cur_dependent_attribute_value.value = null;
         }
     } else {
         item.value = item1;
@@ -881,6 +888,7 @@ function arrays_equal(a, b) {
 }
 
 function clear_dependent_attribute() {
+    cur_dependent_attribute_value.value = null;
     if (!dependent_attribute_input) return;
     dependent_attribute_input.set_value('');
 }
@@ -1033,6 +1041,7 @@ function edit_item(index, index1) {
         default_uom: row.default_uom,
         secondary_uom: row.secondary_uom || "",
         secondary_uoms: row.secondary_uoms || null,
+        initial_stage: grp.dependent_attribute ? row.attributes?.[grp.dependent_attribute] || null : null,
     };
 
     set_item_details(cur_item.value, row);

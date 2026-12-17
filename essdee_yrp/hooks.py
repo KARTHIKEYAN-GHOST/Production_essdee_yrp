@@ -735,12 +735,9 @@ doc_events = {
 	# doc.flags.from_grn_transfer). Blocks every other cancel path server-side so the
 	# UI hide (public/js/stock_entry_transfer_cancel_guard.js) cannot be bypassed.
 	"YRP Stock Entry": {
-		"before_insert": "essdee_yrp.secondary_uom.yrp_patches.set_linked_secondary_quantities",
+		"before_insert": "essdee_yrp.secondary_uom.ledger.set_linked_secondary_quantities",
 		"before_print": "essdee_yrp.print_helpers.prepare_print_document",
-		"onload": [
-			"essdee_yrp.secondary_uom.editor.set_onload_secondary_quantities",
-			"essdee_yrp.stock_entry_hooks.onload",
-		],
+		"onload": "essdee_yrp.stock_entry_hooks.onload",
 		"before_validate": [
 			"essdee_yrp.packing_hooks.set_stock_entry_includes_packing",
 			"essdee_yrp.stock_entry_hooks.before_validate",
@@ -763,10 +760,7 @@ doc_events = {
 		],
 	},
 	"YRP Stock Reconciliation": {
-		"onload": [
-			"essdee_yrp.secondary_uom.editor.set_onload_secondary_quantities",
-			"essdee_yrp.stock_reconciliation_hooks.onload",
-		],
+		"onload": "essdee_yrp.stock_reconciliation_hooks.onload",
 		"before_cancel": "essdee_yrp.cutting.web_workspace.add_cutting_plan_link_exemption",
 		"on_trash": "essdee_yrp.cutting.web_workspace.remove_cutting_plan_link",
 		"on_submit": "essdee_yrp.secondary_uom.ledger.post_on_submit",

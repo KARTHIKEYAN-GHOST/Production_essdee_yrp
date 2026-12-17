@@ -86,13 +86,115 @@ class TestSecondaryStockEditor(UnitTestCase):
 		self.assertEqual(editor.get_stage_secondary_rule(details, {"Colour": "Red"}), cut)
 		self.assertIsNone(editor.get_stage_secondary_rule(details, {"Colour": "Blue"}))
 
+	def test_staged_grouped_matrix_keeps_stage_rules_on_group_for_edit(self):
+		cut = {"uoms": ["Roll", "Bag"], "mandatory": ["Roll", "Bag"], "default": None, "primary": "Roll"}
+		base_details = {
+			**SHIRT_DETAILS,
+			"dependent_attribute": "Colour",
+			"dependent_attribute_details": {
+				"attr_list": {"Red": {"attributes": ["Size"]}, "Blue": {"attributes": ["Size"]}}
+			},
+		}
+		essdee_details = {
+			**SHIRT_DETAILS,
+			"dependent_attribute": "Colour",
+			"dependent_attribute_details": {
+				"attr_list": {
+					"Red": {"attributes": ["Size"], "secondary_uoms": cut},
+					"Blue": {"attributes": ["Size"], "secondary_uoms": {"uoms": [], "mandatory": [], "default": None, "primary": None}},
+				}
+			},
+		}
+		row = _shirt_row(item_field="item", secondary_uom="Roll", secondary_qty=2)
+		with ExitStack() as stack:
+			for patcher in _patched_item_master():
+				stack.enter_context(patcher)
+			stack.enter_context(
+				patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value=base_details)
+			)
+			stack.enter_context(
+				patch("essdee_yrp.secondary_uom.editor.get_attribute_details", return_value=essdee_details)
+			)
+			groups = editor.group_items_for_ui([row], "YRP Stock Entry")
+
+		self.assertEqual(groups[0]["dependent_attribute_details"]["attr_list"]["Red"].get("secondary_uoms"), cut)
+		self.assertEqual(groups[0]["items"][0]["secondary_uoms"], cut)
+
+	def test_copy_secondary_quantities_keeps_non_first_uom_over_stale_pair(self):
+		import frappe
+
+		entry = frappe.new_doc("YRP Stock Entry")
+		target = entry.append("items", {"item": "Fabric", "qty": 10, "secondary_uom": "Roll", "secondary_qty": 0})
+		row = {"secondary_quantities": json.dumps([{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 4}])}
+
+		editor.copy_secondary_quantities(entry, "items", [row])
+
+		self.assertEqual(
+			json.loads(target.secondary_quantities),
+			[{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 4}],
+		)
+		self.assertEqual((target.secondary_uom, target.secondary_qty), ("Bag", 4))
+
+	def test_editor_snapshot_detects_rebuilt_rows_without_id_reuse(self):
+		import frappe
+
+		entry = frappe.new_doc("YRP Stock Entry")
+		entry.item_details = "[]"
+		entry.append("items", {"item": "Fabric", "qty": 10})
+		snapshot = editor.get_editor_snapshot(entry)
+		# Drop and immediately allocate a fresh row; CPython would recycle the old id()
+		# if snapshot did not hold strong references to the replaced rows.
+		entry.set("items", [])
+		entry.append("items", {"item": "Fabric", "qty": 10})
+		self.assertTrue(editor.is_rebuilt(entry, "items", snapshot))
+
+	def test_onload_hooks_avoid_redundant_regrouping(self):
+		import frappe
+
+		from essdee_yrp import hooks
+
+		se_onload = hooks.doc_events["YRP Stock Entry"]["onload"]
+		sr_onload = hooks.doc_events["YRP Stock Reconciliation"]["onload"]
+		self.assertNotIn("essdee_yrp.secondary_uom.editor.set_onload_secondary_quantities", se_onload)
+		self.assertNotIn("essdee_yrp.secondary_uom.editor.set_onload_secondary_quantities", sr_onload)
+
+		wo = frappe._dict(
+			doctype="YRP Work Order",
+			production_detail="IPD-1",
+			deliverables=[],
+			receivables=[],
+			__onload={"deliverable_details": [{"items": []}], "receivable_details": [{"items": []}]},
+		)
+		wo.set_onload = lambda key, val: wo["__onload"].__setitem__(key, val)
+		with (
+			patch.object(editor, "group_items_for_ui") as group_mock,
+			patch.object(editor, "add_secondary_rules") as enrich_mock,
+		):
+			editor.set_onload_secondary_quantities(wo)
+		group_mock.assert_not_called()
+		enrich_mock.assert_not_called()
+
+		po = frappe._dict(
+			doctype="Purchase Order",
+			items=[_dict(secondary_uom="Roll", secondary_qty=2, secondary_quantities='[{"uom": "Roll", "qty": 2}]')],
+			__onload={"item_details": [{"items": [{"name": "Fabric", "values": {"default": {"secondary_uom": "Roll", "secondary_qty": 2}}}]}]},
+		)
+		po.set_onload = lambda key, val: po["__onload"].__setitem__(key, val)
+		with (
+			patch.object(editor, "group_items_for_ui") as group_mock,
+			patch.object(editor, "add_secondary_rules", side_effect=lambda g, c: g) as enrich_mock,
+		):
+			editor.set_onload_secondary_quantities(po)
+		group_mock.assert_not_called()
+		enrich_mock.assert_called_once()
+
 
 class TestSecondaryTransferPairing(UnitTestCase):
 	def test_incoming_leg_reuses_outgoing_entries_and_written_sles_are_skipped(self):
 		sles = [
-			_dict(name="DONE", qty=-1, paired_stock_ledger_entry=None),
-			_dict(name="OUT", qty=-2, paired_stock_ledger_entry="IN"),
-			_dict(name="IN", qty=2, paired_stock_ledger_entry="OUT"),
+			_dict(name="DONE", item="Fabric", qty=-1, paired_stock_ledger_entry=None),
+			_dict(name="OUT", item="Fabric", qty=-2, paired_stock_ledger_entry="IN"),
+			_dict(name="IN", item="Fabric", qty=2, paired_stock_ledger_entry="OUT"),
 		]
 		out_entries = [_dict(name="OUT-entry", secondary_uom="Roll", qty=-2)]
 
@@ -106,6 +208,7 @@ class TestSecondaryTransferPairing(UnitTestCase):
 		calls = []
 		with (
 			patch.object(ledger.frappe, "get_all", side_effect=get_all),
+			patch.object(ledger, "get_variant_secondary_uoms", return_value=_dict(mandatory=["Roll"])),
 			patch.object(
 				ledger,
 				"make_secondary_entries",
@@ -115,6 +218,55 @@ class TestSecondaryTransferPairing(UnitTestCase):
 			ledger.post_voucher_secondary_entries("YRP Stock Entry", "STE-1")
 
 		self.assertEqual(calls, [("OUT", None), ("IN", out_entries)])
+
+	def test_outgoing_sle_is_processed_before_incoming_even_across_name_rollover(self):
+		same_time = "2026-12-17 10:00:00"
+		sles = [
+			_dict(
+				name="SLE-2026-100000",
+				item="Fabric",
+				qty=2,
+				creation=same_time,
+				paired_stock_ledger_entry="SLE-2026-99999",
+			),
+			_dict(
+				name="SLE-2026-99999",
+				item="Fabric",
+				qty=-2,
+				creation=same_time,
+				paired_stock_ledger_entry="SLE-2026-100000",
+			),
+		]
+		written_by_sle = {}
+
+		def get_all(doctype, filters=None, **kwargs):
+			if doctype == "YRP Stock Ledger Entry":
+				return sles
+			if kwargs.get("pluck"):
+				return []
+			return written_by_sle.get(filters.get("stock_ledger_entry"), [])
+
+		calls = []
+
+		def fake_make(name, paired=None, allow_negative=False):
+			calls.append((name, paired))
+			if name == "SLE-2026-99999":
+				written_by_sle[name] = [_dict(name="SSLE-OUT", secondary_uom="Roll", qty=-2)]
+
+		with (
+			patch.object(ledger.frappe, "get_all", side_effect=get_all),
+			patch.object(ledger, "get_variant_secondary_uoms", return_value=_dict(mandatory=["Roll"])),
+			patch.object(ledger, "make_secondary_entries", side_effect=fake_make),
+		):
+			ledger.post_voucher_secondary_entries("YRP Stock Entry", "STE-1")
+
+		self.assertEqual(
+			calls,
+			[
+				("SLE-2026-99999", None),
+				("SLE-2026-100000", [_dict(name="SSLE-OUT", secondary_uom="Roll", qty=-2)]),
+			],
+		)
 
 	def test_essdee_posting_writes_the_voucher_secondary_entries(self):
 		entries = [{"voucher_type": "YRP Stock Entry", "voucher_no": "STE-1"}]
@@ -136,8 +288,8 @@ class TestCompletionSecondaryQuantities(UnitTestCase):
 		entry = frappe.new_doc("YRP Stock Entry")
 		entry.purpose = purpose
 		entry.append("items", {"against": against, "against_id_detail": "SRC-1", "qty": qty})
-		with patch.object(yrp_patches.frappe, "get_doc", return_value=source_row):
-			yrp_patches.set_linked_secondary_quantities(entry)
+		with patch.object(ledger.frappe, "get_doc", return_value=source_row):
+			ledger.set_linked_secondary_quantities(entry)
 		return entry.items[0]
 
 	def test_dc_completion_carries_the_pending_share_of_the_dc_row(self):
@@ -162,8 +314,8 @@ class TestCompletionSecondaryQuantities(UnitTestCase):
 		entry.purpose = "Material Receipt"
 		entry.append("items", {"against": "YRP Stock Ledger Entry", "against_id_detail": "SLE-1", "qty": 5})
 		written_off = [_dict(secondary_uom="Roll", qty=-0.5)]
-		with patch.object(yrp_patches.frappe, "get_all", return_value=written_off) as get_all:
-			yrp_patches.set_linked_secondary_quantities(entry)
+		with patch.object(ledger.frappe, "get_all", return_value=written_off) as get_all:
+			ledger.set_linked_secondary_quantities(entry)
 		self.assertEqual(get_all.call_args.kwargs["filters"]["stock_ledger_entry"], "SLE-1")
 		self.assertEqual(json.loads(entry.items[0].secondary_quantities), [{"uom": "Roll", "qty": 0.5}])
 

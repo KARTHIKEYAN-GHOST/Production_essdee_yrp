@@ -196,6 +196,8 @@ def is_secondary_pair_edited(row):
 
 	An unsaved row has nothing to compare with, so read_secondary_quantities matches pair and JSON.
 	"""
+	if not row.meta.get_field(QUANTITIES_FIELD):
+		return True
 	saved = row.name and frappe.db.get_value(
 		row.doctype, row.name, [QUANTITIES_FIELD, "secondary_uom", "secondary_qty"], as_dict=True
 	)
@@ -269,11 +271,11 @@ def normalize_secondary_quantities(entries, rule):
 	return [{"uom": uom, "qty": given.get(uom, 0)} for uom in rule.uoms]
 
 
-def apply_secondary_quantities(row, rule):
+def apply_secondary_quantities(row, rule, *, read_pair=True):
 	"""Normalize a transaction row's secondary quantities and keep the legacy pair derived from them."""
 	given = (
 		read_secondary_quantities(row)
-		if is_secondary_pair_edited(row)
+		if read_pair and is_secondary_pair_edited(row)
 		else get_stored_secondary_quantities(row)
 	)
 	entries = normalize_secondary_quantities(given, rule)

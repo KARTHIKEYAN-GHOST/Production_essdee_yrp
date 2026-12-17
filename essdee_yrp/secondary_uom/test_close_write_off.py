@@ -105,3 +105,30 @@ class TestItemsWithoutRollsAreSkipped(UnitTestCase):
 		negative.assert_not_called()
 		row.assert_not_called()
 		close.assert_not_called()
+
+	def test_post_voucher_skips_unmanaged_items_before_paired_and_make(self):
+		sles = [
+			frappe._dict(name="SLE-OUT", item="Thread", qty=-5, creation="2026-12-17 10:00:00", paired_stock_ledger_entry="SLE-IN"),
+			frappe._dict(name="SLE-IN", item="Thread", qty=5, creation="2026-12-17 10:00:00", paired_stock_ledger_entry="SLE-OUT"),
+		]
+		queries = []
+
+		def get_all(doctype, **kwargs):
+			queries.append((doctype, kwargs))
+			if doctype == "YRP Stock Ledger Entry":
+				return sles
+			return []
+
+		with (
+			patch.object(ledger.frappe, "get_all", side_effect=get_all),
+			patch.object(ledger, "get_variant_secondary_uoms", return_value=frappe._dict(mandatory=[])),
+			patch.object(ledger, "make_secondary_entries") as make_entries,
+		):
+			ledger.post_voucher_secondary_entries("YRP Stock Entry", "STE-1")
+
+		sle_queries = [kwargs for doctype, kwargs in queries if doctype == "YRP Stock Ledger Entry"]
+		self.assertEqual(len(sle_queries), 1)
+		self.assertIn("item", sle_queries[0]["fields"])
+		secondary_queries = [kwargs for doctype, kwargs in queries if doctype == ledger.DOCTYPE]
+		self.assertEqual(secondary_queries, [])
+		make_entries.assert_not_called()

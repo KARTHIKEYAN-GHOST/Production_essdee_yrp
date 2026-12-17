@@ -2,22 +2,12 @@ from functools import wraps
 
 import frappe
 from frappe import _
-from frappe.utils import flt
 
+from essdee_yrp.secondary_uom.ledger import DOCTYPE as SECONDARY_LEDGER
 from essdee_yrp.secondary_uom.ledger import (
-	cancel_secondary_entries,
 	format_secondary_balance,
 	get_secondary_balances,
-	make_secondary_entries,
 )
-from essdee_yrp.secondary_uom.rule import (
-	get_item_secondary_uoms,
-	scale_secondary_quantities,
-	set_secondary_quantities,
-)
-
-SECONDARY_LEDGER = "YRP Secondary Stock Ledger Entry"
-QUANTITIES_FIELD = "secondary_quantities"
 
 
 def apply():
@@ -28,45 +18,6 @@ def apply():
 		return
 	dimensions._essdee_secondary_uom = True
 	patch_stock_balance()
-
-
-# Completion purpose: (source row doctype, source row quantity field).
-COMPLETION_SOURCES = {
-	"GRN Completion": ("YRP Goods Received Note Item", "quantity"),
-	"DC Completion": ("YRP Delivery Challan Item", "delivered_quantity"),
-}
-
-
-def set_linked_secondary_quantities(doc, method=None):
-	"""Stock Entry rows made from another record carry its secondary quantities.
-
-	DC and GRN Completion rows take the pending share of the source row's quantities; a row
-	restoring a Stock Ledger Entry (Work Order reopen) takes back what that entry wrote off.
-	"""
-	source = COMPLETION_SOURCES.get(doc.get("purpose"))
-	for row in doc.get("items") or []:
-		if row.get(QUANTITIES_FIELD):
-			continue
-		if row.get("against") == "YRP Stock Ledger Entry":
-			entries = get_restored_secondary_quantities(row.against_id_detail)
-		elif source and row.get("against") == source[0]:
-			source_row = frappe.get_doc(source[0], row.against_id_detail)
-			share = flt(row.qty) / (flt(source_row.get(source[1])) or 1)
-			entries = scale_secondary_quantities(source_row, share)
-		else:
-			continue
-		if entries:
-			set_secondary_quantities(row, entries)
-
-
-def get_restored_secondary_quantities(stock_ledger_entry):
-	"""The secondary quantities a Stock Ledger Entry moved, with the sign reversed."""
-	moved = frappe.get_all(
-		SECONDARY_LEDGER,
-		filters={"stock_ledger_entry": stock_ledger_entry, "is_cancelled": 0},
-		fields=["secondary_uom", "qty"],
-	)
-	return [{"uom": entry.secondary_uom, "qty": -flt(entry.qty)} for entry in moved]
 
 
 def patch_stock_balance():
