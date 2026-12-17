@@ -830,7 +830,7 @@ def _transit_source(name):
 
 
 def _mapped_transit_receipt(source_name):
-	from yrp.yrp_stock.doctype.yrp_stock_entry.yrp_stock_entry import make_stock_in_entry
+	from essdee_yrp.secondary_uom.editor import make_stock_in_entry
 
 	return make_stock_in_entry(source_name)
 

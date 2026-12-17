@@ -37,6 +37,18 @@ class TestWebSecondaryQuantities(FrappeTestCase):
 				frappe.ValidationError, delivery_challan._apply_browser_quantities, {}, browser, "qty"
 			)
 
+	def test_end_transit_uses_essdee_make_stock_in_entry_with_secondary_quantities(self):
+		from unittest.mock import patch
+
+		from essdee_yrp.fabric_store import web_workspace
+
+		mapped = frappe._dict(name="STE-IN")
+		with patch("essdee_yrp.secondary_uom.editor.make_stock_in_entry", return_value=mapped) as wrapper:
+			result = web_workspace._mapped_transit_receipt("STE-OUT")
+
+		wrapper.assert_called_once_with("STE-OUT")
+		self.assertIs(result, mapped)
+
 
 class TestLotTransferSecondaryQuantity(FrappeTestCase):
 	def test_lot_transfer_row_records_each_manage_stock_uom(self):

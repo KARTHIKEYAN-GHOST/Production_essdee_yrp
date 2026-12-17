@@ -6,11 +6,11 @@ import frappe
 from frappe.utils import flt, nowdate, nowtime
 from yrp.stock.dimensions import get_dimension_fieldnames, get_stock_dimensions
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
-from yrp.yrp_stock.doctype.yrp_stock_entry.yrp_stock_entry import make_stock_in_entry
 
 from essdee_yrp import stock_entry_hooks
 from essdee_yrp.fabric_store import web_workspace as workspace
 from essdee_yrp.fabric_store.documents import delivery_challan
+from essdee_yrp.secondary_uom.editor import make_stock_in_entry
 
 
 def document(**values):
@@ -137,7 +137,7 @@ class TestFabricStoreWebFixes(TestCase):
 			patch.object(frappe, "has_permission", return_value=True),
 			patch.object(workspace, "_transit_source", return_value=document(name="SEND")),
 			patch.object(workspace, "get_stock_operation_editor", return_value={"permissions": {"can_create": True}}),
-			patch("yrp.yrp_stock.doctype.yrp_stock_entry.yrp_stock_entry.make_stock_in_entry", return_value=mapped) as mapper,
+			patch("essdee_yrp.secondary_uom.editor.make_stock_in_entry", return_value=mapped) as mapper,
 		):
 			editor = workspace.end_stock_entry_transit("SEND")
 		mapper.assert_called_once_with("SEND")
@@ -151,7 +151,7 @@ class TestFabricStoreWebFixes(TestCase):
 		mapped = document(items=[row], outgoing_stock_entry="SEND", from_warehouse="FROM", to_warehouse="TO", skip_transit=0)
 		draft = document(items=[])
 		with (
-			patch("yrp.yrp_stock.doctype.yrp_stock_entry.yrp_stock_entry.make_stock_in_entry", return_value=mapped),
+			patch("essdee_yrp.secondary_uom.editor.make_stock_in_entry", return_value=mapped),
 			patch("yrp.stock.dimensions.get_dimension_fieldnames", return_value=["lot"]),
 			patch.object(workspace, "ungroup_items_from_ui", return_value=[{"item": "YARN", "qty": 4, "rate": 999, "lot": "LOT"}]),
 		):
@@ -173,7 +173,7 @@ class TestFabricStoreWebFixes(TestCase):
 			patch.object(frappe, "has_permission", return_value=True),
 			patch.object(workspace, "_transit_source"),
 			patch.object(workspace, "get_document", return_value={"record": {"name": "RECEIPT"}}),
-			patch("yrp.yrp_stock.doctype.yrp_stock_entry.yrp_stock_entry.make_stock_in_entry", return_value=mapped) as mapper,
+			patch("essdee_yrp.secondary_uom.editor.make_stock_in_entry", return_value=mapped) as mapper,
 			patch("yrp.stock.dimensions.get_dimension_fieldnames", return_value=[]),
 			patch.object(workspace, "ungroup_items_from_ui", return_value=[{"item": "YARN", "qty": 10}]),
 		):
@@ -191,7 +191,7 @@ class TestFabricStoreWebFixes(TestCase):
 		for requested in ({"item": "OTHER", "qty": 1, "lot": "LOT"}, {"item": "YARN", "qty": 1, "lot": "OTHER"}, {"item": "YARN", "qty": 11, "lot": "LOT"}, {"item": "YARN", "qty": -1, "lot": "LOT"}):
 			row = frappe._dict(item="YARN", qty=10, lot="LOT")
 			with (
-				patch("yrp.yrp_stock.doctype.yrp_stock_entry.yrp_stock_entry.make_stock_in_entry", return_value=document(items=[row])),
+				patch("essdee_yrp.secondary_uom.editor.make_stock_in_entry", return_value=document(items=[row])),
 				patch("yrp.stock.dimensions.get_dimension_fieldnames", return_value=["lot"]),
 				patch.object(workspace, "ungroup_items_from_ui", return_value=[requested]),
 				self.assertRaises(frappe.ValidationError),
