@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/helpers/vue_renderer.mjs"
 import * as stockItemComposer from "../src/utils/stockItemComposer.js"
+import * as secondaryQuantities from "../src/engine/stock/secondaryQuantities.js"
+const SecondaryQtyInputsStub = () => null
 import * as stockItemTotals from "../src/engine/stock/stockItemTotals.js"
 
 globalThis.Document ??= class Document {}
@@ -12,7 +14,7 @@ function itemFilters(editor) {
 		"primevue/button": (props) => Vue.h("button", props),
 		"primevue/message": (props) => Vue.h("message", props),
 		"../../components/common/LinkField.vue": (props) => Vue.h("link-field", props),
-		"../../utils/stockItemComposer.js": stockItemComposer, "../../engine/stock/stockItemTotals.js": stockItemTotals,
+		"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities, "../../engine/stock/stockItemTotals.js": stockItemTotals,
 		"../../api/frappe.js": { callMethod: async () => [] },
 	})
 	const root = mountComponent(component, { operation: "stock_entry", editor, modelValue: [], schemaLoader: async () => ({}) })

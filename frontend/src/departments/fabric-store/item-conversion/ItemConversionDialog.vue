@@ -101,7 +101,7 @@ const printFormats = computed(() => payload.value.print_formats || [])
 const canEdit = computed(() => record.value.docstatus === 0 && Boolean(record.value.name ? permissions.value.can_write : permissions.value.can_create))
 const readOnly = computed(() => !canEdit.value)
 const title = computed(() => record.value.name ? `Item Conversion · ${record.value.name}` : "New Item Conversion")
-const signature = computed(() => JSON.stringify({ form, from: sideSaveValues(fromSide.value), to: sideSaveValues(toSide.value) }))
+const signature = computed(() => JSON.stringify({ form, from: sideSaveValues(fromSide.value, schemas.from), to: sideSaveValues(toSide.value, schemas.to) }))
 const dirty = computed(() => !loading.value && signature.value !== cleanSignature.value)
 const preview = computed(() => conversionPreview(fromSide.value, toSide.value))
 const totals = computed(() => readOnly.value
@@ -177,7 +177,7 @@ async function save(submit) {
 	error.value = ""
 	try {
 		const saved = await saveItemConversion(
-			{ ...form, from: sideSaveValues(fromSide.value), to: sideSaveValues(toSide.value) },
+			{ ...form, from: sideSaveValues(fromSide.value, schemas.from), to: sideSaveValues(toSide.value, schemas.to) },
 			{ name: record.value.name, expectedModified: record.value.modified, submit },
 		)
 		cleanSignature.value = signature.value

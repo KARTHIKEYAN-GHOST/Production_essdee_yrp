@@ -1,3 +1,5 @@
+import { addSecondaryQuantities } from "./secondaryQuantities.js"
+
 const precisionFactor = 1000
 
 const metricReaders = {
@@ -34,13 +36,23 @@ function roundMetrics(metrics, hasSecondary) {
 	return rounded
 }
 
+// Per-UOM secondary totals, so two Manage Stock UOMs are each summed and never added together.
+function addSecondary(metrics, cell, rowUom) {
+	const source = { ...cell, secondary_uom: cell.secondary_uom || rowUom }
+	metrics.secondary_quantities = addSecondaryQuantities({ secondary_quantities: metrics.secondary_quantities || [] }, source)
+}
+
+function finishMetrics(metrics, hasSecondary) {
+	return { ...roundMetrics(metrics, hasSecondary), secondary_quantities: metrics.secondary_quantities || [] }
+}
+
 function finishBucket(bucket) {
 	const secondaryUom = bucket.secondaryUoms.size === 1 ? [...bucket.secondaryUoms][0] : ""
 	return {
 		uom: bucket.uom,
 		secondary_uom: secondaryUom,
-		values: Object.fromEntries(Object.entries(bucket.values).map(([key, metrics]) => [key, roundMetrics(metrics, Boolean(secondaryUom))])),
-		total: roundMetrics(bucket.total, Boolean(secondaryUom)),
+		values: Object.fromEntries(Object.entries(bucket.values).map(([key, metrics]) => [key, finishMetrics(metrics, Boolean(secondaryUom))])),
+		total: finishMetrics(bucket.total, Boolean(secondaryUom)),
 	}
 }
 
@@ -58,6 +70,8 @@ export function getUomTotals(items, valueKeys) {
 			if (!cell) continue
 			addCell(bucket.values[key], cell)
 			addCell(bucket.total, cell)
+			addSecondary(bucket.values[key], cell, row.secondary_uom)
+			addSecondary(bucket.total, cell, row.secondary_uom)
 			if (Number(cell.secondary_qty || 0)) bucket.secondaryUoms.add(cell.secondary_uom || row.secondary_uom || "")
 		}
 	}

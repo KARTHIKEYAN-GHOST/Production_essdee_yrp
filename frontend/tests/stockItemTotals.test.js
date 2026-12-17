@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
 import { Vue, findNodes, loadComponent, mountComponent, typeInto } from "../../scripts/helpers/vue_renderer.mjs"
 import * as stockItemComposer from "../src/utils/stockItemComposer.js"
+import * as secondaryQuantities from "../src/engine/stock/secondaryQuantities.js"
+const SecondaryQtyInputsStub = () => null
 import * as stockItemTotals from "../src/engine/stock/stockItemTotals.js"
 import * as linkTarget from "../src/utils/linkTarget.js"
 import * as displayGroups from "../src/engine/stock/groupItemsForDisplay.js"
@@ -20,7 +22,7 @@ const Composer = loadComponent(resolve(rootPath, "frontend/src/components/stock/
 	"primevue/button": Button,
 	"primevue/message": Container,
 	"../../components/common/LinkField.vue": (props) => Vue.h("link-field", props),
-	"../../utils/stockItemComposer.js": stockItemComposer,
+	"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities,
 	"../../engine/stock/stockItemTotals.js": stockItemTotals,
 	"../../api/frappe.js": { callMethod: async () => [] },
 })
@@ -28,7 +30,7 @@ const Matrix = loadComponent(resolve(rootPath, "frontend/src/components/stock/St
 	"../common/DocumentLink.vue": Control,
 	"../../utils/linkTarget.js": linkTarget,
 	"../../engine/stock/groupItemsForDisplay.js": displayGroups,
-	"../../utils/stockItemComposer.js": stockItemComposer,
+	"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities,
 	"../../engine/stock/stockItemTotals.js": stockItemTotals,
 })
 const textContent = (node) => node.type === "comment" ? "" : node.text + node.children.map(textContent).join("")
@@ -55,6 +57,17 @@ test("UOM totals drop secondary quantity when secondary units differ", () => {
 		row("Blue", "Nos", { default: { qty: 1, secondary_qty: 3, secondary_uom: "Mtr" } }),
 	], ["default"])
 	assert.deepEqual([bucket.total.qty, bucket.total.secondary_qty, bucket.secondary_uom], [2, 0, ""])
+})
+
+test("UOM totals keep a separate total for every secondary UOM", () => {
+	const cell = (roll, bag) => ({ qty: 1, secondary_qty: roll, secondary_uom: "Roll", secondary_quantities: [{ uom: "Roll", qty: roll }, { uom: "Bag", qty: bag }] })
+	const [bucket] = getUomTotals([
+		row("Red", "Kg", { S: cell(3, 1), M: cell(2, 0) }),
+		row("Blue", "Kg", { S: cell(1, 4) }),
+	], ["S", "M"])
+	assert.equal(secondaryQuantities.formatSecondaryQuantities(bucket.values.S), "4 Roll · 5 Bag")
+	assert.equal(secondaryQuantities.formatSecondaryQuantities(bucket.values.M), "2 Roll")
+	assert.equal(secondaryQuantities.formatSecondaryQuantities(bucket.total), "6 Roll · 5 Bag")
 })
 
 test("entry totals add typed sizes and treat blank as zero", () => {

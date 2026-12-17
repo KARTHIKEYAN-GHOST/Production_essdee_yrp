@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
 import { Vue, findNodes, loadComponent, mountComponent, typeInto } from "../../scripts/helpers/vue_renderer.mjs"
 import * as stockItemComposer from "../src/utils/stockItemComposer.js"
+import * as secondaryQuantities from "../src/engine/stock/secondaryQuantities.js"
+const SecondaryQtyInputsStub = () => null
 import * as stockItemTotals from "../src/engine/stock/stockItemTotals.js"
 
 globalThis.Document ??= class Document {}
@@ -15,7 +17,7 @@ const Control = (props) => Vue.h("control", props)
 const schema = { item: "Tape", primary_attribute: "", primary_attribute_values: [], attributes: [], default_uom: "Nos" }
 const Composer = loadComponent(resolve(rootPath, "frontend/src/components/stock/StockItemComposer.vue"), {
 	"primevue/button": Button, "primevue/message": Control, "../../components/common/LinkField.vue": (props) => Vue.h("link-field", props),
-	"../../utils/stockItemComposer.js": stockItemComposer, "../../engine/stock/stockItemTotals.js": stockItemTotals,
+	"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities, "../../engine/stock/stockItemTotals.js": stockItemTotals,
 	"../../utils/dateFormat.js": { formatDisplayDate: (value) => value || "—" }, "../../api/frappe.js": { callMethod: async () => [] },
 })
 const textContent = (node) => node.type === "comment" ? "" : node.text + node.children.map(textContent).join("")

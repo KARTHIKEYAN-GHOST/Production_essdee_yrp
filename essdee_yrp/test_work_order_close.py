@@ -219,6 +219,7 @@ class TestWorkOrderClose(UnitTestCase):
 				"yrp.stock.stock_ledger.make_sl_entries",
 				return_value=ledger_result,
 			) as make_entries,
+			patch("essdee_yrp.secondary_uom.ledger.post_voucher_secondary_entries"),
 			patch("yrp.stock.stock_ledger.enqueue_voucher_repost") as enqueue_repost,
 			patch("yrp.stock.utils.close_voucher_reservations") as close_reservations,
 			patch(

@@ -1,5 +1,7 @@
 /** Pure Item Conversion rules shared by the /web editor and its tests. */
 
+import { hasRequiredSecondaryQuantity, secondaryEntries, secondaryRule, stageSecondaryRule } from "../../../engine/stock/secondaryQuantities.js"
+
 export const SIDE_LABELS = { from: "From", to: "To" }
 export const ITEM_FILTERS = { is_stock_item: 1, disabled: 0, variant_of: ["is", "not set"] }
 const RATE_DIGITS = 9
@@ -13,6 +15,7 @@ export function emptySide(side = {}) {
 		received_type: "",
 		qty: null,
 		secondary_qty: null,
+		secondary_quantities: [],
 		remarks: "",
 		rate: 0,
 		...JSON.parse(JSON.stringify(side || {})),
@@ -36,6 +39,11 @@ export function sideAttributes(schema, side) {
 
 export function sideUom(schema, side) {
 	return stageDetails(schema, side)?.uom || schema?.default_uom || side?.uom || ""
+}
+
+/** The side's secondary UOM rule: its stage's rule for a Dependent Attribute Item, else the Item's. */
+export function sideSecondaryRule(schema, side) {
+	return secondaryRule(stageSecondaryRule(schema, side?.attributes?.[schema?.dependent_attribute]))
 }
 
 export function sizeOptions(schema, side) {
@@ -62,6 +70,8 @@ export function sideProblems(side, schema, direction) {
 	if (!side.lot) problems.push(`Select the ${label} Lot.`)
 	if (!side.received_type) problems.push(`Select the ${label} Received Type.`)
 	if (!(Number(side.qty) > 0)) problems.push(`Enter the ${label} Quantity.`)
+	const rule = sideSecondaryRule(schema, side)
+	if (Number(side.qty) > 0 && !hasRequiredSecondaryQuantity(side, rule)) problems.push(`Enter the ${label} Secondary Qty in ${rule.mandatory.join(" or ")}.`)
 	return problems
 }
 
@@ -92,9 +102,10 @@ export function conversionPreview(fromSide, toSide) {
 }
 
 /** The side fields the server accepts. */
-export function sideSaveValues(side) {
+export function sideSaveValues(side, schema = null) {
 	const { item, attributes, primary_value, lot, received_type, qty, secondary_qty, remarks } = side || {}
-	return { item, attributes: { ...(attributes || {}) }, primary_value: primary_value || null, lot, received_type, qty: Number(qty || 0), secondary_qty: Number(secondary_qty || 0), remarks: remarks || "" }
+	const secondary = schema ? { secondary_quantities: secondaryEntries(side, sideSecondaryRule(schema, side)) } : {}
+	return { item, attributes: { ...(attributes || {}) }, primary_value: primary_value || null, lot, received_type, qty: Number(qty || 0), secondary_qty: Number(secondary_qty || 0), ...secondary, remarks: remarks || "" }
 }
 
 /** Fill the To lot and received type from From while To has none. */

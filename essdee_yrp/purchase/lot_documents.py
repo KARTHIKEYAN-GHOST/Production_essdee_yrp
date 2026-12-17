@@ -1,11 +1,11 @@
 import frappe
 from frappe.query_builder.functions import Sum
 from frappe.utils import cint, flt
-from yrp.stock.save_stock_items import group_items_for_ui
 
 from essdee_yrp.fabric_store.documents.common import get_effective_fields
 from essdee_yrp.fabric_store.documents.purchase_order import get_purchase_order_workspace
 from essdee_yrp.fabric_store.web_workspace import _document_status, get_document
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 DOCUMENT_SECTIONS = {
 	"work_orders": {

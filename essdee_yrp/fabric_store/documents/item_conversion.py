@@ -6,10 +6,11 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, nowdate, nowtime
 from yrp.attribute_links import value as attribute_value
-from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details
 
 from essdee_yrp.fabric_store.documents.common import assert_expected_modified, get_document_permissions
 from essdee_yrp.print_registry import get_document_print_formats
+from essdee_yrp.secondary_uom.item import get_attribute_details
+from essdee_yrp.secondary_uom.rule import clean_secondary_quantities
 
 DOCTYPE = "SD YRP Item Conversion"
 HEADER_FIELDS = ("warehouse", "posting_date", "posting_time", "comments")
@@ -29,6 +30,7 @@ SIDE_ROW_FIELDS = (
 	"qty",
 	"secondary_qty",
 	"secondary_uom",
+	"secondary_quantities",
 	"stock_qty",
 	"stock_uom",
 	"rate",
@@ -143,6 +145,9 @@ def get_side_item_details(side_key: str, side: dict) -> list[dict]:
 				"qty": flt(side.get("qty")),
 				"rate": 0,
 				"secondary_qty": flt(side.get("secondary_qty")),
+				"secondary_quantities": frappe.parse_json(
+					clean_secondary_quantities(side.get("secondary_quantities") or [])
+				),
 			}
 		},
 		"default_uom": details.get("default_uom"),

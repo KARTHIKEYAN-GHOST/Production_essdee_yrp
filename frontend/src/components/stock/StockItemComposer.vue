@@ -89,14 +89,14 @@
 							<tbody>
 								<tr><th scope="row">{{ quantityLabel }}</th><td v-for="value in activePrimaryValues" :key="value"><input v-model.number="quantities[value]" type="number" min="0" step="0.001" :aria-label="`${quantityLabel} ${value}`" :disabled="disabled" @input="quantityTouched[value] = true" /></td></tr>
 								<tr v-if="rateEditable"><th scope="row">Rate</th><td v-for="value in activePrimaryValues" :key="value"><input v-model.number="receiptRates[value]" type="number" min="0" step="0.0001" :aria-label="`Rate ${value}`" :disabled="disabled" /></td></tr>
-								<tr v-if="offersSecondary"><th scope="row">{{ itemSchema.secondary_uom }}</th><td v-for="value in activePrimaryValues" :key="value"><input v-model.number="secondaryQuantities[value]" type="number" min="0" step="0.001" :aria-label="`${itemSchema.secondary_uom} ${value}`" :disabled="disabled" /></td></tr>
+								<tr v-if="offersSecondary"><th scope="row">{{ secondaryHeading }}</th><td v-for="value in activePrimaryValues" :key="value"><SecondaryQtyInputs :cell="secondaryQuantities[value]" :item-rule="activeSecondaryRule" :label="`Secondary Qty ${value}`" :disabled="disabled" @update="setSecondaryEntries(secondaryQuantities[value], $event)" /></td></tr>
 							</tbody>
 						</table>
 					</div>
 					<div v-else class="stock-composer__single-quantity" @keydown.enter="stageFromLastInput">
 						<table v-entry-table="{ fixed: false }">
-							<thead><tr><th scope="col">{{ quantityLabel }} *</th><th v-if="rateEditable" scope="col">Rate</th><th v-if="offersSecondary" scope="col">Secondary Qty · {{ itemSchema.secondary_uom }}</th></tr></thead>
-							<tbody><tr><td><input v-model.number="quantities.default" type="number" min="0" step="0.001" :aria-label="quantityLabel" :disabled="disabled" @input="quantityTouched.default = true" /></td><td v-if="rateEditable"><input v-model.number="receiptRates.default" type="number" min="0" step="0.0001" aria-label="Rate" :disabled="disabled" /></td><td v-if="offersSecondary"><input v-model.number="secondaryQuantities.default" type="number" min="0" step="0.001" :aria-label="`Secondary Qty ${itemSchema.secondary_uom}`" :disabled="disabled" /></td></tr></tbody>
+							<thead><tr><th scope="col">{{ quantityLabel }} *</th><th v-if="rateEditable" scope="col">Rate</th><th v-if="offersSecondary" scope="col">{{ secondaryHeading }}</th></tr></thead>
+							<tbody><tr><td><input v-model.number="quantities.default" type="number" min="0" step="0.001" :aria-label="quantityLabel" :disabled="disabled" @input="quantityTouched.default = true" /></td><td v-if="rateEditable"><input v-model.number="receiptRates.default" type="number" min="0" step="0.0001" aria-label="Rate" :disabled="disabled" /></td><td v-if="offersSecondary"><SecondaryQtyInputs :cell="secondaryQuantities.default" :item-rule="activeSecondaryRule" label="Secondary Qty" :disabled="disabled" @update="setSecondaryEntries(secondaryQuantities.default, $event)" /></td></tr></tbody>
 						</table>
 					</div>
 				</div>
@@ -126,7 +126,7 @@
 					<div class="stock-composer__table-scroll" tabindex="0" role="region" :aria-label="`${group.name || group.item || 'Added items'} table`">
 						<table>
 							<thead><tr><th v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select :checked="isGroupSelected(groupIndex)" :indeterminate="isGroupPartlySelected(groupIndex)" :disabled="disabled || preparing" :aria-label="`Select all ${group.name || group.item || 'added'} rows`" @change="toggleGroup(groupIndex, $event.target.checked)"></th><th>#</th><th>Item</th><th v-for="dimension in dimensions" :key="dimension.fieldname">{{ dimension.label }}</th><th v-for="attribute in group.attributes" :key="attribute">{{ attribute }}</th><template v-if="operation === 'purchase_order'"><th>Delivery location</th><th>Required by</th><th class="stock-composer__number">Discount</th></template><th v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number">{{ value }}</th><th v-if="!group.primary_attribute">{{ quantityLabel }}</th><th class="stock-composer__number">Total</th><th>UOM</th><th v-if="rowComments">Comments</th><th v-if="!readOnly"></th></tr></thead>
-								<tbody><tr v-for="(row, itemIndex) in group.items" :key="`${row.name}-${itemIndex}`"><td v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(rowKey(groupIndex, itemIndex))" :disabled="disabled || preparing" :aria-label="`Select ${row.name}`" @change="rowSelection.toggle(rowKey(groupIndex, itemIndex), $event.target.checked)"></td><td>{{ itemIndex + 1 }}</td><td><strong>{{ row.name }}</strong><span v-if="rowNote(row)" class="stock-composer__row-note">{{ rowNote(row) }}</span><slot name="row-warning" :row="row" :group="group" :group-index="groupIndex" :item-index="itemIndex" /></td><td v-for="dimension in dimensions" :key="dimension.fieldname">{{ row.dimensions?.[dimension.fieldname] || "—" }}</td><td v-for="attribute in group.attributes" :key="attribute">{{ attributeDisplay(row, attribute) || "—" }}</td><template v-if="operation === 'purchase_order'"><td>{{ row.delivery_location || "—" }}</td><td>{{ formatDate(row.schedule_date) }}</td><td class="stock-composer__number">{{ formatQty(row.discount_percentage) }}%</td></template><td v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(row.values?.[value]?.qty) }}</strong><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.[value]?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.[value]?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.[value])) }}</span></template></td><td v-if="!group.primary_attribute" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(row.values?.default?.qty) }}</strong><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.default?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.default?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.default)) }}</span></template></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(rowTotal(row)) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(rowAmount(row)) }}</span></td><td>{{ row.default_uom || "—" }}</td><td v-if="rowComments" class="stock-composer__comments">{{ row.comments || "—" }}</td><td v-if="!readOnly"><div class="stock-composer__actions"><button type="button" title="Edit item" :aria-label="`Edit ${row.name}`" :disabled="disabled || preparing" @click="editItem(groupIndex, itemIndex)"><i class="pi pi-pencil" aria-hidden="true"></i></button></div></td></tr></tbody>
+								<tbody><tr v-for="(row, itemIndex) in group.items" :key="`${row.name}-${itemIndex}`"><td v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(rowKey(groupIndex, itemIndex))" :disabled="disabled || preparing" :aria-label="`Select ${row.name}`" @change="rowSelection.toggle(rowKey(groupIndex, itemIndex), $event.target.checked)"></td><td>{{ itemIndex + 1 }}</td><td><strong>{{ row.name }}</strong><span v-if="rowNote(row)" class="stock-composer__row-note">{{ rowNote(row) }}</span><slot name="row-warning" :row="row" :group="group" :group-index="groupIndex" :item-index="itemIndex" /></td><td v-for="dimension in dimensions" :key="dimension.fieldname">{{ row.dimensions?.[dimension.fieldname] || "—" }}</td><td v-for="attribute in group.attributes" :key="attribute">{{ attributeDisplay(row, attribute) || "—" }}</td><template v-if="operation === 'purchase_order'"><td>{{ row.delivery_location || "—" }}</td><td>{{ formatDate(row.schedule_date) }}</td><td class="stock-composer__number">{{ formatQty(row.discount_percentage) }}%</td></template><td v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(row.values?.[value]?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.[value])" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.[value]) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.[value]?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.[value]?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.[value])) }}</span></template></td><td v-if="!group.primary_attribute" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(row.values?.default?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.default)" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.default) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.default?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.default?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.default)) }}</span></template></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(rowTotal(row)) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(rowAmount(row)) }}</span></td><td>{{ row.default_uom || "—" }}</td><td v-if="rowComments" class="stock-composer__comments">{{ row.comments || "—" }}</td><td v-if="!readOnly"><div class="stock-composer__actions"><button type="button" title="Edit item" :aria-label="`Edit ${row.name}`" :disabled="disabled || preparing" @click="editItem(groupIndex, itemIndex)"><i class="pi pi-pencil" aria-hidden="true"></i></button></div></td></tr></tbody>
 							<tfoot v-if="group.items.length > 1"><tr v-for="bucket in groupTotals(group)" :key="bucket.uom" class="stock-composer__footer"><th :colspan="footerLabelSpan(group)" scope="row">{{ footerLabel(group, bucket) }}</th><td v-for="value in valueKeys(group)" :key="value" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(bucket.values[value].qty) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(bucket.values[value].amount) }}</span></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(bucket.total.qty) }}</strong><span v-if="operation === 'purchase_order' || bucket.total.amount" class="stock-composer__price">Amount {{ formatMoney(bucket.total.amount) }}</span></td><td>{{ bucket.uom || "—" }}</td><td v-if="rowComments"></td><td v-if="!readOnly"></td></tr></tfoot>
 						</table>
 					</div>
@@ -147,6 +147,8 @@ import Message from "primevue/message"
 import { computed, reactive, ref, watch } from "vue"
 
 import LinkField from "../../components/common/LinkField.vue"
+import SecondaryQtyInputs from "./SecondaryQtyInputs.vue"
+import { formatSecondaryQuantities, secondaryEntries, secondaryQtyLabel, secondaryRule, setSecondaryEntries, stageSecondaryRule } from "../../engine/stock/secondaryQuantities.js"
 import { callMethod } from "../../api/frappe.js"
 import { formatTaxPercent, getEntryPrimaryValues, mergeStockItemDraft, offersSecondaryQuantity, stockRateLabels } from "../../utils/stockItemComposer.js"
 import { cellAmount, getEntryTotals, getUomTotals, rowAmount } from "../../engine/stock/stockItemTotals.js"
@@ -185,7 +187,7 @@ const entryValues = reactive({})
 const quantities = reactive({ default: 0 })
 const quantityTouched = reactive({ default: false })
 const receiptRates = reactive({ default: 0 })
-const secondaryQuantities = reactive({ default: 0 })
+const secondaryQuantities = reactive({ default: {} })
 const allowZeroValuation = ref(false)
 const rowRemarks = ref("")
 const editing = ref(null)
@@ -193,7 +195,13 @@ const preparing = ref(false)
 
 const dimensions = computed(() => props.editor.dimensions || [])
 const rowNoteField = computed(() => props.rowComments ? "comments" : props.operation === "stock_entry" ? "remarks" : "")
-const offersSecondary = computed(() => offersSecondaryQuantity(props.operation, itemSchema.value))
+const activeSecondaryRule = computed(() => {
+	if (!itemSchema.value) return null
+	const rule = stageSecondaryRule(itemSchema.value, attributeValues[dependentAttribute.value])
+	return dependentAttribute.value ? rule : secondaryRule(rule, itemSchema.value.secondary_uom)
+})
+const offersSecondary = computed(() => offersSecondaryQuantity(props.operation, activeSecondaryRule.value))
+const secondaryHeading = computed(() => secondaryQtyLabel(secondaryRule(activeSecondaryRule.value).uoms))
 const rateLabel = computed(() => stockRateLabels[props.operation] || (props.operation === "purchase_order" ? "Rate" : ""))
 const rateEditable = computed(() => props.operation === "stock_reconciliation" || (props.operation === "stock_entry" && props.purpose === "Material Receipt"))
 const zeroValuationEditable = computed(() => ["stock_reconciliation", "stock_entry"].includes(props.operation))
@@ -264,7 +272,7 @@ function resetEditor() {
 	clearReactive(secondaryQuantities)
 	quantities.default = props.operation === "stock_reconciliation" ? null : 0
 	quantityTouched.default = false
-	secondaryQuantities.default = 0
+	secondaryQuantities.default = {}
 }
 
 function setItem(value) {
@@ -303,7 +311,7 @@ function prepareQuantities(existing = null) {
 			? Number(existing[value]?.qty || 0)
 			: props.operation === "stock_reconciliation" ? null : 0
 		quantityTouched[value] = hasExistingValue
-		secondaryQuantities[value] = Number(existing?.[value]?.secondary_qty || 0)
+		secondaryQuantities[value] = { secondary_uom: existing?.[value]?.secondary_uom || "", secondary_qty: Number(existing?.[value]?.secondary_qty || 0), secondary_quantities: clone(existing?.[value]?.secondary_quantities || []) }
 		receiptRates[value] = Number(existing?.[value]?.rate || 0)
 	}
 }
@@ -345,8 +353,7 @@ async function stageItem() {
 		if (!editing.value?.row?.values?.[value]) values[value].rate = 0
 		if (rateEditable.value) values[value].rate = Number(receiptRates[value] || 0)
 		if (offersSecondary.value) {
-			values[value].secondary_qty = Number(secondaryQuantities[value] || 0)
-			values[value].secondary_uom = itemSchema.value.secondary_uom
+			setSecondaryEntries(values[value], secondaryEntries(secondaryQuantities[value], activeSecondaryRule.value))
 		}
 	}
 	if (props.operation === "stock_reconciliation" && !Object.keys(values).length) return fail("Enter at least one counted quantity. Zero is valid.")
@@ -360,7 +367,7 @@ async function stageItem() {
 		primary_attribute: activePrimary.value,
 		values,
 		default_uom: activeUom.value,
-		secondary_uom: itemSchema.value.secondary_uom || "",
+		secondary_uom: offersSecondary.value ? activeSecondaryRule.value.primary || activeSecondaryRule.value.uoms[0] : "",
 		allow_zero_valuation_rate: zeroValuationEditable.value ? allowZeroValuation.value : false,
 	})
 	if (props.operation === "lot_transfer") Object.assign(row, clone(dimensionValues))
@@ -494,6 +501,11 @@ function sameGroup(left, right) {
 }
 
 function groupKey(group, index) { return `${group.primary_attribute || "default"}-${(group.attributes || []).join("-")}-${index}` }
+// A filled cell of an Item with a secondary rule lists every rule UOM, zeros included, so a missing Secondary Qty shows.
+function rowSecondaryText(row, cell) {
+	if (!row.secondary_uoms?.uoms?.length || !Number(cell?.qty)) return formatSecondaryQuantities(cell)
+	return secondaryEntries(cell, row.secondary_uoms).map((entry) => `${formatQty(entry.qty)} ${entry.uom}`).join(" · ")
+}
 function rowNote(row) { return props.operation === "purchase_order" ? row.comments : props.rowComments ? "" : row.remarks }
 function rowTotal(row) { return Object.values(row.values || {}).reduce((sum, value) => sum + Number(value?.qty || 0), 0) }
 function valueKeys(group) { return [...(group.primary_attribute_values || []), ...(group.primary_attribute ? [] : ["default"])] }

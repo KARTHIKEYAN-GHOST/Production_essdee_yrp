@@ -33,6 +33,7 @@ test("Delivery Challan stock matrix rows show the major colour beside the colour
 		"../../engine/stock/groupItemsForDisplay.js": { groupItemsForDisplay: (groups) => groups },
 		"../../utils/stockItemComposer.js": { formatTaxPercent: (value) => value, stockRateLabels: {} },
 		"../../engine/stock/stockItemTotals.js": { cellAmount: () => 0, getUomTotals: () => [], rowAmount: () => 0 },
+		"../../engine/stock/secondaryQuantities.js": { formatSecondaryQuantities: () => "" },
 	})
 	const root = mountComponent(Matrix, { doctype: "YRP Delivery Challan", groups: [{ attributes: ["Panel", "Colour"], primary_attribute: "Size", primary_attribute_values: ["S"], items: [row("White", "Airforce Navy")] }] })
 	const cells = findNodes(root, (node) => node.type === "td").map(textContent)

@@ -19,6 +19,7 @@
   "stock_uom",
   "conversion_factor",
   "secondary_uom",
+  "secondary_quantities",
   "valuation_section",
   "rate",
   "stock_uom_rate",
@@ -79,7 +80,8 @@
   {
    "fieldname": "secondary_qty",
    "fieldtype": "Float",
-   "label": "Secondary Qty"
+   "label": "Secondary Qty (First UOM)",
+   "print_hide": 1
   },
   {
    "fieldname": "column_break_qty",
@@ -110,7 +112,14 @@
    "fieldname": "secondary_uom",
    "fieldtype": "Link",
    "label": "Secondary UOM",
-   "options": "UOM"
+   "options": "UOM",
+   "print_hide": 1
+  },
+  {
+   "fieldname": "secondary_quantities",
+   "fieldtype": "JSON",
+   "hidden": 1,
+   "label": "Secondary Qty"
   },
   {
    "fieldname": "valuation_section",
@@ -148,7 +157,8 @@
   {
    "fieldname": "set_combination",
    "fieldtype": "JSON",
-   "label": "Set Combination"
+   "label": "Set Combination",
+   "print_hide": 1
   },
   {
    "fieldname": "reference_section",
@@ -157,7 +167,8 @@
   {
    "fieldname": "table_index",
    "fieldtype": "Int",
-   "label": "Table Index"
+   "label": "Table Index",
+   "print_hide": 1
   },
   {
    "fieldname": "column_break_reference",
@@ -166,14 +177,15 @@
   {
    "fieldname": "row_index",
    "fieldtype": "Int",
-   "label": "Row Index"
+   "label": "Row Index",
+   "print_hide": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-05-15 00:00:00.000000",
+ "modified": "2026-12-07 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Item Conversion Detail",

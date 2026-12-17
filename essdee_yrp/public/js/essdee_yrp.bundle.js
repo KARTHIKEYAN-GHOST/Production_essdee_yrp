@@ -1,4 +1,5 @@
 import "./vue_plugins";
+import "./secondary_uom";
 import "./TimeAndAction/time_and_action_dialogs";
 import "./work_order_close_dialog";
 import "./supplier_notification";

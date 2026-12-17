@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from unittest.mock import patch
@@ -143,7 +144,7 @@ class TestGoodsReceivedNotePrint(IntegrationTestCase):
 
 	def test_work_order_grid_prints_a_cell_per_size_and_correct_column_totals(self):
 		rows = table_rows(render_work_order_grn(self.get_mixed_structure()))
-		self.assertEqual({len(row) for row in rows}, {11})
+		self.assertEqual({len(row) for row in rows}, {12})
 		self.assertEqual(
 			rows[1],
 			[
@@ -157,11 +158,12 @@ class TestGoodsReceivedNotePrint(IntegrationTestCase):
 				"0.0 Pieces",
 				"0.0 Pieces",
 				"28.0",
+				"-",
 				"",
 			],
 		)
 		self.assertEqual(
-			rows[-1], ["Total", "", "", "", "66.0", "196.0", "143.0", "70.0", "59.0", "534.0", ""]
+			rows[-1], ["Total", "", "", "", "66.0", "196.0", "143.0", "70.0", "59.0", "534.0", "-", ""]
 		)
 
 	def test_work_order_grid_prints_each_received_type_row_comment_once(self):
@@ -331,9 +333,95 @@ class TestGoodsReceivedNoteSecondaryQty(IntegrationTestCase):
 		html = render_work_order_grn([{"attributes": ["Colour"], "lot": "L1", "items": merged}])
 		self.assertIn(">Secondary Qty<", html)
 		rows = table_rows(html)
-		self.assertEqual([row[5] for row in rows], ["3.0 Roll", "1.0 Roll", "4.0"])
+		self.assertEqual([row[5] for row in rows], ["Roll: 3", "Roll: 1", "Roll: 4"])
 
-	def test_secondary_qty_column_is_hidden_without_secondary_qty(self):
+	def test_every_size_prints_its_own_secondary_qty_per_type(self):
+		accepted = _sized_row("Accepted", {"S": 5, "M": 4})
+		accepted["values"]["S"]["secondary_quantities"] = [
+			{"uom": "Roll", "qty": 2},
+			{"uom": "Bag", "qty": 3},
+		]
+		rejected = _sized_row("Rejected", {"S": 1})
+		rejected["values"]["S"]["secondary_quantities"] = [{"uom": "Roll", "qty": 1}]
+		merged = print_helpers.merge_received_types([accepted, rejected])
+		groups = [
+			{
+				"attributes": ["Stage", "Colour"],
+				"primary_attribute": "Size",
+				"primary_attribute_values": ["S", "M", "L", "XL", "2XL"],
+				"lot": "L1",
+				"items": merged,
+			}
+		]
+		rows = table_rows(render_work_order_grn(groups))
+		self.assertEqual(rows[0][4:6], ["5.0 Pieces (Roll: 2, Bag: 3)", "4.0 Pieces"])
+		self.assertEqual(rows[1][4], "1.0 Pieces (Roll: 1)")
+		self.assertEqual({len(row) for row in rows}, {12})
+
+	def test_every_secondary_uom_prints_per_type_and_total(self):
+		items = [
+			{
+				**_grouped_row(received_type, 0),
+				"secondary_uom": "Roll",
+				"values": {
+					"default": {
+						"received": 5,
+						"ref_docname": received_type,
+						"secondary_quantities": [{"uom": "Roll", "qty": rolls}, {"uom": "Bag", "qty": bags}],
+					}
+				},
+			}
+			for received_type, rolls, bags in (("Accepted", 2, 3), ("Rejected", 1, 0))
+		]
+		merged = print_helpers.merge_received_types(items)
+		html = render_work_order_grn([{"attributes": ["Colour"], "lot": "L1", "items": merged}])
+		self.assertEqual(
+			[row[5] for row in table_rows(html)], ["Roll: 2, Bag: 3", "Roll: 1", "Roll: 3, Bag: 3"]
+		)
+
+	def test_secondary_qty_column_shows_a_dash_without_secondary_qty(self):
 		merged = self.merged_items((("Accepted", 10, 0),))
 		html = render_work_order_grn([{"attributes": ["Colour"], "lot": "L1", "items": merged}])
-		self.assertNotIn("Secondary Qty", html)
+		self.assertIn("Secondary Qty", html)
+		self.assertEqual([row[5] for row in table_rows(html)][1:], ["-"])
+
+
+def render_rework_print(fmt, doc):
+	from essdee_yrp.test_delivery_challan_print import print_format_data
+
+	html = next(
+		field["options"]
+		for field in json.loads(print_format_data(fmt))
+		if field.get("fieldname") == "_custom_html"
+	)
+	detail = {
+		"item": "Tee",
+		"lot": "L1",
+		"grn_number": doc.name,
+		"date": "2026-12-01",
+		"types": {"Accepted": 5},
+		"total": 5,
+		"reworked_detail": {},
+		"total_reworked": 0,
+		"rework_detail": {},
+		"size": "Size",
+	}
+	items = {"report_detail": {"S1": detail}, "types": ["Accepted"]}
+	return (
+		frappe.get_jenv()
+		.from_string(html)
+		.render(doc=doc, frappe=frappe, get_rework_items=lambda *args: (items, "S1"), get_created_date=str)
+	)
+
+
+class TestReworkPrintSecondaryQty(IntegrationTestCase):
+	def test_rework_prints_show_every_secondary_uom(self):
+		doc = frappe.new_doc("YRP Goods Received Note")
+		doc.name = "GRN-1"
+		doc.append(
+			"items",
+			{"quantity": 5, "secondary_quantities": '[{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 3}]'},
+		)
+		for fmt in ("essdee_rework_print", "essdee_reworked_print"):
+			with self.subTest(fmt=fmt):
+				self.assertIn("Roll: 2, Bag: 3", render_rework_print(fmt, doc))

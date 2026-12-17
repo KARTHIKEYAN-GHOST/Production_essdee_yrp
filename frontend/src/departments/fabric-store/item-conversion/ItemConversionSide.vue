@@ -15,7 +15,10 @@
 			<FormField :field="lotField" :model-value="side.lot" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="update({ lot: $event })" />
 			<FormField :field="receivedTypeField" :model-value="side.received_type" :required="!readOnly" :disabled="readOnly" :show-open-button="false" :show-clear="!readOnly" @update:model-value="update({ received_type: $event })" />
 			<FormField :field="quantityField" :model-value="side.qty" :required="!readOnly" :disabled="readOnly" @update:model-value="update({ qty: $event })" />
-			<FormField v-if="schema?.secondary_uom" :field="secondaryField" :model-value="side.secondary_qty" :disabled="readOnly" @update:model-value="update({ secondary_qty: $event })" />
+			<div v-if="secondaryRuleForSide.uoms.length" class="conversion-side__secondary">
+				<span>{{ secondaryLabel }}</span>
+				<SecondaryQtyInputs :cell="side" :item-rule="secondaryRuleForSide" :label="secondaryLabel" :disabled="readOnly" :require-mandatory="Number(side.qty) > 0" @update="updateSecondary" />
+			</div>
 			<FormField class="conversion-side__wide" :field="remarksField" :model-value="side.remarks" :disabled="readOnly" @update:model-value="update({ remarks: $event })" />
 		</div>
 
@@ -30,7 +33,9 @@
 import { computed } from "vue"
 
 import FormField from "../../../components/common/FormField.vue"
-import { ITEM_FILTERS, SIDE_LABELS, formatAmount, sideAttributes, sideUom, sizeOptions, withAttribute } from "./itemConversion.js"
+import SecondaryQtyInputs from "../../../components/stock/SecondaryQtyInputs.vue"
+import { secondaryQtyLabel, setSecondaryEntries } from "../../../engine/stock/secondaryQuantities.js"
+import { ITEM_FILTERS, SIDE_LABELS, formatAmount, sideAttributes, sideSecondaryRule, sideUom, sizeOptions, withAttribute } from "./itemConversion.js"
 
 const props = defineProps({
 	direction: { type: String, required: true },
@@ -50,7 +55,8 @@ const itemField = computed(() => ({ fieldname: `${props.direction}_item`, fieldt
 const lotField = computed(() => ({ fieldname: `${props.direction}_lot`, fieldtype: "Link", options: "SD YRP Lot", label: "Lot" }))
 const receivedTypeField = computed(() => ({ fieldname: `${props.direction}_received_type`, fieldtype: "Link", options: "YRP Received Type", label: "Received Type" }))
 const quantityField = computed(() => ({ fieldname: `${props.direction}_qty`, fieldtype: "Float", label: `Quantity${uom.value ? ` (${uom.value})` : ""}` }))
-const secondaryField = computed(() => ({ fieldname: `${props.direction}_secondary_qty`, fieldtype: "Float", label: `Secondary Quantity (${props.schema?.secondary_uom})` }))
+const secondaryRuleForSide = computed(() => sideSecondaryRule(props.schema, props.side))
+const secondaryLabel = computed(() => secondaryQtyLabel(secondaryRuleForSide.value.uoms))
 const remarksField = computed(() => ({ fieldname: `${props.direction}_remarks`, fieldtype: "Data", label: "Remarks" }))
 const attributeFields = computed(() => sideAttributes(props.schema, props.side).map((attribute, index) => ({
 	fieldname: `${props.direction}_attribute_${index}`,
@@ -67,6 +73,11 @@ const primaryField = computed(() => props.schema?.primary_attribute ? {
 } : null)
 
 function update(changes) { emit("update:side", { ...props.side, ...changes }) }
+function updateSecondary(entries) {
+	const next = { ...props.side }
+	setSecondaryEntries(next, entries)
+	emit("update:side", next)
+}
 function updateAttribute(attribute, value) { emit("update:side", withAttribute(props.schema, props.side, attribute, value)) }
 function changeItem(item) {
 	update({ item: item || "", attributes: {}, primary_value: "" })
@@ -111,6 +122,8 @@ function changeItem(item) {
 .conversion-side__header small, .conversion-side__hint { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 .conversion-side__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--erp-space-3); }
 .conversion-side__wide { grid-column: 1 / -1; }
+.conversion-side__secondary { display: grid; gap: 4px; }
+.conversion-side__secondary > span { color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); font-weight: 700; }
 .conversion-side__value {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -156,13 +156,22 @@ def create_item(fg_item):
 	item.item_group = "Products"
 	item.gst_hsn_code = fg_item.hsn
 	item.stock_uom = template.default_unit_of_measure
-	item.secondary_unit_of_measure = template.secondary_unit_of_measure
 	item.primary_attribute = template.primary_attribute
 	item.dependent_attribute = template.dependent_attribute
 	item.dependent_attribute_mapping = template.dependent_attribute_mapping
 	item.has_variants = bool(template.attributes)
 	for row in template.uom_conversion_details:
 		item.append("uoms", {"uom": row.uom, "conversion_factor": row.conversion_factor})
+	for row in template.secondary_uoms:
+		item.append(
+			"secondary_uoms",
+			{
+				"stage": row.stage,
+				"uom": row.uom,
+				"is_default": row.is_default,
+				"is_mandatory": row.is_mandatory,
+			},
+		)
 	for row in template.attributes:
 		item.append("attributes", {"attribute": row.attribute, "mapping": row.mapping})
 	for row in template.additional_parameters:

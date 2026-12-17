@@ -1,3 +1,5 @@
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import flt
@@ -7,6 +9,7 @@ from yrp.stock.utils import get_last_sle_rate
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import _get_warehouse_for_supplier
 
 from essdee_yrp.cutting.movement import get_location_address
+from essdee_yrp.secondary_uom.rule import read_secondary_quantities
 
 TARGET_DOCTYPES = ("YRP Stock Entry", "YRP Delivery Challan")
 
@@ -94,10 +97,17 @@ def get_validated_rows(doc, rows):
 	return selected
 
 
-def get_secondary_qty(deliverable, qty):
-	if not deliverable.get("secondary_uom") or not flt(deliverable.qty):
-		return 0
-	return flt(flt(deliverable.secondary_qty) * qty / flt(deliverable.qty), 3)
+def get_secondary_quantities(deliverable, qty):
+	"""Each of the deliverable's secondary quantities, for the share of it being received."""
+	if not flt(deliverable.qty):
+		return "[]"
+	share = qty / flt(deliverable.qty)
+	return json.dumps(
+		[
+			{"uom": entry["uom"], "qty": flt(entry["qty"] * share, 3)}
+			for entry in read_secondary_quantities(deliverable)
+		]
+	)
 
 
 def build_receipt(doc, warehouse, selected):
@@ -120,8 +130,7 @@ def build_receipt(doc, warehouse, selected):
 				"uom": deliverable.uom,
 				"rate": rate,
 				"allow_zero_valuation_rate": int(not rate),
-				"secondary_qty": get_secondary_qty(deliverable, qty),
-				"secondary_uom": deliverable.get("secondary_uom"),
+				"secondary_quantities": get_secondary_quantities(deliverable, qty),
 				"against": "YRP Work Order Deliverables",
 				"against_id_detail": deliverable.name,
 				"table_index": 0,
@@ -156,8 +165,7 @@ def build_delivery_challan(doc, warehouse, selected):
 				"qty": qty,
 				"delivered_quantity": qty,
 				"uom": deliverable.uom,
-				"secondary_qty": get_secondary_qty(deliverable, qty),
-				"secondary_uom": deliverable.get("secondary_uom"),
+				"secondary_quantities": get_secondary_quantities(deliverable, qty),
 				"ref_doctype": "YRP Work Order Deliverables",
 				"ref_docname": deliverable.name,
 				"table_index": deliverable.table_index,

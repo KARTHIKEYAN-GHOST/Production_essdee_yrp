@@ -1,12 +1,12 @@
 <template>
  <ItemDimensionFetcher :items="items" :edit="frm.doc.docstatus === 0"
   :show-dimensions="false" :other-inputs="otherInputs" :table-fields="tableFields"
-  :validate-qty="true" :args="args"
+  :validate-qty="true" :qty-fields="['secondary_qty']" :args="args"
   @itemadded="dirty" @itemupdated="dirty" @itemremoved="dirty" />
 </template>
 <script setup>
 import {ref} from 'vue';
-import ItemDimensionFetcher from '../../../../yrp/yrp/public/js/Stock/components/ItemDimensionFetch.vue';
+import ItemDimensionFetcher from './secondary_uom/Stock/components/ItemDimensionFetch.vue';
 const props = defineProps({frm: Object});
 const items = ref([]);
 const fields = [
@@ -20,6 +20,7 @@ const otherInputs = fields.map(([name, label, options]) => ({
 }));
 const tableFields = fields.map(([name, label]) => ({name, label}));
 tableFields.push({name: 'rate', label: 'Rate', uses_primary_attribute: 1});
+tableFields.push({name: 'secondary_qty', label: 'Secondary Qty', uses_primary_attribute: 1, uom_field: 'secondary_uom'});
 const args = {item_query: () => ({filters: {is_stock_item: 1, variant_of: ['is', 'not set']}})};
 const dirty = () => props.frm.dirty();
 function load(data) {

@@ -3,8 +3,10 @@
 
 from frappe.model.document import Document
 
+from essdee_yrp.secondary_uom.rule import SecondaryQuantitiesRow
 
-class SDYRPLotTransferItem(Document):
+
+class SDYRPLotTransferItem(SecondaryQuantitiesRow, Document):
 	pass
 
 

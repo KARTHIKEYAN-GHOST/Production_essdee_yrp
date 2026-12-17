@@ -1,4 +1,5 @@
 import json
+import re
 from unittest.mock import patch
 
 import frappe
@@ -208,6 +209,22 @@ def render_dispatch_colour_slip(doc):
 	return frappe.render_template(html, {"doc": doc, "json": json})
 
 
+class TestDispatchColourSlipSecondaryQty(IntegrationTestCase):
+	def test_slip_totals_every_secondary_uom(self):
+		doc = frappe.new_doc("YRP Stock Entry", purpose="Material Receipt", posting_date="2026-10-26")
+		doc.append(
+			"items",
+			{"qty": 5, "secondary_quantities": '[{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 3}]'},
+		)
+		doc.append("items", {"qty": 1, "secondary_quantities": '[{"uom": "Roll", "qty": 1}]'})
+		self.assertIn("Roll: 3, Bag: 3", render_dispatch_colour_slip(doc))
+
+	def test_slip_without_secondary_qty_shows_a_dash(self):
+		doc = frappe.new_doc("YRP Stock Entry", purpose="Material Receipt", posting_date="2026-10-26")
+		doc.append("items", {"qty": 5})
+		self.assertIn("Secondary Qty: <strong>-</strong>", render_dispatch_colour_slip(doc))
+
+
 class TestStockEntryPrintCustomer(IntegrationTestCase):
 	def _issue(self, **values):
 		self.supplier = _supplier()
@@ -273,23 +290,41 @@ class TestStockEntrySecondaryQtyPrint(IntegrationTestCase):
 			"total_secondary_qty": rolls,
 		}
 		return [
-			{"attributes": ["Colour"], "primary_attribute": "", "items": [plain]},
+			{
+				"attributes": ["Colour"],
+				"primary_attribute": "",
+				"items": [print_helpers.set_secondary_print_text(plain)],
+			},
 			{
 				"attributes": ["Colour"],
 				"primary_attribute": "Size",
 				"primary_attribute_values": ["S", "M"],
-				"items": [sized],
+				"items": [print_helpers.set_secondary_print_text(sized)],
 			},
 		]
 
 	def test_secondary_qty_column_prints_next_to_quantity_and_total(self):
 		html = render_stock_transfer(self.groups(2.5))
 		self.assertEqual(html.count("<th>Secondary Qty</th>"), 2)
-		self.assertIn("2.5 Roll", html)
-		self.assertIn("2.5 Box", html)
+		self.assertIn("Roll: 2.5", html)
+		self.assertIn("Box: 2.5", html)
 
-	def test_secondary_qty_column_is_hidden_without_secondary_qty(self):
-		self.assertNotIn("Secondary Qty", render_stock_transfer(self.groups(0)))
+	def test_every_size_prints_its_own_secondary_qty(self):
+		html = re.sub(r"\s+", " ", render_stock_transfer(self.groups(2.5)))
+		self.assertRegex(html, r"<div> 2 <br>\(Box: 2\.5\) </div>")
+		self.assertRegex(html, r"<div> 3 </div>")
+
+	def test_secondary_qty_column_shows_a_dash_without_secondary_qty(self):
+		html = render_stock_transfer(self.groups(0))
+		self.assertEqual(html.count("<th>Secondary Qty</th>"), 2)
+		self.assertRegex(html, r"<td>\s*-\s*</td>")
+
+	def test_every_secondary_uom_prints(self):
+		groups = self.groups(0)
+		cell = groups[0]["items"][0]["values"]["default"]
+		cell["secondary_quantities"] = [{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 3}]
+		print_helpers.set_secondary_print_text(groups[0]["items"][0])
+		self.assertIn("Roll: 2, Bag: 3", render_stock_transfer(groups))
 
 	def test_grouped_items_carry_their_secondary_qty_total(self):
 		item = {"values": {"S": {"secondary_qty": 1.5}, "M": {"secondary_qty": 2}, "L": {}}}

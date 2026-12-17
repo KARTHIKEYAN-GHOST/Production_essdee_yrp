@@ -99,7 +99,7 @@
                                                             <div>
                                                                 {{ j['values'][attr].received }}{% if j.default_uom %}{{' ' + j.default_uom}}{% endif %}
                                                                 {% if j['values'][attr].secondary_received %}
-                                                                    <span><br>({{ j['values'][attr].secondary_received }}{% if j.secondary_uom %}{{' ' + j.secondary_uom }}{% endif %})</span>
+                                                                    <span><br>({{ j['values'][attr].secondary_text or j['values'][attr].secondary_received }})</span>
                                                                 {% endif %}
                                                             </div>
                                                         {% else %}
@@ -136,7 +136,7 @@
                                                 <td>
                                                     {{ j['values']['default'].received }}{% if j.default_uom %}{{' ' + j.default_uom}}{% endif %}
                                                     {% if j['values']['default'].secondary_received %}
-                                                        <span><br>({{ j['values']['default'].secondary_received }}{% if j.secondary_uom %}{{' ' + j.secondary_uom }}{% endif %})</span>
+                                                        <span><br>({{ j['values']['default'].secondary_text or j['values']['default'].secondary_received }})</span>
                                                     {% endif %}
                                                 </td>
                                                 <td style="white-space:pre-line;">{{ j.comments or "" }}</td>
@@ -220,6 +220,7 @@
         </div>
         <div>
             {% set items = get_grn_structure(doc.name) %}
+            <style>.grn-items td { padding: 4px; font-size: 12px; }</style>
             <table style="width:100%;">
                 {% for i in items %}
                     <tr>
@@ -230,8 +231,7 @@
                                         <div style="width: 50%;">Item name:<span class="font_weight">{{i['items'][0]['name']}}</span></div>
                                         <div style="width: 50%;">Lot : <span class="font_weight">{{i.lot}}</span></div>
                                     </div>
-                                    {% set secondary_total = i['items'] | map(attribute='total_secondary_qty') | select | sum %}
-                                    <table style="width:100%;">
+                                    <table class="grn-items" style="width:100%;">
                                         {% set primary_values = {} %}
                                         <tr>
                                             <td class="font_weight">S.No.</td>
@@ -244,9 +244,7 @@
                                                 <td class="font_weight">{{attr}}</td>
                                             {% endfor %}
                                             <td class="font_weight">Total</td>
-                                            {% if secondary_total %}
                                                 <td class="font_weight">Secondary Qty</td>
-                                            {% endif %}
                                             <td class="font_weight">Comments</td>
                                         </tr>	
                                         {% for j in i['items'] %}
@@ -276,6 +274,9 @@
                                                                         {% if j.default_uom %}
                                                                             <span>{{ " " + j.default_uom }}</span>
                                                                         {% endif %}
+                                                                        {% if (j['values'][attr].type_secondary_text or {}).get(t) %}
+                                                                            <br>({{ j['values'][attr].type_secondary_text[t] }})
+                                                                        {% endif %}
                                                                     </td>
                                                                 {% endif %}	
                                                             {% endfor %}	
@@ -284,16 +285,9 @@
                                                         {% endif %}
                                                     {% endfor %}
                                                     <td class="font_weight" >{{total["total"] | round(3) }}</td>
-                                                    {% if secondary_total %}
                                                         <td>
-                                                            {% if j.type_secondary_qty and j.type_secondary_qty[t] %}
-                                                                {{ j.type_secondary_qty[t] | round(3) }}
-                                                                {% if j.secondary_uom %}
-                                                                    <span>{{ " " + j.secondary_uom }}</span>
-                                                                {% endif %}
-                                                            {% endif %}
+                                                            {{ j.type_secondary_text[t] or '-' }}
                                                         </td>
-                                                    {% endif %}
                                                     <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
                                                 </tr>
                                             {% endfor %}	
@@ -311,9 +305,7 @@
                                                 {% if total_table_qty.update({"total": temp}) %}{% endif %}
                                             {% endfor %}
                                             <td class="font_weight">{{ total_table_qty["total"] }}</td>
-                                            {% if secondary_total %}
-                                                <td class="font_weight">{{ secondary_total | round(3) }}</td>
-                                            {% endif %}
+                                                <td class="font_weight">{{ get_secondary_total_text(i['items']) }}</td>
                                             <td></td>
                                         </tr>
                                     </table>
@@ -323,8 +315,7 @@
                             <td>
                                 {% if i.items() %}
                                     <div style="height:15px;">Lot: <span class="font_weight">{{i.lot}}</span></div>
-                                    {% set secondary_total = i['items'] | map(attribute='total_secondary_qty') | select | sum %}
-                                    <table style="width:100%;">
+                                    <table class="grn-items" style="width:100%;">
                                         <tr>
                                             <td class="font_weight">S.No.</td>
                                             <td class="font_weight">Item</td>
@@ -333,9 +324,7 @@
                                             {% endfor %}
                                             <td class="font_weight">Type</td>
                                             <td class="font_weight">Received qty</td>
-                                            {% if secondary_total %}
                                                 <td class="font_weight">Secondary Qty</td>
-                                            {% endif %}
                                             <td class="font_weight">Comments</td>
                                         </tr>
                                         {% set total = {"total":0} %}
@@ -359,16 +348,9 @@
                                                             {% endif %}	
                                                         {% endif %}		
                                                     </td>
-                                                    {% if secondary_total %}
                                                         <td>
-                                                            {% if j.type_secondary_qty and j.type_secondary_qty[t] %}
-                                                                {{ j.type_secondary_qty[t] | round(3) }}
-                                                                {% if j.secondary_uom %}
-                                                                    <span>{{ " " + j.secondary_uom }}</span>
-                                                                {% endif %}
-                                                            {% endif %}
+                                                            {{ j.type_secondary_text[t] or '-' }}
                                                         </td>
-                                                    {% endif %}
                                                     <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
                                                 </tr>
                                             {% endfor %}	
@@ -381,9 +363,7 @@
                                             {% endfor %}
                                             <td></td>
                                             <td class="font_weight">{{ total["total"] | round(3) }}</td>
-                                            {% if secondary_total %}
-                                                <td class="font_weight">{{ secondary_total | round(3) }}</td>
-                                            {% endif %}
+                                                <td class="font_weight">{{ get_secondary_total_text(i['items']) }}</td>
                                             <td></td>
                                         </tr>
                                     </table>

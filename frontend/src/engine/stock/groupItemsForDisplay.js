@@ -1,4 +1,6 @@
 // Essdee /web display aggregation for route-split stock rows.
+import { addSecondaryQuantities, setSecondaryEntries } from "./secondaryQuantities.js"
+
 const ADDITIVE_FIELDS = new Set([
 	"qty",
 	"pending_quantity",
@@ -13,6 +15,7 @@ const ADDITIVE_FIELDS = new Set([
 	"secondary_qty",
 	"cancelled_quantity",
 	"cancelled_qty",
+	"secondary_quantities",
 ])
 
 const ROUTE_ONLY_FIELDS = new Set([
@@ -71,7 +74,10 @@ function displayIdentity(item) {
 }
 
 function mergeAdditiveFields(target, source) {
+	const hasQuantities = "secondary_quantities" in (target || {}) || "secondary_quantities" in (source || {})
+	const secondaryQuantities = hasQuantities ? addSecondaryQuantities(target, source) : null
 	for (const fieldname of ADDITIVE_FIELDS) {
+		if (fieldname === "secondary_quantities") continue
 		if (
 			Object.prototype.hasOwnProperty.call(target || {}, fieldname)
 			|| Object.prototype.hasOwnProperty.call(source || {}, fieldname)
@@ -79,6 +85,7 @@ function mergeAdditiveFields(target, source) {
 			target[fieldname] = add(target[fieldname], source[fieldname])
 		}
 	}
+	if (secondaryQuantities) setSecondaryEntries(target, secondaryQuantities)
 }
 
 /**
@@ -164,13 +171,28 @@ function roundQty(value) {
 	return Math.round((Number(value) || 0) * 1000) / 1000
 }
 
-export function setAggregatedCellQuantity(displayItem, primaryValue, value, fieldname = "qty") {
+function sourceCells(displayItem, primaryValue) {
 	const sources = displayItem?.[DISPLAY_SOURCE_ITEMS] || [displayItem]
-	const cells = sources
-		.map((item) => item?.values?.[primaryValue])
-		.filter(Boolean)
-	if (!cells.length) return
+	return sources.map((item) => item?.values?.[primaryValue]).filter(Boolean)
+}
 
+export function setAggregatedCellQuantity(displayItem, primaryValue, value, fieldname = "qty") {
+	const cells = sourceCells(displayItem, primaryValue)
+	if (!cells.length) return
+	const quantities = allocateQuantity(cells, value)
+	cells.forEach((cell, index) => { cell[fieldname] = quantities[index] })
+}
+
+// Each UOM's total is split across the route rows with the same weights as qty.
+export function setAggregatedSecondaryQuantities(displayItem, primaryValue, entries) {
+	const cells = sourceCells(displayItem, primaryValue)
+	const split = entries.map((entry) => allocateQuantity(cells, entry.qty))
+	cells.forEach((cell, index) => setSecondaryEntries(cell, entries.map((entry, position) => ({ uom: entry.uom, qty: split[position][index] }))))
+	const displayCell = displayItem?.values?.[primaryValue]
+	if (displayCell && !cells.includes(displayCell)) setSecondaryEntries(displayCell, entries)
+}
+
+function allocateQuantity(cells, value) {
 	const total = Math.max(roundQty(value), 0)
 	let weights = cells.map((cell) => Math.max(Number(cell.pending_quantity) || 0, 0))
 	let weightTotal = weights.reduce((sum, weight) => sum + weight, 0)
@@ -184,13 +206,13 @@ export function setAggregatedCellQuantity(displayItem, primaryValue, value, fiel
 	}
 
 	let allocated = 0
-	for (let index = 0; index < cells.length; index += 1) {
+	return cells.map((cell, index) => {
 		const qty = index === cells.length - 1
 			? roundQty(total - allocated)
 			: roundQty(total * weights[index] / weightTotal)
-		cells[index][fieldname] = qty
 		allocated = roundQty(allocated + qty)
-	}
+		return qty
+	})
 }
 
 export function setAggregatedItemField(displayItem, fieldname, value) {

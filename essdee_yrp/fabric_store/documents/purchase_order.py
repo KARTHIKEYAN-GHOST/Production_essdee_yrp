@@ -8,7 +8,6 @@ import frappe
 from frappe import _
 from frappe.utils import cint, formatdate, getdate
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import group_items_for_ui, ungroup_items_from_ui
 from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 	get_purchase_order_defaults,
 )
@@ -53,6 +52,7 @@ from essdee_yrp.purchase_order_approval import (
 )
 from essdee_yrp.purchase_order_attribute_values import has_goods_receipt
 from essdee_yrp.purchase_order_lots import update_po_lot_links
+from essdee_yrp.secondary_uom.editor import group_items_for_ui, ungroup_items_from_ui
 
 # Keeping the controller type explicit documents the authority used by doc.insert,
 # doc.save, and doc.submit; this service never duplicates its price or tax maths.

@@ -43,7 +43,7 @@ function replace_return_button(frm) {
 
 function load_return_matrix(frm) {
 	frappe.call({
-		method: "yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan.get_return_delivery_items",
+		method: "essdee_yrp.delivery_challan_hooks.get_return_delivery_items",
 		args: {doc_name: frm.doc.name},
 		freeze: true,
 		freeze_message: __("Loading returnable items..."),

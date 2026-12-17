@@ -11,7 +11,6 @@ from essdee_yrp.purchase.item_dependent_attribute import (
 )
 
 SCALAR_FIELDS = (
-	"secondary_unit_of_measure",
 	"po_excess_allowed_percentage",
 	"is_cloth_item",
 	"product_category",
@@ -22,10 +21,12 @@ TABLE_COLUMNS = {
 	"uoms": ("uom", "conversion_factor"),
 	"additional_parameters": ("additional_parameter_key", "additional_parameter_value"),
 	"yarn_ratio_details": ("yarn_item", "ratio"),
+	"secondary_uoms": ("stage", "uom", "is_default", "is_mandatory"),
 }
 TABLE_KEYS = {
-	**{field: columns[0] for field, columns in TABLE_COLUMNS.items()},
-	"categories": "item_category",
+	**{field: (columns[0],) for field, columns in TABLE_COLUMNS.items()},
+	"secondary_uoms": ("stage", "uom"),
+	"categories": ("item_category",),
 }
 
 
@@ -137,8 +138,32 @@ def parse_item_tables(values, stock_uom, doc=None) -> dict:
 		{column: row.get(column) for column in TABLE_COLUMNS["yarn_ratio_details"]}
 		for row in _rows(final.get("yarn_ratio_details") or [], "yarn_ratio_details")
 	]
+	parsed["secondary_uoms"] = _parse_secondary_uoms(
+		final.get("secondary_uoms") or [], bool(final.get("dependent_attribute"))
+	)
 	parsed["categories"] = _parse_categories(final.get("categories") or [])
 	return parsed
+
+
+def _parse_secondary_uoms(raw, is_staged) -> list[dict]:
+	"""Stage membership is checked when the Item saves, against its Dependent Attribute Mapping."""
+	from essdee_yrp.secondary_uom.rule import validate_secondary_uom_rows
+
+	rows = []
+	for index, row in enumerate(_rows(raw, "secondary_uoms"), 1):
+		uom = cstr(row.get("uom")).strip()
+		if not uom or not frappe.db.exists("UOM", uom):
+			frappe.throw(_("Select a valid UOM in Secondary Units of Measure row {0}.").format(index))
+		rows.append(
+			frappe._dict(
+				stage=cstr(row.get("stage")).strip() or None,
+				uom=uom,
+				is_default=cint(row.get("is_default")),
+				is_mandatory=cint(row.get("is_mandatory")),
+			)
+		)
+	validate_secondary_uom_rows(rows, [] if is_staged else None)
+	return [dict(row) for row in rows]
 
 
 def _parse_categories(raw) -> list[dict]:
@@ -200,10 +225,10 @@ def apply_item_tables(doc, parsed) -> None:
 
 def _replace_rows(doc, field, key, requested) -> None:
 	"""Keep child identities and unedited columns where the natural key matches."""
-	existing = {row.get(key): row for row in reversed(doc.get(field) or [])}
+	existing = {tuple(row.get(column) for column in key): row for row in reversed(doc.get(field) or [])}
 	rows = []
 	for index, values in enumerate(requested, 1):
-		row = existing.pop(values[key], None)
+		row = existing.pop(tuple(values.get(column) for column in key), None)
 		if row is not None:
 			row.update(values)
 			row.idx = index

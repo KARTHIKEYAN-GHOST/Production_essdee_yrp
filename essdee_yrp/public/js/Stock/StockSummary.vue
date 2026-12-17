@@ -22,13 +22,15 @@
 				<button class="btn btn-default btn-sm" @click="reconcile">Reconcile to Zero</button>
 				<button class="btn btn-default btn-sm" @click="transfer_lot">Transfer Lot</button>
 				<button class="btn btn-default btn-sm" @click="reduce">Create Stock Reduction</button>
+				<button class="btn btn-default btn-sm" @click="reconcile_secondary">Reconcile Secondary to Zero</button>
+				<button class="btn btn-default btn-sm" @click="reduce_secondary">Reduce Secondary Stock</button>
 			</div>
 			<table class="table table-sm table-bordered">
 				<thead>
 					<tr>
 						<th></th><th>#</th><th>Lot</th><th>Item</th><th>Variant</th>
 						<th>Warehouse</th><th>Received Type</th><th class="text-right">Balance</th>
-						<th class="text-right">Rate</th><th></th>
+						<th class="text-right">Secondary Qty</th><th class="text-right">Rate</th><th></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -38,6 +40,7 @@
 						<td>{{ row.lot }}</td><td>{{ row.item_name }}</td><td>{{ row.item }}</td>
 						<td>{{ row.warehouse }}</td><td>{{ row.received_type }}</td>
 						<td class="text-right">{{ row.balance }}</td>
+						<td class="text-right">{{ row.secondary_qty || "-" }}</td>
 						<td class="text-right">{{ row.rate }}</td>
 						<td><button class="btn btn-default btn-xs" @click="single_entry(rows[index])">Create</button></td>
 					</tr>
@@ -246,6 +249,46 @@ function reduce() {
 	});
 }
 
+const SECONDARY_RECONCILIATION = "YRP Secondary Stock Reconciliation";
+
+async function secondary_stock_rows() {
+	const warehouse = require_selection();
+	return { warehouse, entries: await call("get_secondary_stock_rows", { selected_items: selected.value, warehouse }) };
+}
+
+async function reconcile_secondary() {
+	const { warehouse, entries } = await secondary_stock_rows();
+	frappe.confirm(__("Create a Secondary Stock Reconciliation that sets the selected secondary balances to zero?"), async () => {
+		open_doc(SECONDARY_RECONCILIATION, await call("reconcile_secondary_stock", { warehouse, entries }));
+	});
+}
+
+async function reduce_secondary() {
+	const { warehouse, entries } = await secondary_stock_rows();
+	const dialog = new frappe.ui.Dialog({
+		title: __("Reduce Secondary Stock"),
+		size: "large",
+		fields: [{
+			fieldname: "entries", fieldtype: "Table", label: "Secondary Stock", cannot_add_rows: true, cannot_delete_rows: true, in_place_edit: true,
+			data: entries.map((entry) => ({ ...entry, reduce_qty: 0 })),
+			fields: [
+				{ fieldname: "item", fieldtype: "Data", label: "Item", in_list_view: 1, read_only: 1, columns: 4 },
+				{ fieldname: "secondary_uom", fieldtype: "Data", label: "Secondary UOM", in_list_view: 1, read_only: 1, columns: 2 },
+				{ fieldname: "current_qty", fieldtype: "Float", label: "In Stock", in_list_view: 1, read_only: 1, columns: 2 },
+				{ fieldname: "reduce_qty", fieldtype: "Float", label: "Reduce By", in_list_view: 1, columns: 2 },
+			],
+		}],
+		primary_action_label: __("Create Draft"),
+		async primary_action(values) {
+			const reductions = (values.entries || []).filter((entry) => Number(entry.reduce_qty) > 0);
+			if (!reductions.length) frappe.throw(__("Enter a Secondary Qty to reduce."));
+			dialog.hide();
+			open_doc(SECONDARY_RECONCILIATION, await call("reconcile_secondary_stock", { warehouse, entries: reductions }));
+		},
+	});
+	dialog.show();
+}
+
 function transfer_lot() {
 	require_selection();
 	const dialog = new frappe.ui.Dialog({
@@ -265,8 +308,9 @@ function transfer_lot() {
 function row_key(row, index) {
 	return [row.item, row.warehouse, row.lot, row.received_type, index].join("::");
 }
-function format_number(value) { return frappe.format(value || 0, { fieldtype: "Float" }); }
-function format_currency(value) { return frappe.format(value || 0, { fieldtype: "Currency" }); }
+// Plain text: frappe.format returns HTML, which the table would print as tags.
+function format_number(value) { return window.format_number(value || 0, null, 3); }
+function format_currency(value) { return window.format_currency(value || 0); }
 </script>
 
 <style scoped>

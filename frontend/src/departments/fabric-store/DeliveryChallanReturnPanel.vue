@@ -36,7 +36,10 @@
 					<tr>
 						<th>Item Variant</th><th>UOM</th><th class="erp-number">Delivered</th>
 						<th class="erp-number">Consumed</th><th class="erp-number">Returned</th>
-						<th class="erp-number">Returnable</th><th class="erp-number">Return Qty</th>
+						<th class="erp-number">Returnable</th>
+						<th v-if="showsSecondary" class="erp-number">Returnable {{ secondaryHeading }}</th>
+						<th class="erp-number">Return Qty</th>
+						<th v-if="showsSecondary" class="erp-number">{{ secondaryHeading }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -47,6 +50,7 @@
 						<td class="erp-number">{{ formatQty(row.consumed_quantity) }}</td>
 						<td class="erp-number">{{ formatQty(row.already_returned) }}</td>
 						<td class="erp-number delivery-challan-return-panel__available">{{ formatQty(row.returnable_quantity) }}</td>
+						<td v-if="showsSecondary" class="erp-number delivery-challan-return-panel__available">{{ returnableSecondaryText(row.returnable_secondary) || "—" }}</td>
 						<td class="erp-number">
 							<InputNumber
 								v-model="row.return_quantity" @input="row.return_quantity = $event.value"
@@ -58,13 +62,27 @@
 								fluid
 							/>
 						</td>
+						<td v-if="showsSecondary" class="erp-number delivery-challan-return-panel__secondary">
+							<SecondaryQtyInputs
+								v-if="row.secondary_uoms?.uoms?.length"
+								:cell="row"
+								:item-rule="row.secondary_uoms"
+								:label="`Secondary quantity for ${row.item_variant || row.item || `item ${index + 1}`}`"
+								:disabled="Boolean(acting)"
+								:require-mandatory="Number(row.return_quantity) > 0"
+								@update="setSecondaryEntries(row, $event)"
+							/>
+						</td>
 					</tr>
 				</tbody>
 				<tfoot>
 					<tr v-for="total in returnTotals" :key="`total-${total.uom}`" class="delivery-challan-return-panel__footer">
 						<th scope="row">Total</th><td>{{ total.uom || "—" }}</td>
 						<td class="erp-number">{{ formatQty(total.delivered_quantity) }}</td><td class="erp-number">{{ formatQty(total.consumed_quantity) }}</td><td class="erp-number">{{ formatQty(total.already_returned) }}</td>
-						<td class="erp-number">{{ formatQty(total.returnable_quantity) }}</td><td class="erp-number">{{ formatQty(total.return_quantity) }}</td>
+						<td class="erp-number">{{ formatQty(total.returnable_quantity) }}</td>
+						<td v-if="showsSecondary" />
+						<td class="erp-number">{{ formatQty(total.return_quantity) }}</td>
+						<td v-if="showsSecondary" />
 					</tr>
 				</tfoot>
 			</table>
@@ -89,7 +107,9 @@ import { getDeliveryChallanReturnMovement } from "../../api/fabricStore.js"
 import LinkField from "../../components/common/LinkField.vue"
 import { vEntryTable } from "../../components/common/childGrid/entryTable.js"
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
+import SecondaryQtyInputs from "../../components/stock/SecondaryQtyInputs.vue"
 import { getReturnTotalsByUom } from "../../engine/stock/deliveryChallanTotals.js"
+import { exceedsReturnableSecondary, hasRequiredSecondaryQuantity, returnableSecondaryText, secondaryQtyLabel, secondaryRule, setSecondaryEntries } from "../../engine/stock/secondaryQuantities.js"
 
 const props = defineProps({
 	context: { type: Object, default: () => ({}) },
@@ -108,8 +128,13 @@ const loadingMovement = ref(false)
 const variants = computed(() => props.context.variants || {})
 const returnTotals = computed(() => getReturnTotalsByUom(rows.value))
 const selectedQuantity = computed(() => rows.value.reduce((total, row) => total + Number(row.return_quantity || 0), 0))
+const showsSecondary = computed(() => rows.value.some((row) => row.secondary_uoms?.uoms?.length))
+const secondaryHeading = computed(() => secondaryQtyLabel(rows.value.flatMap((row) => row.secondary_uoms?.uoms || [])))
+// Like a DC or GRN row, a returned row of a Manage Stock Item needs its Secondary Qty.
+const hasSecondaryQuantities = computed(() => rows.value.every((row) => !(Number(row.return_quantity) > 0) || (hasRequiredSecondaryQuantity(row, secondaryRule(row.secondary_uoms)) && !exceedsReturnableSecondary(row, row.returnable_secondary))))
 const canCreate = computed(() => Boolean(
 	selectedQuantity.value > 0
+	&& hasSecondaryQuantities.value
 	&& (!props.context.has_received_type || receivedType.value)
 	&& (!returnWholeBundles.value || (cutPanelMovement.value && movementRows.value && !movementError.value))
 	&& !loadingMovement.value
@@ -190,7 +215,8 @@ function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 .delivery-challan-return-panel__notice { white-space: pre-line; margin: 0 var(--erp-space-3) var(--erp-space-3); padding: 8px 10px; color: var(--erp-text); font-size: var(--erp-font-size-caption); border-left: 3px solid var(--erp-accent); background: var(--erp-accent-soft); }
 .delivery-challan-return-panel__notice.is-error { border-left-color: var(--erp-danger, #c0392b); background: color-mix(in srgb, var(--erp-danger, #c0392b) 10%, var(--erp-surface)); }
 .delivery-challan-return-panel__table { margin: 0 var(--erp-space-3); border: 1px solid var(--erp-border); border-radius: var(--erp-control-radius); }
-.delivery-challan-return-panel__table table { min-width: 850px; }
+.delivery-challan-return-panel__table table { min-width: 1000px; }
+.delivery-challan-return-panel__secondary { min-width: 180px; }
 .delivery-challan-return-panel__table :deep(.p-inputnumber) { min-width: 96px; }
 .delivery-challan-return-panel__table :deep(.p-inputnumber-input) { height: 32px; padding: 5px 8px; text-align: right; }
 .delivery-challan-return-panel__available { color: var(--erp-accent); font-weight: 800; }

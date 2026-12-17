@@ -3,9 +3,9 @@ from contextlib import contextmanager
 
 import frappe
 from frappe import _
-from yrp.stock.save_stock_items import group_items_for_ui
 
 from essdee_yrp.bulk_work_order import create_calculated_work_order
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 
 @frappe.whitelist()

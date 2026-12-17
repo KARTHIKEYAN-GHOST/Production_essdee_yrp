@@ -18,6 +18,7 @@ from yrp.attribute_links import value as _attribute_value
 from essdee_yrp.mrp_role_permissions import ensure_mrp_role_permissions
 from essdee_yrp.patches.restore_web_read_indexes import execute as ensure_web_read_indexes
 from essdee_yrp.report_permissions import ensure_report_permissions
+from essdee_yrp.secondary_uom.dimensions import create_secondary_dimension_fields
 from essdee_yrp.web_build import build_web_spa
 
 # Roles referenced by the migrated MRP DocType permissions or MRP role grants but
@@ -95,6 +96,7 @@ def after_install():
 	ensure_yrp_valuation_contract()
 	ensure_required_stock_dimensions()
 	ensure_essdee_stock_dimensions()
+	create_secondary_dimension_fields()
 	ensure_stock_transaction_indexes()
 	ensure_finishing_plan_dispatch_naming_series()
 	ensure_default_address_template()
@@ -132,6 +134,7 @@ def after_migrate():
 	ensure_yrp_valuation_contract()
 	ensure_required_stock_dimensions()
 	ensure_essdee_stock_dimensions()
+	create_secondary_dimension_fields()
 	ensure_stock_transaction_indexes()
 	ensure_finishing_plan_dispatch_naming_series()
 	ensure_default_address_template()

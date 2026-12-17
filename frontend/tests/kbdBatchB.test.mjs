@@ -43,5 +43,6 @@ test("stock composer quantity grids are tables that still stage the item on Ente
 	assert.match(template, /<div v-if="activePrimaryValues\.length" class="stock-composer__quantity-grid" @keydown\.enter="stageFromLastInput">\s*<table v-entry-table/)
 	assert.match(template, /<div v-else class="stock-composer__single-quantity" @keydown\.enter="stageFromLastInput">\s*<table v-entry-table/)
 	assert.doesNotMatch(template, /stock-composer__quantity-cell/)
-	for (const label of ["`${quantityLabel} ${value}`", "`Rate ${value}`", "`${itemSchema.secondary_uom} ${value}`"]) assert.ok(template.includes(`:aria-label="${label}"`), label)
+	for (const label of ["`${quantityLabel} ${value}`", "`Rate ${value}`"]) assert.ok(template.includes(`:aria-label="${label}"`), label)
+	assert.ok(template.includes(':label="`Secondary Qty ${value}`"'), "Secondary Qty per size")
 })

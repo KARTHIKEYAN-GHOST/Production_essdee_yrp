@@ -1,3 +1,4 @@
+import json
 from contextlib import nullcontext
 from unittest.mock import patch
 
@@ -24,6 +25,7 @@ from essdee_yrp.work_order_actions import get_work_order_action_context
 from essdee_yrp.work_order_material_receipt import (
 	create_material_receipt,
 	get_material_receipt_rows,
+	get_secondary_quantities,
 )
 
 
@@ -234,3 +236,17 @@ class TestWorkOrderMaterialReceipt(IntegrationTestCase):
 			1,
 		)
 		self.assertIn("create_material_receipt", result["capabilities"])
+
+
+class TestMaterialReceiptCarriesEverySecondaryUnit(IntegrationTestCase):
+	def test_each_unit_is_taken_for_the_received_share(self):
+		deliverable = frappe._dict(
+			qty=10, secondary_quantities='[{"uom": "Roll", "qty": 4}, {"uom": "Bag", "qty": 6}]'
+		)
+		self.assertEqual(
+			json.loads(get_secondary_quantities(deliverable, 5)),
+			[{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 3}],
+		)
+
+	def test_a_deliverable_without_units_sends_none(self):
+		self.assertEqual(get_secondary_quantities(frappe._dict(qty=10), 5), "[]")

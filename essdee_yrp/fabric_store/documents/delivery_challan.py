@@ -14,12 +14,6 @@ from frappe import _
 from frappe.contacts.doctype.address.address import get_address_display
 from frappe.utils import cint, flt
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import (
-	group_correction_items_for_ui,
-	group_items_for_ui,
-	ungroup_correction_items_from_ui,
-	ungroup_items_from_ui,
-)
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	get_return_delivery_items,
 	make_dc_completion,
@@ -39,6 +33,14 @@ from essdee_yrp.fabric_store.documents.common import (
 	send_supplier_notification,
 )
 from essdee_yrp.item_matrix import _canonical_json
+from essdee_yrp.secondary_uom.editor import (
+	group_correction_items_for_ui,
+	group_items_for_ui,
+	ungroup_correction_items_from_ui,
+	ungroup_items_from_ui,
+)
+from essdee_yrp.secondary_uom.returns import add_return_secondary_rules
+from essdee_yrp.secondary_uom.rule import add_secondary_quantities, clean_secondary_quantities
 from essdee_yrp.work_order_actions import get_delivery_challan_defaults
 
 DELIVERY_CHALLAN_FIELDS = (
@@ -337,6 +339,8 @@ def _apply_browser_quantities(row: dict, browser: Mapping, quantity_field: str) 
 		if secondary_quantity < 0:
 			frappe.throw(_("Secondary quantity cannot be negative."))
 		row["secondary_qty"] = secondary_quantity
+	if browser.get("secondary_quantities"):
+		row["secondary_quantities"] = clean_secondary_quantities(browser["secondary_quantities"])
 	return row
 
 
@@ -425,7 +429,10 @@ def merge_browser_secondary_quantities(authoritative, browser_rows) -> list[dict
 		matches = entered.get(_source_row_identity(row)) or []
 		browser = matches.pop(0) if matches else {}
 		if "secondary_qty" in browser:
-			row["secondary_qty"] = _apply_browser_quantities({}, browser, "qty")["secondary_qty"]
+			entered_quantities = _apply_browser_quantities({}, browser, "qty")
+			row["secondary_qty"] = entered_quantities["secondary_qty"]
+			if "secondary_quantities" in entered_quantities:
+				row["secondary_quantities"] = entered_quantities["secondary_quantities"]
 		merged.append(row)
 	if any(flt(row.get("secondary_qty")) for matches in entered.values() for row in matches):
 		frappe.throw(_("Secondary quantity can only be entered on rows prepared by the Cut Panel Movement."))
@@ -434,9 +441,13 @@ def merge_browser_secondary_quantities(authoritative, browser_rows) -> list[dict
 
 def _add_browser_quantities(row: dict, browser: Mapping, quantity_field: str) -> None:
 	extra = _apply_browser_quantities({}, browser, quantity_field)
-	for fieldname in (quantity_field, "delivered_quantity", "secondary_qty"):
+	for fieldname in (quantity_field, "delivered_quantity"):
 		if fieldname in extra:
 			row[fieldname] = flt(row.get(fieldname)) + extra[fieldname]
+	if "secondary_quantities" in extra:
+		add_secondary_quantities(row, extra)
+	elif "secondary_qty" in extra:
+		row["secondary_qty"] = flt(row.get("secondary_qty")) + extra["secondary_qty"]
 
 
 def _onload_matrices(doc) -> tuple[list, list]:
@@ -478,6 +489,8 @@ def _return_context(doc) -> dict:
 		context = get_return_delivery_items(doc.name) or {}
 	except (frappe.ValidationError, frappe.PermissionError) as error:
 		context = {"items": [], "reason": str(error)}
+	if context.get("items"):
+		add_return_secondary_rules(context, doc.name)
 	context["variants"] = _return_variants(doc)
 	context["delivery_challan"] = doc.name
 	context["return_location"] = doc.get("from_location")
