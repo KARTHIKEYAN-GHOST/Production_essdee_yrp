@@ -64,6 +64,7 @@
 				</template>
 			</template>
 
+			<DocumentActivity class="payroll-activity" doctype="SD Payroll Process" :name="doc.name" :record="doc" />
 			<PayrollBulkBar :count="selectedRows.length" :actions="bulkConfig.actions" :hint="bulkConfig.hint" :busy="busy" @apply="applyBulk" @clear="clearSelection" @missing-amount="toast.add({ severity: 'warn', summary: 'Enter an amount first', life: 3000 })" />
 			<footer v-if="activeStep !== 'done'" class="payroll-footer">
 				<div class="payroll-footer__inner">
@@ -100,6 +101,7 @@ import { messageSegments } from "../../../api/messageLinks.js"
 import DocumentNameCopy from "../../../components/common/DocumentNameCopy.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
+import DocumentActivity from "../../../components/documents/DocumentActivity.vue"
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import DocumentLiveBar from "../../../components/documents/DocumentLiveBar.vue"
