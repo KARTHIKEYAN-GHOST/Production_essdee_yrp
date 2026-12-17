@@ -142,7 +142,7 @@ export const departments = [
 		label: "HR",
 		shortLabel: "HR",
 		path: "/hr",
-		sections: { bill_tracking: "bill-tracking", reports: "reports" },
+		sections: { bill_tracking: "bill-tracking", payroll_process: "payroll-process", reports: "reports" },
 		component: landing("hr", () => import("./HR.vue")),
 	},
 ]

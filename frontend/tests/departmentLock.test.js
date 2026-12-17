@@ -43,7 +43,7 @@ test("only a Registered Experience layout locks /web to a department", () => {
 	assert.equal(getLockedDepartment(boot({ render_mode: "Configurable Layout", experience_key: "cutting" })), null)
 	assert.equal(sales.path, "/sales")
 	assert.deepEqual(sales.workspaces, ["production_orders", "reports"])
-	assert.deepEqual(getLockedDepartment(registered("hr")).workspaces, ["bill_tracking", "reports"])
+	assert.deepEqual(getLockedDepartment(registered("hr")).workspaces, ["bill_tracking", "payroll_process", "reports"])
 	assert.equal(getHomePath(sales), "/sales")
 	assert.equal(getHomePath(null), "/")
 })

@@ -592,3 +592,42 @@ class TestBillTrackingDetails(TestCase):
 
 		self.assertEqual(result, {"gstin": "33ABCDE1234F1Z5", "pan": "ABCDE1234F"})
 		self.assertEqual(has_permission.call_args.kwargs, {"ptype": "read", "doc": "E2E-AHR-SUPPLIER", "throw": True})
+
+
+class TestPayrollCapability(TestCase):
+	def test_hidden_when_payroll_doctype_is_not_installed(self):
+		with (
+			patch.object(frappe.db, "exists", return_value=False),
+			patch.object(frappe, "has_permission", return_value=True),
+		):
+			capability = web_workspace.get_capabilities()["sections"]["payroll_process"]
+
+		self.assertFalse(capability["can_read"])
+		self.assertFalse(capability["can_create"])
+		self.assertFalse(capability["can_approve_pf"])
+
+	def test_hr_user_can_read_but_not_approve_pf(self):
+		with (
+			patch.object(frappe.db, "exists", return_value=True),
+			patch.object(frappe, "has_permission", return_value=True) as has_permission,
+			patch.object(frappe, "get_roles", return_value=["HR User"]),
+			patch.object(web_workspace.frappe, "session", frappe._dict(user="hr.user@example.com")),
+		):
+			capability = web_workspace.get_payroll_capability()
+
+		self.assertTrue(capability["can_read"])
+		self.assertTrue(capability["can_submit"])
+		self.assertFalse(capability["can_approve_pf"])
+		self.assertIn(
+			(("SD Payroll Process",), {"ptype": "read"}),
+			[(call.args, call.kwargs) for call in has_permission.call_args_list],
+		)
+
+	def test_hr_manager_can_approve_pf(self):
+		with (
+			patch.object(frappe.db, "exists", return_value=True),
+			patch.object(frappe, "has_permission", return_value=True),
+			patch.object(frappe, "get_roles", return_value=["HR Manager"]),
+			patch.object(web_workspace.frappe, "session", frappe._dict(user="hr.manager@example.com")),
+		):
+			self.assertTrue(web_workspace.get_payroll_capability()["can_approve_pf"])

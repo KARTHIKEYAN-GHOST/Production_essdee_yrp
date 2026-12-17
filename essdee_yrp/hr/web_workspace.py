@@ -20,6 +20,7 @@ from essdee_yrp.sewing.web_workspace import get_capabilities as get_sewing_capab
 from essdee_yrp.web_common import action, assert_expected_modified, parse_mapping, permission_flags, value
 
 DOCTYPE = "YRP Bill Tracking"
+PAYROLL_DOCTYPE = "SD Payroll Process"
 RECEIVED_VIA_DOCTYPE = "YRP Bill Tracking Received Via"
 DELIVERY_PERSON_DOCTYPE = "YRP Vendor Bill Delivery Person"
 DETAIL_FIELDS = (
@@ -108,9 +109,28 @@ def get_capabilities() -> dict:
 				"can_read": bool(frappe.has_permission("YRP Bill Tracking", ptype="read")),
 				"can_create": bool(frappe.has_permission("YRP Bill Tracking", ptype="create")),
 			},
+			"payroll_process": get_payroll_capability(),
 			"reports": {"label": _("Reports"), "can_read": bool(reports)},
 		},
 		"reports": reports,
+	}
+
+
+def get_payroll_capability() -> dict:
+	"""SD Payroll Process lives in essdee_attendance, which may not be installed on this site."""
+	installed = bool(frappe.db.exists("DocType", PAYROLL_DOCTYPE))
+
+	def can(ptype):
+		return installed and bool(frappe.has_permission(PAYROLL_DOCTYPE, ptype=ptype))
+
+	return {
+		"label": _("Payroll Process"),
+		"can_read": can("read"),
+		"can_create": can("create"),
+		"can_submit": can("submit"),
+		# Mirrors sd_payroll_process.check_approver; the server re-checks.
+		"can_approve_pf": installed
+		and (frappe.session.user == "Administrator" or "HR Manager" in frappe.get_roles()),
 	}
 
 
