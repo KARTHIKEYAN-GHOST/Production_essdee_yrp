@@ -9,7 +9,13 @@ from yrp.stock.dimensions import apply_dimension_defaults, get_dimension_fieldna
 from yrp.stock.uom import apply_item_uom
 from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
 
-from essdee_yrp.secondary_uom.rule import apply_secondary_quantities, get_variant_secondary_uoms
+from essdee_yrp.secondary_uom.rule import (
+	apply_secondary_quantities,
+	get_variant_secondary_uoms,
+	is_secondary_pair_edited,
+	read_secondary_quantities,
+	set_secondary_quantities,
+)
 
 ITEM_EDITOR_CONFIG = {
 	"child_doctype": "SD YRP Lot Transfer Item",
@@ -80,8 +86,10 @@ class SDYRPLotTransfer(Document):
 
 		from yrp.stock.utils import get_stock_balance
 
+		if is_secondary_pair_edited(row):
+			set_secondary_quantities(row, read_secondary_quantities(row))
 		apply_item_uom(row, item_field="item")
-		apply_secondary_quantities(row, get_variant_secondary_uoms(row.item))
+		apply_secondary_quantities(row, get_variant_secondary_uoms(row.item), read_pair=False)
 		row.stock_qty = flt(row.qty) * flt(row.conversion_factor)
 		source_dimensions = self._stock_dimensions(row, row.from_lot)
 		row.stock_dimensions = frappe.as_json(source_dimensions)

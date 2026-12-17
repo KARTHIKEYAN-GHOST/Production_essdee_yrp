@@ -84,7 +84,9 @@ def sum_by_uom(rows):
 def get_return_secondary_quantities(delivery_challan, items):
 	"""{delivery_challan_item: [{uom, qty}]} for the selected return rows; Manage Stock UOMs are required."""
 	variants = get_dc_item_variants(delivery_challan)
-	returnable = get_returnable_secondary_by_row(delivery_challan)
+	if not variants:
+		return {}
+	returnable = None
 	quantities = {}
 	for selected in items or []:
 		if flt(selected.get("return_quantity")) <= 0:
@@ -98,18 +100,21 @@ def get_return_secondary_quantities(delivery_challan, items):
 				_("{0}: enter Secondary Qty in {1}.").format(item_variant, _(" or ").join(rule.mandatory)),
 				title=_("Secondary Qty Required"),
 			)
-		limits = {
-			entry["uom"]: entry["qty"] for entry in returnable.get(selected.get("delivery_challan_item"), [])
-		}
-		for entry in entries:
-			if entry["uom"] in limits and entry["qty"] > limits[entry["uom"]] + TOLERANCE:
-				frappe.throw(
-					_("{0}: only {1} {2} can be returned.").format(
-						item_variant, limits[entry["uom"]], entry["uom"]
-					),
-					title=_("Secondary Qty Too High"),
-				)
 		if entries:
+			if returnable is None:
+				returnable = get_returnable_secondary_by_row(delivery_challan)
+			limits = {
+				entry["uom"]: entry["qty"]
+				for entry in returnable.get(selected.get("delivery_challan_item"), [])
+			}
+			for entry in entries:
+				if entry["uom"] in limits and entry["qty"] > limits[entry["uom"]] + TOLERANCE:
+					frappe.throw(
+						_("{0}: only {1} {2} can be returned.").format(
+							item_variant, limits[entry["uom"]], entry["uom"]
+						),
+						title=_("Secondary Qty Too High"),
+					)
 			quantities[selected.get("delivery_challan_item")] = entries
 	return quantities
 

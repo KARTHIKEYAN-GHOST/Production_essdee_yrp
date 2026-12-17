@@ -52,8 +52,8 @@ class TestWebSecondaryQuantities(FrappeTestCase):
 
 class TestLotTransferSecondaryQuantity(FrappeTestCase):
 	def test_lot_transfer_row_records_each_manage_stock_uom(self):
-		from yrp.stock.test_secondary_uom import _ensure_uom, _item
-		from yrp.stock.uom import apply_item_uom
+		from essdee_yrp.secondary_uom.rule import apply_secondary_quantities, get_variant_secondary_uoms
+		from essdee_yrp.secondary_uom.test_rule import _ensure_uom, _item
 
 		for uom in ("Roll", "Bag"):
 			_ensure_uom(uom)
@@ -61,17 +61,18 @@ class TestLotTransferSecondaryQuantity(FrappeTestCase):
 		item.insert(ignore_permissions=True)
 		row = frappe.new_doc("SD YRP Lot Transfer Item")
 		row.update({"item": item.name, "qty": 5, "idx": 1, "secondary_uom": "Bag", "secondary_qty": 3})
-		apply_item_uom(row, item_field="item")
+		rule = get_variant_secondary_uoms(row.item)
+		apply_secondary_quantities(row, rule)
 		self.assertEqual(
 			json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 0}, {"uom": "Bag", "qty": 3}]
 		)
 
 		row.docstatus, row.secondary_qty = 1, 0
-		self.assertRaises(frappe.ValidationError, apply_item_uom, row, item_field="item")
+		self.assertRaises(frappe.ValidationError, apply_secondary_quantities, row, rule)
 
 		row.secondary_quantities = json.dumps([{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 1}])
 		row.secondary_uom, row.secondary_qty = "Roll", 2
-		apply_item_uom(row, item_field="item")
+		apply_secondary_quantities(row, rule)
 		self.assertEqual(
 			json.loads(row.secondary_quantities), [{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 1}]
 		)
