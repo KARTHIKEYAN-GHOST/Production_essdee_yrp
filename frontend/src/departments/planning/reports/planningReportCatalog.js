@@ -21,7 +21,7 @@ const CUTTING_REPORTS = [
 
 /** `unitFilters` marks reports scoped to one Sewing Unit; its value seeds the report's filters. */
 const SEWING_REPORTS = [
-	{ key: "status_summary", value: "status-summary", label: "Status Summary", icon: "pi pi-list-check", component: lazy(() => import("../../sewing/reports/SewingStatusSummary.vue")), unitFilters: () => ({ lot: [], item: [], colour: [], part: [], fromDate: "", toDate: "" }) },
+	{ key: "status_summary", value: "status-summary", label: "Status Summary", icon: "pi pi-list-check", component: lazy(() => import("../../sewing/reports/SewingStatusSummary.vue")), unitFilters: () => ({ lot: [], item: [], colour: [], part: [], fromDate: "", toDate: "", showClosed: false, deliveredFrom: "", deliveredTo: "" }) },
 	{ key: "dpr", value: "dpr", label: "Sewing DPR", icon: "pi pi-chart-line", component: lazy(() => import("../../sewing/reports/SewingDpr.vue")), unitFilters: () => ({ mode: "daily", date: "", fromDate: "", toDate: "", workStation: "", inputType: "", lot: "", item: "" }) },
 	{ key: "scr", value: "scr", label: "SCR", icon: "pi pi-table", component: lazy(() => import("../../sewing/reports/SewingScr.vue")), unitFilters: () => ({ lot: "", colours: [] }) },
 	{ key: "monthly_summary", value: "monthly-summary", label: "Monthly Summary", icon: "pi pi-calendar", component: lazy(() => import("../../sewing/reports/SewingMonthlySummary.vue")), unitFilters: () => ({ fromDate: "", toDate: "", inputType: "", showGrn: false }) },

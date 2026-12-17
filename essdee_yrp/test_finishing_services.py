@@ -723,8 +723,11 @@ class TestFinishingOCRParity(TestCase):
 		self.assertEqual(get_unaccountable_quantity(self.doc), 0)
 		self.assertEqual(compute_received_status(self.doc), "Fully Dispatched")
 
-	def test_set_old_lot_receipts_update_each_part_and_loose_bucket(self):
+	def test_set_old_lot_receipts_do_not_inflate_loose_buckets(self):
 		self.doc.name = None
+		for row in self.doc.finishing_plan_details:
+			row.lot_transferred = 3
+		self.doc.finishing_plan_grn_details = [_row(item_variant="Top", quantity=101, dispatched=101)]
 		self.doc.finishing_old_lot_received_items = [
 			_row(
 				item_variant=part,
@@ -734,11 +737,103 @@ class TestFinishingOCRParity(TestCase):
 			)
 			for part in self.attributes
 		]
-		self.assertEqual(get_unaccountable_quantity(self.doc), 6)
+		self.assertEqual(get_unaccountable_quantity(self.doc), 0)
 		for part, values in get_ocr_details(self.doc).items():
+			self.assertEqual(values["old_lot"], 3)
+			self.assertEqual(values["total"]["S"]["old_lot"], 3)
 			colour = values["data"][f"Blue (Blue) @ {part}"]
 			for target in (values, values["total"]["S"], colour["colour_total"], colour["values"]["S"]):
-				self.assertEqual((target["loose_piece"], target["loose_piece_set"]), (3, 2))
+				self.assertEqual((target["loose_piece"], target["loose_piece_set"]), (2, 0))
+
+	def test_old_lot_received_counts_only_as_inward_not_loose_and_source_subtracts_given(self):
+		destination = _doc(
+			name="FP-DEST",
+			production_detail="IPD-1",
+			lot="LOT-DEST",
+			pieces_per_box=1,
+			finishing_plan_details=[
+				_row(
+					item_variant="Top",
+					set_combination='{"major_colour":"Blue"}',
+					cutting_qty=100,
+					delivered_quantity=100,
+					lot_transferred=59,
+					return_qty=0,
+					pack_return_qty=0,
+				)
+			],
+			finishing_plan_grn_details=[_row(item_variant="Top", quantity=159, dispatched=159)],
+		)
+		source = _doc(
+			name="FP-SRC",
+			production_detail="IPD-1",
+			lot="LOT-SRC",
+			pieces_per_box=1,
+			finishing_plan_details=[
+				_row(
+					item_variant="Top",
+					set_combination='{"major_colour":"Blue"}',
+					cutting_qty=169,
+					delivered_quantity=169,
+					return_qty=10,
+					pack_return_qty=59,
+				)
+			],
+			finishing_plan_grn_details=[_row(item_variant="Top", quantity=100, dispatched=100)],
+			finishing_old_lot_given_items=[
+				_row(
+					destination_fp="FP-DEST",
+					item_variant="Top",
+					set_combination='{"major_colour":"Blue"}',
+					loose_piece_given=4,
+					loose_piece_set_given=59,
+				)
+			],
+		)
+		given_lookup = [
+			_row(
+				source_fp="FP-SRC",
+				item_variant="Top",
+				set_combination='{"major_colour":"Blue"}',
+				loose_piece_given=0,
+				loose_piece_set_given=59,
+				lot_transfer=None,
+			)
+		]
+		with (
+			patch("essdee_yrp.finishing.ocr.attribute_db.get_value", return_value=(0, "Colour", "Size", None)),
+			patch(
+				"essdee_yrp.finishing.old_lot_history.frappe.get_all",
+				side_effect=[given_lookup, [_row(name="FP-SRC", lot="LOT-SRC")]],
+			),
+		):
+			dest_ocr = get_ocr_details(destination)["Item"]
+			dest_colour = dest_ocr["data"]["Blue"]
+			self.assertEqual(dest_ocr["old_lot"], 59)
+			self.assertEqual(dest_ocr["total"]["S"]["old_lot"], 59)
+			self.assertEqual(dest_ocr["total_inward"], 159)
+			for target in (
+				dest_ocr,
+				dest_ocr["total"]["S"],
+				dest_colour["colour_total"],
+				dest_colour["values"]["S"],
+			):
+				self.assertEqual((target["loose_piece"], target["loose_piece_set"]), (0, 0))
+			self.assertEqual(get_unaccountable_quantity(destination), 0)
+
+		with patch("essdee_yrp.finishing.ocr.attribute_db.get_value", return_value=(0, "Colour", "Size", None)):
+			src_ocr = get_ocr_details(source)["Item"]
+			src_colour = src_ocr["data"]["Blue"]
+			for target in (
+				src_ocr,
+				src_ocr["total"]["S"],
+				src_colour["colour_total"],
+				src_colour["values"]["S"],
+			):
+				self.assertEqual((target["loose_piece"], target["loose_piece_set"]), (6, 0))
+			self.assertEqual(src_ocr["transferred_as_loose_piece"], 63)
+			self.assertEqual(src_ocr["total"]["S"]["transferred_as_loose_piece"], 63)
+			self.assertEqual(get_unaccountable_quantity(source), 0)
 
 	def test_rework_negative_pending_is_preserved(self):
 		self.doc.finishing_plan_reworked_details = [

@@ -292,3 +292,16 @@ class TestStatusSummaryDeliveredDate(TestCase):
 		by_part = {row["part"]: row for row in rows}
 		self.assertEqual(by_part["Top"]["Delivered Date"], date(2026, 12, 10))
 		self.assertEqual(by_part["Bottom"]["Delivered Date"], date(2026, 12, 15))
+
+	def test_assemble_status_sets_work_order_status_for_closed_mode(self):
+		rows, _ = _assemble_status(
+			self.snapshot,
+			[],
+			self.attributes,
+			self.settings,
+			"Accepted",
+			["Input", "Line", "Checking", "AQL"],
+			work_order_status="Closed",
+		)
+		self.assertEqual(len(rows), 3)
+		self.assertTrue(all(row["work_order_status"] == "Closed" for row in rows))

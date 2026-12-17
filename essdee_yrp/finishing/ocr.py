@@ -9,10 +9,7 @@ from yrp.yrp.doctype.yrp_item_production_detail.yrp_item_production_detail impor
 )
 
 from essdee_yrp.finishing.inward import get_part_value
-from essdee_yrp.finishing.old_lot_history import (
-	active_old_lot_transfer_rows,
-	get_old_lot_received_rows,
-)
+from essdee_yrp.finishing.old_lot_history import active_old_lot_transfer_rows
 from essdee_yrp.finishing.packing import get_finishing_packing_summary
 from essdee_yrp.finishing.parsing import json_object
 
@@ -292,8 +289,6 @@ def _apply_old_lot_adjustments(
 	for row in active_old_lot_transfer_rows(doc.get("finishing_old_lot_given_items")):
 		apply(row, -flt(row.loose_piece_given), -flt(row.loose_piece_set_given))
 		apply_transferred_as_loose_piece(row, flt(row.loose_piece_given) + flt(row.loose_piece_set_given))
-	for row in get_old_lot_received_rows(doc):
-		apply(row, flt(row.loose_piece_taken), flt(row.loose_piece_set_taken))
 
 
 def _apply_rework(doc, ocr_data, is_set_item, packing_attribute, primary_attribute, set_attribute):

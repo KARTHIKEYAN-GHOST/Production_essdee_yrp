@@ -23,8 +23,14 @@ export function getSewingDashboard(supplier) {
 	return callMethod(`${PLAN_METHOD}.get_dashboard_data`, { supplier })
 }
 
-export function getSewingStatusSummary(supplier) {
-	return callMethod(`${PLAN_METHOD}.get_sp_status_summary`, { supplier })
+export function getSewingStatusSummary(supplier, options = {}) {
+	const params = { supplier }
+	if (options.closed) {
+		params.closed = 1
+		if (options.deliveredFrom) params.delivered_from = options.deliveredFrom
+		if (options.deliveredTo) params.delivered_to = options.deliveredTo
+	}
+	return callMethod(`${PLAN_METHOD}.get_sp_status_summary`, params)
 }
 
 export function getSewingDpr(supplier, filters) {

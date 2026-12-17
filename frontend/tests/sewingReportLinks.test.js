@@ -82,6 +82,7 @@ function baseReportModules(sewingApi, push = () => {}) {
 			}),
 		},
 		"./sewingReportTables.js": sewingReportTables,
+		"primevue/checkbox": noopStub("checkbox"),
 		"primevue/inputtext": Vue.defineComponent({ props: ["modelValue", "ariaLabel"], setup: (p) => () => Vue.h("input", { class: "dpr-remarks", "aria-label": p.ariaLabel, value: p.modelValue }) }),
 		"primevue/message": Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h("div", { class: "warn-msg" }, slots.default?.()) }),
 		"primevue/multiselect": noopStub("multiselect"),
