@@ -5,7 +5,7 @@ from datetime import date as date_type
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, flt, getdate
+from frappe.utils import cint, cstr, flt, getdate
 from yrp.attribute_links import value as attribute_value
 from yrp.utils import update_if_string_instance
 from yrp.yrp.doctype.yrp_item_production_detail.yrp_item_production_detail import get_ipd_primary_values
@@ -28,18 +28,49 @@ READINESS_FIELDS = {
 }
 
 
-def _report_plans(supplier, *, open_only=False, lot=None, item=None):
+def _is_truthy(value):
+	if isinstance(value, str):
+		return value.strip().lower() in ("1", "true", "yes")
+	return bool(cint(value))
+
+
+def _in_date_range(value, start, end):
+	if start is not None and value < start:
+		return False
+	if end is not None and value > end:
+		return False
+	return True
+
+
+def _delivered_date_range(delivered_from, delivered_to):
+	start = (
+		None
+		if delivered_from is None or (isinstance(delivered_from, str) and not delivered_from.strip())
+		else _report_date(delivered_from, "Delivered From Date", title=_("Invalid Delivered Date"))
+	)
+	end = (
+		None
+		if delivered_to is None or (isinstance(delivered_to, str) and not delivered_to.strip())
+		else _report_date(delivered_to, "Delivered To Date", title=_("Invalid Delivered Date"))
+	)
+	if start and end and start > end:
+		frappe.throw(_("Delivered From Date cannot be after Delivered To Date."))
+	return start, end
+
+
+def _report_plans(supplier, *, open_only=False, open_status=None, lot=None, item=None):
 	from essdee_yrp.sewing.read_models import _plans
 
 	frappe.has_permission("SD YRP Sewing Plan", "read", throw=True)
 	frappe.has_permission("SD YRP Sewing Plan", "report", throw=True)
+	status_filter = "Open" if open_only else open_status
 	plans = _plans(supplier, lots=[lot] if lot else None, items=[item] if item else None)
 	names = list({row.work_order for row in plans if row.work_order})
 	work_orders = {}
 	if names:
 		filters = {"name": ["in", names]}
-		if open_only:
-			filters["open_status"] = "Open"
+		if status_filter:
+			filters["open_status"] = status_filter
 		else:
 			filters["supplier"] = cstr(supplier).strip()
 		work_orders = {
@@ -52,9 +83,13 @@ def _report_plans(supplier, *, open_only=False, lot=None, item=None):
 			)
 		}
 	# Status scopes the supplier on the plan, as MRP does. DPR retains its owner check.
-	plans = [row for row in plans if row.work_order in work_orders or (not open_only and not row.work_order)]
+	plans = [
+		row
+		for row in plans
+		if row.work_order in work_orders or (not status_filter and not row.work_order)
+	]
 	# MRP's plan scan follows its primary key; get_list otherwise defaults to modified desc.
-	return sorted(plans, key=lambda row: row.name) if open_only else plans
+	return sorted(plans, key=lambda row: row.name) if status_filter else plans
 
 
 def _snapshot(
@@ -142,10 +177,38 @@ def _quantity_key(label):
 	return label.lower().replace(" ", "_")
 
 
-def status_summary(supplier):
-	plans = _report_plans(supplier, open_only=True)
+def status_summary(supplier, closed=0, delivered_from=None, delivered_to=None):
+	is_closed = _is_truthy(closed)
+	plans = _report_plans(supplier, open_status="Close" if is_closed else "Open")
+	start, end = _delivered_date_range(delivered_from, delivered_to) if is_closed else (None, None)
 	if not plans:
 		return {"header1": [], "header2": [], "header3": [], "data": []}
+	work_orders = list({row.work_order for row in plans})
+	delivery_challans = (
+		frappe.get_all(
+			"YRP Delivery Challan",
+			filters={"work_order": ["in", work_orders], "docstatus": 1},
+			fields=["name", "work_order", "posting_date"],
+			limit=0,
+		)
+		if work_orders
+		else []
+	)
+	if start is not None or end is not None:
+		matching_wos = {
+			row.work_order
+			for row in delivery_challans
+			if row.posting_date and _in_date_range(getdate(row.posting_date), start, end)
+		}
+		# Keep sibling closed plans sharing (item, lot) so cross-WO merges and
+		# per-colour max(delivered_date) match full assembly exactly.
+		candidate_item_lots = {(row.item, row.lot) for row in plans if row.work_order in matching_wos}
+		plans = [row for row in plans if (row.item, row.lot) in candidate_item_lots]
+		if not plans:
+			return {"header1": [], "header2": [], "header3": [], "data": []}
+		work_orders = list({row.work_order for row in plans})
+		work_order_set = set(work_orders)
+		delivery_challans = [row for row in delivery_challans if row.work_order in work_order_set]
 	snapshot = _snapshot(plans, status_order=True)
 	settings = frappe.get_cached_doc("SD YRP MRP Settings")
 	configuration = get_sewing_input_configuration()
@@ -168,7 +231,6 @@ def status_summary(supplier):
 		)
 		for row in settings.sewing_plan_status_summary
 	]
-	work_orders = list({row.work_order for row in plans})
 	# DC/GRN lifecycle hooks rebuild garment-piece projections here. Raw stock
 	# deliverables can include multiple panels and accessories with other UOMs.
 	calculated = (
@@ -177,16 +239,6 @@ def status_summary(supplier):
 			filters={"parent": ["in", work_orders], "parenttype": "YRP Work Order"},
 			fields=["parent", "item_variant", "set_combination", "delivered_quantity", "received_qty"],
 			order_by="name asc",
-			limit=0,
-		)
-		if work_orders
-		else []
-	)
-	delivery_challans = (
-		frappe.get_all(
-			"YRP Delivery Challan",
-			filters={"work_order": ["in", work_orders], "docstatus": 1},
-			fields=["name", "work_order", "posting_date"],
 			limit=0,
 		)
 		if work_orders
@@ -237,7 +289,15 @@ def status_summary(supplier):
 		delivery_challans=delivery_challans,
 		delivery_challan_items=delivery_challan_items,
 		panel_parts=panel_parts,
+		work_order_status="Closed" if is_closed else "Open",
 	)
+	if start is not None or end is not None:
+		data = [
+			row
+			for row in data
+			if row.get("delivered_date") is not None
+			and _in_date_range(getdate(row["delivered_date"]), start, end)
+		]
 	headers = [
 		"Order Qty",
 		"Delivered Qty",
@@ -273,6 +333,7 @@ def _assemble_status(
 	delivery_challans=None,
 	delivery_challan_items=None,
 	panel_parts=None,
+	work_order_status="Open",
 ):
 	columns = list(columns)
 	groups = {}
@@ -324,7 +385,7 @@ def _assemble_status(
 				"work_order": plan.work_order,
 				"colour": colour,
 				"part": part,
-				"work_order_status": "Open",
+				"work_order_status": work_order_status,
 			},
 		)
 
@@ -448,9 +509,9 @@ def _assemble_status(
 	)
 
 
-def _report_date(value, label):
+def _report_date(value, label, *, title=None):
 	"""Require an explicit date without Frappe's empty-input or zero-date fallback."""
-	title = _("Invalid DPR Date")
+	title = title or _("Invalid DPR Date")
 	if value is None or (isinstance(value, str) and not value.strip()):
 		frappe.throw(_("{0} is required.").format(_(label)), title=title)
 	parsed = None

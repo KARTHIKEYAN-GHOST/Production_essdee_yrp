@@ -1,7 +1,7 @@
 <template>
     <div class="status-summary-tab">
         <!-- Filter Section -->
-        <div class="sp-filter-section" v-show="dataRows.length > 0">
+        <div class="sp-filter-section" v-show="Boolean(props.selected_supplier)">
             <div class="filter-card">
                 <div class="filter-title-group">
                     <svg class="filter-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -21,7 +21,14 @@
                     <option value="">All Parts</option>
                     <option v-for="part in partOptions" :key="part" :value="part">{{ part }}</option>
                 </select>
+                <label class="closed-wo-toggle">
+                    <input type="checkbox" v-model="show_closed_wo" />
+                    <span>Show Closed Work Orders</span>
+                </label>
+                <div ref="delivered_from_wrapper" class="filter-control delivered-date-control" v-show="show_closed_wo" data-delivered-from></div>
+                <div ref="delivered_to_wrapper" class="filter-control delivered-date-control" v-show="show_closed_wo" data-delivered-to></div>
             </div>
+            <div v-if="date_error" class="date-error-banner" role="alert">{{ date_error }}</div>
         </div>
 
         <div class="report-wrapper">
@@ -71,7 +78,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
                     </svg>
                 </div>
-                <p class="empty-text">No production data for this Warehouse</p>
+                <p class="empty-text">{{ is_loading ? 'Loading...' : (show_closed_wo ? 'No closed work orders found for this Warehouse' : 'No production data for this Warehouse') }}</p>
             </div>
         </div>
     </div>
@@ -105,16 +112,26 @@ const selected_colour = ref('')
 const selected_part = ref('')
 const selected_from_date = ref('')
 const selected_to_date = ref('')
+const show_closed_wo = ref(false)
+const delivered_from_date = ref('')
+const delivered_to_date = ref('')
+const date_error = ref('')
+const is_loading = ref(false)
+let requestSeq = 0
 
 // Frappe MultiSelectList control refs
 const lot_wrapper = ref(null)
 const item_wrapper = ref(null)
 const from_date_wrapper = ref(null)
 const to_date_wrapper = ref(null)
+const delivered_from_wrapper = ref(null)
+const delivered_to_wrapper = ref(null)
 let lotCtrl = null
 let itemCtrl = null
 let fromDateCtrl = null
 let toDateCtrl = null
+let deliveredFromCtrl = null
+let deliveredToCtrl = null
 const sample_doc = ref({})
 
 const arraysEqual = (a, b) => {
@@ -205,6 +222,38 @@ const initControls = () => {
                 placeholder: 'To Date',
                 change: () => {
                     selected_to_date.value = toDateCtrl.get_value() || ''
+                },
+            },
+            doc: sample_doc.value,
+            render_input: true,
+        })
+    }
+    if (delivered_from_wrapper.value && !deliveredFromCtrl) {
+        deliveredFromCtrl = frappe.ui.form.make_control({
+            parent: $(delivered_from_wrapper.value),
+            df: {
+                fieldtype: 'Date',
+                fieldname: 'status_summary_delivered_from_date',
+                label: 'Delivered From Date',
+                placeholder: 'Delivered From Date',
+                change: () => {
+                    delivered_from_date.value = deliveredFromCtrl.get_value() || ''
+                },
+            },
+            doc: sample_doc.value,
+            render_input: true,
+        })
+    }
+    if (delivered_to_wrapper.value && !deliveredToCtrl) {
+        deliveredToCtrl = frappe.ui.form.make_control({
+            parent: $(delivered_to_wrapper.value),
+            df: {
+                fieldtype: 'Date',
+                fieldname: 'status_summary_delivered_to_date',
+                label: 'Delivered To Date',
+                placeholder: 'Delivered To Date',
+                change: () => {
+                    delivered_to_date.value = deliveredToCtrl.get_value() || ''
                 },
             },
             doc: sample_doc.value,
@@ -395,14 +444,28 @@ const rowValue = (row, header) => {
 const fetchData = () => {
     if (!props.selected_supplier) {
         items.value = { "header1": [], "header2": [], "data": [], "header3": [] }
+        date_error.value = ''
         return
+    }
+    if (show_closed_wo.value && delivered_from_date.value && delivered_to_date.value && delivered_from_date.value > delivered_to_date.value) {
+        date_error.value = 'Delivered From Date cannot be after Delivered To Date.'
+        return
+    }
+    const seq = ++requestSeq
+    is_loading.value = true
+    date_error.value = ''
+    const args = { supplier: props.selected_supplier }
+    if (show_closed_wo.value) {
+        args.closed = 1
+        if (delivered_from_date.value) args.delivered_from = delivered_from_date.value
+        if (delivered_to_date.value) args.delivered_to = delivered_to_date.value
     }
     frappe.call({
         method: "essdee_yrp.essdee_yrp.doctype.sd_yrp_sewing_plan.sd_yrp_sewing_plan.get_sp_status_summary",
-        args: {
-            supplier: props.selected_supplier
-        },
+        args,
         callback: (r) => {
+            if (seq !== requestSeq) return
+            is_loading.value = false
             if (r.message) {
                 items.value = {
                     header1: r.message.header1 || [],
@@ -411,9 +474,39 @@ const fetchData = () => {
                     data: r.message.data || []
                 }
             }
+        },
+        error: () => {
+            if (seq !== requestSeq) return
+            is_loading.value = false
         }
     })
 }
+
+watch(show_closed_wo, (isClosed) => {
+    date_error.value = ''
+    if (!isClosed) {
+        delivered_from_date.value = ''
+        delivered_to_date.value = ''
+        deliveredFromCtrl?.set_value('')
+        deliveredToCtrl?.set_value('')
+    }
+    fetchData()
+})
+
+watch([delivered_from_date, delivered_to_date], () => {
+    if (!show_closed_wo.value) return
+    if (delivered_from_date.value && delivered_to_date.value && delivered_from_date.value > delivered_to_date.value) {
+        date_error.value = 'Delivered From Date cannot be after Delivered To Date.'
+        frappe.msgprint({
+            title: __('Invalid Date Range'),
+            message: date_error.value,
+            indicator: 'red',
+        })
+        return
+    }
+    date_error.value = ''
+    fetchData()
+})
 
 watch(() => [props.selected_supplier, props.refresh_counter], fetchData, { immediate: true })
 </script>
@@ -423,6 +516,14 @@ watch(() => [props.selected_supplier, props.refresh_counter], fetchData, { immed
 
 .status-summary-tab {
     padding: 1rem 0;
+}
+
+.status-summary-tab .filter-card {
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 0.75rem 1rem;
 }
 
 .filter-select {
@@ -449,9 +550,51 @@ watch(() => [props.selected_supplier, props.refresh_counter], fetchData, { immed
     min-width: 155px;
 }
 
+.delivered-date-control {
+    min-width: 185px;
+}
+
+.closed-wo-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 38px;
+    padding: 0 0.85rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #334155;
+    cursor: pointer;
+    white-space: nowrap;
+    margin-bottom: 0;
+    user-select: none;
+}
+
+.closed-wo-toggle input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: #2563eb;
+}
+
+.date-error-banner {
+    margin-top: 0.5rem;
+    padding: 0.5rem 0.85rem;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 0.75rem;
+    color: #b91c1c;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
 /* Frappe MultiSelectList wrapper */
 .filter-control {
-    min-width: 220px;
+    flex: 0 1 auto;
+    min-width: 170px;
 }
 
 .filter-control :deep(.frappe-control) {

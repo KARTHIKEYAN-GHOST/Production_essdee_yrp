@@ -631,3 +631,142 @@ class TestSewingReports(IntegrationTestCase):
 				api.get_sewing_plan_dpr_data(self.supplier, "invalid-date")
 		finally:
 			frappe.set_user(previous)
+
+	def test_status_closed_work_orders_only_and_same_columns_with_closed_status(self):
+		closed_plan = self._plan(self.supplier, status="Close")
+		close_req_plan = self._plan(self.supplier, status="Close Request")
+		other_closed = self._plan(self.other_supplier, status="Close")
+		self._entry(closed_plan, "Input Qty", "2090-02-01", 40)
+		self._entry(close_req_plan, "Input Qty", "2090-02-01", 99)
+		self._entry(other_closed, "Input Qty", "2090-02-01", 88)
+
+		open_result = api.get_sp_status_summary(self.supplier)
+		self.assertEqual(len(open_result["data"]), 2)
+		self.assertEqual(open_result["data"][1]["sewing_plan"], self.plan.name)
+		self.assertEqual(open_result["data"][1]["work_order_status"], "Open")
+
+		closed_result = api.get_sp_status_summary(self.supplier, closed=1)
+		self.assertEqual(closed_result["header1"], open_result["header1"])
+		self.assertEqual(closed_result["header2"], open_result["header2"])
+		self.assertEqual(closed_result["header3"], open_result["header3"])
+		self.assertEqual(len(closed_result["data"]), 2)
+		total, row = closed_result["data"]
+		self.assertEqual(row["sewing_plan"], closed_plan.name)
+		self.assertEqual(row["work_order_status"], "Closed")
+		self.assertEqual(row["Input Qty"], 40)
+		self.assertEqual(total["Input Qty"], 40)
+		self.assertEqual(total["Order Qty"], row["Order Qty"])
+
+	def test_status_closed_delivered_date_range_filters_inclusive_and_excludes_nodate(self):
+		# Three closed WOs on other_supplier: early (Dec 10), mid (Dec 15), no-DC
+		plan_early = self._plan(self.other_supplier, status="Close")
+		plan_mid = self._plan(self.other_supplier, status="Close")
+		plan_nodate = self._plan(self.other_supplier, status="Close")
+		self._entry(plan_early, "Input Qty", "2026-12-10", 11)
+		self._entry(plan_mid, "Input Qty", "2026-12-15", 22)
+		self._entry(plan_nodate, "Input Qty", "2026-12-18", 33)
+		self._insert_dc(plan_early.work_order, "2026-12-10", [(self.variant, self.combination, 15)])
+		self._insert_dc(plan_mid.work_order, "2026-12-15", [(self.variant, self.combination, 25)])
+
+		# Empty dates -> all 3 closed plans (including no-DC)
+		all_closed = api.get_sp_status_summary(self.other_supplier, closed=1)
+		self.assertEqual(len(all_closed["data"]), 4)
+		self.assertEqual(all_closed["data"][0]["Input Qty"], 66)
+
+		# Inclusive bounds [2026-12-10, 2026-12-15] -> early + mid, excludes nodate
+		both_bounds = api.get_sp_status_summary(
+			self.other_supplier, closed=1, delivered_from="2026-12-10", delivered_to="2026-12-15"
+		)
+		self.assertEqual(len(both_bounds["data"]), 3)
+		self.assertEqual(both_bounds["data"][0]["Input Qty"], 33)
+		self.assertTrue(all(r["work_order_status"] == "Closed" for r in both_bounds["data"][1:]))
+		self.assertEqual(
+			{getdate(r["delivered_date"]) for r in both_bounds["data"][1:]},
+			{getdate("2026-12-10"), getdate("2026-12-15")},
+		)
+
+		# Exact single-day bound [2026-12-15, 2026-12-15] -> only mid
+		single_day = api.get_sp_status_summary(
+			self.other_supplier, closed=1, delivered_from="2026-12-15", delivered_to="2026-12-15"
+		)
+		self.assertEqual(len(single_day["data"]), 2)
+		self.assertEqual(single_day["data"][1]["sewing_plan"], plan_mid.name)
+		self.assertEqual(single_day["data"][0]["Input Qty"], 22)
+
+		# Only delivered_from set -> excludes earlier and no-date
+		from_only = api.get_sp_status_summary(
+			self.other_supplier, closed=1, delivered_from="2026-12-12"
+		)
+		self.assertEqual(len(from_only["data"]), 2)
+		self.assertEqual(from_only["data"][1]["sewing_plan"], plan_mid.name)
+
+		# Only delivered_to set -> excludes later and no-date
+		to_only = api.get_sp_status_summary(
+			self.other_supplier, closed=1, delivered_to="2026-12-12"
+		)
+		self.assertEqual(len(to_only["data"]), 2)
+		self.assertEqual(to_only["data"][1]["sewing_plan"], plan_early.name)
+
+		# Out-of-range -> empty data
+		empty = api.get_sp_status_summary(
+			self.other_supplier, closed=1, delivered_from="2026-12-20", delivered_to="2026-12-25"
+		)
+		self.assertEqual(empty["data"], [])
+
+	def test_status_closed_delivered_range_preserves_inrange_colour_when_other_colour_is_later(self):
+		other_rows = frappe.db.sql(
+			"""select d.item_variant, d.set_combination
+			from `tabSD YRP Sewing Plan Order Detail` d
+			join `tabSD YRP Sewing Plan` sp on sp.name = d.parent
+			where sp.item = %s and d.item_variant != %s and d.set_combination != %s
+			limit 1""",
+			(self.source.item, self.variant, self.combination),
+			as_dict=True,
+		)
+		if not other_rows:
+			self.skipTest("No second colour variant available for this item")
+		second = other_rows[0]
+		plan = self._plan(self.other_supplier, status="Close")
+		frappe.get_doc(
+			{
+				"doctype": "SD YRP Sewing Plan Order Detail",
+				"parent": plan.name,
+				"parenttype": "SD YRP Sewing Plan",
+				"parentfield": "sewing_plan_order_details",
+				"item_variant": second.item_variant,
+				"set_combination": second.set_combination,
+				"quantity": 50,
+			}
+		).db_insert()
+		# First colour delivered Dec 05, second colour delivered Dec 25 on the SAME closed WO
+		self._insert_dc(plan.work_order, "2026-12-05", [(self.variant, self.combination, 20)])
+		self._insert_dc(plan.work_order, "2026-12-25", [(second.item_variant, second.set_combination, 25)])
+
+		result = api.get_sp_status_summary(
+			self.other_supplier, closed=1, delivered_from="2026-12-01", delivered_to="2026-12-10"
+		)
+		self.assertEqual(len(result["data"]), 2)
+		self.assertEqual(getdate(result["data"][1]["delivered_date"]), getdate("2026-12-05"))
+
+	def test_status_closed_rejects_reversed_and_invalid_delivered_dates(self):
+		with self.assertRaises(frappe.ValidationError) as exc:
+			api.get_sp_status_summary(
+				self.supplier, closed=1, delivered_from="2026-12-20", delivered_to="2026-12-10"
+			)
+		self.assertIn("Delivered From Date", str(exc.exception))
+
+		with self.assertRaises(frappe.ValidationError):
+			api.get_sp_status_summary(
+				self.supplier, closed=1, delivered_from="not-a-date", delivered_to="2026-12-10"
+			)
+
+	def test_status_closed_checks_permission_before_parsing_dates(self):
+		previous = frappe.session.user
+		try:
+			frappe.set_user("Guest")
+			with self.assertRaises(frappe.PermissionError):
+				api.get_sp_status_summary(
+					self.supplier, closed=1, delivered_from="invalid-date", delivered_to="2026-12-01"
+				)
+		finally:
+			frappe.set_user(previous)

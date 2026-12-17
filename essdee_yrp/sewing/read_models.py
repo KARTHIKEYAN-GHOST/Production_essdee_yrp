@@ -198,10 +198,15 @@ def get_dashboard_data(supplier):
 
 
 @frappe.whitelist()
-def get_sp_status_summary(supplier):
+def get_sp_status_summary(supplier, closed=0, delivered_from=None, delivered_to=None):
 	from essdee_yrp.sewing.reporting import status_summary
 
-	return status_summary(supplier)
+	return status_summary(
+		supplier,
+		closed=closed,
+		delivered_from=delivered_from,
+		delivered_to=delivered_to,
+	)
 
 
 @frappe.whitelist()
