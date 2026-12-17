@@ -2,7 +2,6 @@
 	<ItemTableCard v-if="part !== 'description'" :label="label('yrp_details_section', 'YRP Details')" :editable="editable">
 		<div class="item-master-grid">
 			<template v-if="editable">
-				<LinkField v-model="values.secondary_unit_of_measure" :label="label('secondary_unit_of_measure')" doctype="UOM" show-clear :show-open-button="false" :disabled="disabled" />
 				<label class="item-master-field"><span class="erp-field-label">{{ label('po_excess_allowed_percentage') }}</span><InputNumber v-model="values.po_excess_allowed_percentage" :max-fraction-digits="3" suffix="%" fluid :disabled="disabled" :invalid="Number(values.po_excess_allowed_percentage) < 0" /></label>
 				<LinkField v-model="values.product_category" :label="label('product_category')" doctype="SD YRP Product Category" :search-handler="(text) => searchItemEditorLinks('SD YRP Product Category', text)" show-clear :show-open-button="false" :disabled="disabled" />
 				<MultiSelectField v-model="values.categories" :label="label('categories')" :options="categoryOptions" :disabled="disabled" />
@@ -37,7 +36,7 @@ import ItemTableCard from "./ItemTableCard.vue"
 
 const props = defineProps({ values: { type: Object, required: true }, fields: { type: Object, default: () => ({}) }, categories: { type: Array, default: () => [] }, editable: Boolean, disabled: Boolean, problems: { type: Array, default: () => [] }, part: { type: String, default: "" } })
 const viewFields = [
-	{ name: "secondary_unit_of_measure" }, { name: "po_excess_allowed_percentage", fieldtype: "Percent" },
+	{ name: "po_excess_allowed_percentage", fieldtype: "Percent" },
 	{ name: "product_category" }, { name: "categories" },
 	{ name: "is_ineligible_for_itc", fieldtype: "Check" }, { name: "is_stock_item", fieldtype: "Check" }, { name: "is_cloth_item", fieldtype: "Check" },
 ]

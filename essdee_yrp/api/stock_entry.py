@@ -5,6 +5,7 @@ from frappe import _
 from frappe.utils import flt, nowdate, nowtime
 
 from essdee_yrp.cutting.movement import get_location_address
+from essdee_yrp.secondary_uom.rule import scale_secondary_quantities, set_secondary_quantities
 
 
 def _row_dict(row):
@@ -45,18 +46,12 @@ def _matching_deliverables(stock_row, deliverables, production_dimensions):
 
 
 def _delivery_row(stock_row, target, quantity, dimension_fields):
-	stock_quantity = flt(stock_row.get("qty"))
-	secondary_quantity = 0
-	if stock_quantity:
-		secondary_quantity = flt(stock_row.get("secondary_qty")) * flt(quantity) / stock_quantity
-
 	row = {
 		"item_variant": stock_row.get("item"),
 		"qty": flt(quantity),
 		"delivered_quantity": flt(quantity),
 		"uom": target.get("uom") or stock_row.get("uom"),
-		"secondary_qty": flt(secondary_quantity, 3),
-		"secondary_uom": stock_row.get("secondary_uom") or target.get("secondary_uom"),
+		"secondary_uom": target.get("secondary_uom"),
 		"pending_quantity": flt(target.get("pending_quantity")),
 		"ref_doctype": "YRP Work Order Deliverables",
 		"ref_docname": target.get("name"),
@@ -68,7 +63,18 @@ def _delivery_row(stock_row, target, quantity, dimension_fields):
 	for fieldname in dimension_fields:
 		if stock_row.get(fieldname):
 			row[fieldname] = stock_row.get(fieldname)
+	set_row_secondary_quantities(row, stock_row, quantity)
 	return row
+
+
+def set_row_secondary_quantities(row, stock_row, quantity):
+	"""Carry every secondary UOM of the stock row, scaled to the quantity this DC row delivers."""
+	stock_quantity = flt(stock_row.get("qty"))
+	entries = scale_secondary_quantities(stock_row, flt(quantity) / stock_quantity) if stock_quantity else []
+	if entries:
+		set_secondary_quantities(
+			row, [{"uom": entry["uom"], "qty": flt(entry["qty"], 3)} for entry in entries]
+		)
 
 
 def build_delivery_rows(stock_rows, work_order, dimension_fields, production_dimensions):
@@ -135,11 +141,7 @@ def build_delivery_rows(stock_rows, work_order, dimension_fields, production_dim
 				row = rows[created_indexes[0]]
 				row["qty"] = flt(row["qty"]) + remaining
 				row["delivered_quantity"] = row["qty"]
-				if flt(stock_row.get("secondary_qty")) and quantity:
-					row["secondary_qty"] = flt(
-						flt(stock_row.get("secondary_qty")) * flt(row["qty"]) / quantity,
-						3,
-					)
+				set_row_secondary_quantities(row, stock_row, row["qty"])
 			else:
 				rows.append(_delivery_row(stock_row, matches[0], remaining, dimension_fields))
 

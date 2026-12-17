@@ -13,7 +13,9 @@
 						<th>{{ __("Consumed") }}</th>
 						<th>{{ __("Returned") }}</th>
 						<th>{{ __("Returnable") }}</th>
+						<th v-if="showsSecondary">{{ __("Returnable Secondary") }}</th>
 						<th style="min-width: 130px">{{ __("Return Qty") }}</th>
+						<th v-if="showsSecondary" style="min-width: 150px">{{ __("Secondary Qty") }}</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -33,6 +35,7 @@
 						<td>{{ format(row.consumed_quantity) }}</td>
 						<td>{{ format(row.already_returned) }}</td>
 						<td>{{ format(row.returnable_quantity) }}</td>
+						<td v-if="showsSecondary">{{ returnableSecondaryText(row.returnable_secondary) || "-" }}</td>
 						<td>
 							<input
 								v-model.number="row.return_quantity"
@@ -43,6 +46,19 @@
 								step="0.001"
 							/>
 						</td>
+						<td v-if="showsSecondary">
+							<div v-for="entry in rowSecondary(row)" :key="entry.uom" class="d-flex align-items-center mb-1" style="gap: 6px">
+								<input
+									class="form-control input-sm"
+									type="number"
+									min="0"
+									step="1"
+									:value="entry.qty || ''"
+									@input="setSecondary(row, entry.uom, $event.target.value)"
+								/>
+								<span class="text-muted small">{{ entry.uom }}</span>
+							</div>
+						</td>
 					</tr>
 				</tbody>
 			</table>
@@ -51,13 +67,31 @@
 </template>
 
 <script setup>
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
+
+import {
+	exceedsReturnableSecondary,
+	hasRequiredSecondaryQuantity,
+	returnableSecondaryText,
+	secondaryEntries,
+	secondaryRule,
+	setSecondaryEntries,
+} from "../secondary_uom/Stock/secondaryQuantities.mjs";
 
 const root = ref(null);
 const items = ref([]);
 const hasReceivedType = ref(false);
 const defaultReceivedType = ref("");
 let receivedTypeControl = null;
+const showsSecondary = computed(() => items.value.some((row) => row.secondary_uoms?.uoms?.length));
+
+function rowSecondary(row) {
+	return secondaryEntries(row, secondaryRule(row.secondary_uoms));
+}
+
+function setSecondary(row, uom, value) {
+	setSecondaryEntries(row, rowSecondary(row).map((entry) => (entry.uom === uom ? { uom, qty: Number(value) || 0 } : entry)));
+}
 
 function __(message, replace) {
 	return frappe._ ? frappe._(message, replace) : message;
@@ -103,6 +137,13 @@ function get_data() {
 	for (const row of selected) {
 		if (Number(row.return_quantity) > Number(row.returnable_quantity) + 0.0001) {
 			frappe.throw(__("Return Qty for {0} exceeds the returnable quantity.", [row.item_variant]));
+		}
+		const rule = secondaryRule(row.secondary_uoms);
+		if (!hasRequiredSecondaryQuantity(row, rule)) {
+			frappe.throw(__("Enter the Secondary Qty for {0} in {1}.", [row.item_variant, rule.mandatory.join(__(" or "))]));
+		}
+		if (exceedsReturnableSecondary(row, row.returnable_secondary)) {
+			frappe.throw(__("Secondary Qty for {0} exceeds the returnable {1}.", [row.item_variant, returnableSecondaryText(row.returnable_secondary)]));
 		}
 	}
 	const receivedType = receivedTypeControl?.get_value() || defaultReceivedType.value;

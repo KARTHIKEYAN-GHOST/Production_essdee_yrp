@@ -57,8 +57,11 @@ test("entry tables and return popups render a Total footer", () => {
 		assert.match(text, /getTableTotals\(section\.items, primaryValues\(section\.group\)/)
 	}
 	assert.match(source("GoodsReceivedNoteWorkspace.vue"), /\{ pending: availableQuantity, amount: rowValue \}/)
-	assert.equal(source("GoodsReceivedNoteWorkspace.vue").match(/@input="row\.values[^"]*= \$event\.value; markDirty\(\)"/g).length, 4)
-	assert.equal(source("DeliveryChallanWorkspace.vue").match(/@input="setDisplay(Secondary)?Quantity\(row, [^"]*\$event\.value\)"/g).length, 4)
+	assert.equal(source("GoodsReceivedNoteWorkspace.vue").match(/@input="row\.values[^"]*= \$event\.value; markDirty\(\)"/g).length, 2)
+	assert.equal(source("GoodsReceivedNoteWorkspace.vue").match(/<SecondaryQtyInputs [^\n]*?@update="setCellSecondaryQuantities\(/g).length, 2)
+	assert.equal(source("DeliveryChallanWorkspace.vue").match(/@input="setDisplayQuantity\(row, [^"]*\$event\.value\)"/g).length, 2)
+	assert.equal(source("DeliveryChallanWorkspace.vue").match(/<SecondaryQtyInputs [^\n]*?@update="setDisplaySecondaryQuantities\(/g).length, 2)
+	assert.match(readFileSync(new URL("../src/components/stock/SecondaryQtyInputs.vue", import.meta.url), "utf8"), /@input="setQty\(entry\.uom, \$event\.value\)"/)
 	assert.match(source("DeliveryChallanWorkspace.vue"), /delivery-challan-matrix__fill/)
 	for (const name of ["DeliveryChallanReturnPanel.vue", "DeliveryChallanReturnDialog.vue"]) {
 		assert.match(source(name), /const returnTotals = computed\(\(\) => getReturnTotalsByUom\(rows\.value\)\)/)

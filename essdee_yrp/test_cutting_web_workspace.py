@@ -17,6 +17,7 @@ from essdee_yrp.cutting.web_workspace import (
 	_movement_identity,
 	_movement_totals,
 	_normalize_stock_item_details,
+	_normalize_value_cells,
 	_plan_stock_item_groups,
 	_positive_delivery_groups,
 	_resolve_stock_rows,
@@ -99,6 +100,17 @@ class TestCuttingWebWorkspace(UnitTestCase):
 			}
 		]
 
+	def test_secondary_cell_keeps_a_chosen_manage_stock_uom_only(self):
+		entry = {
+			"name": "ITEM",
+			"values": {"default": {"qty": 2, "secondary_qty": 1, "secondary_uom": "Box"}},
+		}
+		cells = _normalize_value_cells("stock_entry", entry, "", [], ["Kg", "Box"])
+		self.assertEqual(cells["default"]["secondary_uom"], "Box")
+		entry["values"]["default"]["secondary_uom"] = "SPOOFED-UOM"
+		cells = _normalize_value_cells("stock_entry", entry, "", [], ["Kg", "Box"])
+		self.assertEqual(cells["default"]["secondary_uom"], "Kg")
+
 	def test_movement_identity_is_owned_by_cutting_plan(self):
 		doc = frappe._dict(
 			cutting_plan="SPOOFED",
@@ -161,9 +173,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 	def test_new_editor_does_not_generate_bundles_implicitly(self):
 		plan = frappe._dict(name="CP-TEST", lot="LOT-TEST")
 		context = frappe._dict(source_supplier="CUTTING-SUPPLIER")
-		with patch(
-			"essdee_yrp.cutting.web_workspace.get_cut_bundle_unmoved_data"
-		) as generator:
+		with patch("essdee_yrp.cutting.web_workspace.get_cut_bundle_unmoved_data") as generator:
 			payload = _movement_editor_payload(plan, context)
 
 		generator.assert_not_called()
@@ -228,9 +238,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 
 	def test_accessory_overdraw_is_rejected_before_save(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "cannot exceed"):
-			_validate_movement_data(
-				{"accessory_data": [{"weight": 2, "moved_weight": 2.001}]}
-			)
+			_validate_movement_data({"accessory_data": [{"weight": 2, "moved_weight": 2.001}]})
 
 	def test_browser_cannot_spoof_bundle_quantity_or_unknown_bundle(self):
 		available = {
@@ -290,9 +298,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 
 	@patch("essdee_yrp.cutting.web_workspace._plan_stock_rows")
 	def test_stock_selection_is_revalidated_against_live_rows(self, plan_stock_rows):
-		plan_stock_rows.return_value = [
-			{"selection_key": "live-row", "item": "VARIANT", "bal_qty": 2}
-		]
+		plan_stock_rows.return_value = [{"selection_key": "live-row", "item": "VARIANT", "bal_qty": 2}]
 		with self.assertRaisesRegex(frappe.ValidationError, "Stock changed"):
 			_resolve_stock_rows(
 				frappe._dict(name="CP-TEST"),
@@ -396,9 +402,14 @@ class TestCuttingWebWorkspace(UnitTestCase):
 		self.assertEqual(result["default_dimensions"], {"lot": "LOT-TEST"})
 		self.assertEqual(result["locked_dimensions"], ["lot"])
 		self.assertEqual(result["context"]["source_warehouse"], "CUTTING-WH")
-		self.assertEqual(result["item_filters"], {
-			"is_stock_item": 1, "disabled": 0, "variant_of": ["is", "not set"],
-		})
+		self.assertEqual(
+			result["item_filters"],
+			{
+				"is_stock_item": 1,
+				"disabled": 0,
+				"variant_of": ["is", "not set"],
+			},
+		)
 
 	@patch("essdee_yrp.cutting.web_workspace._get_stock_item_schema_data")
 	@patch("essdee_yrp.cutting.web_workspace.frappe.has_permission", return_value=True)
@@ -423,9 +434,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 	@patch("essdee_yrp.cutting.web_workspace.frappe.get_doc")
 	@patch("essdee_yrp.cutting.web_workspace.get_stock_dimensions")
 	@patch("essdee_yrp.cutting.web_workspace._get_stock_item_schema_data")
-	def test_grouped_stock_items_are_canonicalized(
-		self, item_schema, stock_dimensions, get_doc
-	):
+	def test_grouped_stock_items_are_canonicalized(self, item_schema, stock_dimensions, get_doc):
 		item_schema.return_value = self._stock_item_schema()
 		stock_dimensions.return_value = [
 			{
@@ -522,9 +531,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 	@patch("essdee_yrp.cutting.web_workspace.frappe.get_doc")
 	@patch("essdee_yrp.cutting.web_workspace.get_stock_dimensions")
 	@patch("essdee_yrp.cutting.web_workspace._get_stock_item_schema_data")
-	def test_grouped_stock_items_reject_duplicate_identity(
-		self, item_schema, stock_dimensions, get_doc
-	):
+	def test_grouped_stock_items_reject_duplicate_identity(self, item_schema, stock_dimensions, get_doc):
 		item_schema.return_value = self._stock_item_schema()
 		stock_dimensions.return_value = [
 			{
@@ -561,9 +568,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 	@patch("essdee_yrp.cutting.web_workspace.frappe.get_doc")
 	@patch("essdee_yrp.cutting.web_workspace.get_stock_dimensions", return_value=[])
 	@patch("essdee_yrp.cutting.web_workspace._get_stock_item_schema_data")
-	def test_manual_lot_transfer_owns_source_lot_and_warehouse(
-		self, item_schema, _stock_dimensions, get_doc
-	):
+	def test_manual_lot_transfer_owns_source_lot_and_warehouse(self, item_schema, _stock_dimensions, get_doc):
 		item_schema.return_value = self._stock_item_schema()
 		get_doc.return_value.check_permission = MagicMock()
 		details = self._stock_item_details()
@@ -646,9 +651,7 @@ class TestCuttingWebWorkspace(UnitTestCase):
 			"YRP Stock Reconciliation",
 			keep_zero=True,
 		)
-		self.assertEqual(
-			doc["items"], [{"item": "ITEM-S", "qty": 0, "warehouse": "CUTTING-WH"}]
-		)
+		self.assertEqual(doc["items"], [{"item": "ITEM-S", "qty": 0, "warehouse": "CUTTING-WH"}])
 
 	@patch("essdee_yrp.cutting.web_workspace._normalize_stock_item_details")
 	@patch("essdee_yrp.cutting.web_workspace._assert_warehouse_access")
@@ -676,15 +679,24 @@ class TestCuttingWebWorkspace(UnitTestCase):
 
 	def test_work_order_delivery_omits_zero_cells_rows_and_empty_groups(self):
 		groups = [
-			{"items": [
-				{"name": "SHIRT", "values": {"S": {"qty": 0}, "M": {"qty": 2, "ref_docname": "ROW-M"}}},
-				{"name": "EMPTY", "values": {"default": {"qty": 0}}},
-			]},
+			{
+				"items": [
+					{"name": "SHIRT", "values": {"S": {"qty": 0}, "M": {"qty": 2, "ref_docname": "ROW-M"}}},
+					{"name": "EMPTY", "values": {"default": {"qty": 0}}},
+				]
+			},
 			{"items": [{"name": "EMPTY-GROUP", "values": {"default": {"qty": 0}}}]},
 		]
-		self.assertEqual(_positive_delivery_groups(groups), [{"items": [
-			{"name": "SHIRT", "values": {"M": {"qty": 2, "ref_docname": "ROW-M"}}},
-		]}])
+		self.assertEqual(
+			_positive_delivery_groups(groups),
+			[
+				{
+					"items": [
+						{"name": "SHIRT", "values": {"M": {"qty": 2, "ref_docname": "ROW-M"}}},
+					]
+				}
+			],
+		)
 		self.assertIn("S", groups[0]["items"][0]["values"])
 
 	def test_work_order_delivery_editor_starts_at_zero_and_applies_only_known_rows(self):
@@ -693,8 +705,18 @@ class TestCuttingWebWorkspace(UnitTestCase):
 				"items": [
 					{
 						"values": {
-							"S": {"qty": 4, "delivered_quantity": 4, "pending_quantity": 4, "ref_docname": "ROW-S"},
-							"M": {"qty": 2, "delivered_quantity": 2, "pending_quantity": 2, "ref_docname": "ROW-M"},
+							"S": {
+								"qty": 4,
+								"delivered_quantity": 4,
+								"pending_quantity": 4,
+								"ref_docname": "ROW-S",
+							},
+							"M": {
+								"qty": 2,
+								"delivered_quantity": 2,
+								"pending_quantity": 2,
+								"ref_docname": "ROW-M",
+							},
 						}
 					}
 				]
@@ -733,14 +755,10 @@ class TestCuttingWebWorkspace(UnitTestCase):
 
 	@patch("essdee_yrp.cutting.web_workspace.frappe.get_list")
 	@patch("essdee_yrp.cutting.web_workspace.frappe.has_permission", return_value=True)
-	def test_existing_cpm_native_transaction_is_merged_without_duplicates(
-		self, _has_permission, get_list
-	):
+	def test_existing_cpm_native_transaction_is_merged_without_duplicates(self, _has_permission, get_list):
 		plan = frappe._dict(
 			name="CP-TEST",
-			stock_transfers=[
-				frappe._dict(against="YRP Stock Entry", against_id="STE-REGISTERED")
-			],
+			stock_transfers=[frappe._dict(against="YRP Stock Entry", against_id="STE-REGISTERED")],
 		)
 		get_list.return_value = [
 			frappe._dict(against="YRP Stock Entry", against_id="STE-REGISTERED"),

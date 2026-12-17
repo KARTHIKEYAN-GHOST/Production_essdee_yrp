@@ -1,3 +1,4 @@
+import copy
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -182,15 +183,46 @@ def secondary_groups(rolls):
 		"secondary_uom": "Box",
 		"total_secondary_qty": rolls,
 	}
+	plain_rows = [print_helpers.set_secondary_print_text(copy.deepcopy(plain)) for _ in range(2)]
+	sized_rows = [print_helpers.set_secondary_print_text(copy.deepcopy(sized)) for _ in range(2)]
 	return [
-		{"attributes": ["Colour"], "primary_attribute": "", "lot": "L1", "items": [plain, dict(plain)]},
+		{"attributes": ["Colour"], "primary_attribute": "", "lot": "L1", "items": plain_rows},
 		{
 			"attributes": ["Colour"],
 			"primary_attribute": "Size",
 			"primary_attribute_values": ["S", "M"],
 			"lot": "L1",
-			"items": [sized, dict(sized)],
+			"items": sized_rows,
 		},
+	]
+
+
+def multi_uom_groups():
+	"""Two sized rows, each with Roll and Bag entered in the S cell."""
+	row = {
+		"name": "Jersey",
+		"attributes": {"Colour": "White"},
+		"values": {
+			"S": {
+				"delivered_quantity": 4,
+				"secondary_uom": "Roll",
+				"secondary_qty": 2,
+				"secondary_quantities": [{"uom": "Roll", "qty": 2}, {"uom": "Bag", "qty": 3}],
+			},
+			"M": {"delivered_quantity": 1},
+		},
+		"default_uom": "Kg",
+		"secondary_uom": "Roll",
+	}
+	rows = [print_helpers.set_secondary_print_text(copy.deepcopy(row)) for _ in range(2)]
+	return [
+		{
+			"attributes": ["Colour"],
+			"primary_attribute": "Size",
+			"primary_attribute_values": ["S", "M"],
+			"lot": "L1",
+			"items": rows,
+		}
 	]
 
 
@@ -200,14 +232,24 @@ class TestDeliveryChallanSecondaryQtyPrint(IntegrationTestCase):
 			with self.subTest(render=render.__name__):
 				html = render(secondary_groups(2.5))
 				self.assertEqual(html.count(">Secondary Qty</td>"), 2)
-				self.assertEqual(html.count(" Roll</span>"), 2)
-				self.assertGreaterEqual(html.count(" Box</span>"), 2)
-				self.assertEqual(html.count(">5.0</td>"), 2)
+				self.assertEqual(html.count("Roll: 2.5"), 2)
+				self.assertGreaterEqual(html.count("Box: 2.5"), 2)
+				self.assertIn(">Roll: 5</td>", html)
+				self.assertIn(">Box: 5</td>", html)
 
-	def test_secondary_qty_column_is_hidden_without_secondary_qty(self):
+	def test_every_secondary_uom_prints_and_totals_on_its_own(self):
 		for render in (render_challan_items, render_essdee_dc):
 			with self.subTest(render=render.__name__):
-				self.assertNotIn("Secondary Qty", render(secondary_groups(0)))
+				html = render(multi_uom_groups())
+				self.assertEqual(html.count("Roll: 2, Bag: 3"), 2 if render is render_essdee_dc else 4)
+				self.assertIn(">Roll: 4, Bag: 6</td>", html)
+
+	def test_secondary_qty_column_shows_a_dash_without_secondary_qty(self):
+		for render in (render_challan_items, render_essdee_dc):
+			with self.subTest(render=render.__name__):
+				html = render(secondary_groups(0))
+				self.assertIn("Secondary Qty", html)
+				self.assertRegex(html, r"<td[^>]*>\s*-\s*</td>")
 
 	def test_essdee_dc_prints_the_saved_challan_rows(self):
 		name = frappe.db.get_value("YRP Delivery Challan", {"docstatus": 1}, "name")

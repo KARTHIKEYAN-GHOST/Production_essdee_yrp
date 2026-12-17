@@ -13,6 +13,7 @@ import * as groups from '../src/engine/stock/groupItemsForDisplay.js'
 import * as workOrderTotals from '../src/departments/fabric-store/workOrderTotals.js'
 import * as stockItemComposer from '../src/utils/stockItemComposer.js'
 import * as stockItemTotals from '../src/engine/stock/stockItemTotals.js'
+import * as secondaryQuantities from '../src/engine/stock/secondaryQuantities.js'
 import * as lotViews from '../src/departments/purchase/lot/lotViews.js'
 import * as lotEditor from '../src/departments/purchase/lot/lotEditor.js'
 import * as lotLayout from '../src/departments/purchase/lot/lotLayout.js'
@@ -36,7 +37,7 @@ const defaults = {
  '../../utils/documentValues.js': values, '../../utils/documentOverview.js': overview,
  './entryGrid.js': grid, './childTableFields.js': childFields,
  '../../engine/stock/groupItemsForDisplay.js': groups,
- '../../utils/stockItemComposer.js': stockItemComposer, '../../engine/stock/stockItemTotals.js': stockItemTotals,
+ '../../utils/stockItemComposer.js': stockItemComposer, '../../engine/stock/stockItemTotals.js': stockItemTotals, '../../engine/stock/secondaryQuantities.js': secondaryQuantities,
  './lotViews.js': lotViews, './lotEditor.js': lotEditor, '../../purchase/lot/lotEditor.js': lotEditor,
  '../../purchase/lot/lotViews.js': lotViews, '../../../engine/lotClothProgram.js': program,
  './processCostViews.js': costViews, './purchaseViews.js': priceViews, './lotOcrView.js': lotOcrView,

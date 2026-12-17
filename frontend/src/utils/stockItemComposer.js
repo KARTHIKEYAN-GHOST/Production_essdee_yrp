@@ -14,11 +14,11 @@ export function formatTaxPercent(tax) {
 	return tax === null || tax === undefined || tax === "" ? "—" : `${tax}%`
 }
 
-// production_api offers Secondary Qty on these item editors, only for Items with a Secondary UOM.
-const SECONDARY_QUANTITY_OPERATIONS = new Set(["stock_entry", "stock_update", "purchase_order"])
+// Item editors that offer Secondary Qty, only when the Item (or its stage) has a secondary UOM rule.
+const SECONDARY_QUANTITY_OPERATIONS = new Set(["stock_entry", "stock_update", "stock_reconciliation", "lot_transfer", "purchase_order"])
 
-export function offersSecondaryQuantity(operation, schema) {
-	return SECONDARY_QUANTITY_OPERATIONS.has(operation) && Boolean(schema?.secondary_uom)
+export function offersSecondaryQuantity(operation, rule) {
+	return SECONDARY_QUANTITY_OPERATIONS.has(operation) && Boolean(rule?.uoms?.length)
 }
 
 export function applyStockUpdateRates(row, rates) {

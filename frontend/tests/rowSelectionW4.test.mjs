@@ -6,6 +6,8 @@ import { resolve } from "node:path"
 
 import { Vue, findNodes, loadComponent, mountComponent, typeInto } from "../../scripts/helpers/vue_renderer.mjs"
 import * as stockItemComposer from "../src/utils/stockItemComposer.js"
+import * as secondaryQuantities from "../src/engine/stock/secondaryQuantities.js"
+const SecondaryQtyInputsStub = () => null
 import * as stockItemTotals from "../src/engine/stock/stockItemTotals.js"
 import * as rowSelection from "../src/components/common/childGrid/rowSelection.js"
 
@@ -23,7 +25,7 @@ const editor = { dimensions: [{ fieldname: "lot", label: "Lot", options: "SD YRP
 function mountComposer(extra = {}) {
 	const component = loadComponent(resolve(rootPath, "frontend/src/components/stock/StockItemComposer.vue"), {
 		"primevue/button": Button, "primevue/message": Message, "../../components/common/LinkField.vue": LinkField,
-		"../../utils/stockItemComposer.js": stockItemComposer, "../../engine/stock/stockItemTotals.js": stockItemTotals,
+		"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities, "../../engine/stock/stockItemTotals.js": stockItemTotals,
 		"../common/childGrid/rowSelection.js": rowSelection, "../../api/frappe.js": { callMethod: async () => [] },
 	})
 	const props = Vue.reactive({ operation: "stock_update", editor, modelValue: [], schemaLoader: async () => structuredClone(schema), "onUpdate:modelValue": (value) => { props.modelValue = value }, ...extra })

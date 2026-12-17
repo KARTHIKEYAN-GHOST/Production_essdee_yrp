@@ -122,7 +122,7 @@ class SDYRPFGStockEntry(Document):
 		return doc
 
 	def _cancel_migrated_ledger_entries(self):
-		from yrp.stock.stock_ledger import make_sl_entries
+		from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 		entries = []
 		fg_lot = get_default_fg_lot()

@@ -57,7 +57,8 @@
    "hidden": 1,
    "label": "Goods Received Note Item",
    "no_copy": 1,
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "received_item_variant",
@@ -66,7 +67,8 @@
    "label": "Received Item Variant",
    "no_copy": 1,
    "options": "Item",
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "work_order_deliverable",
@@ -74,7 +76,8 @@
    "hidden": 1,
    "label": "Work Order Deliverable",
    "no_copy": 1,
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "lot",
@@ -102,7 +105,8 @@
    "fieldname": "set_combination",
    "fieldtype": "JSON",
    "label": "Set Combination",
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "stock_qty",
@@ -110,7 +114,8 @@
    "hidden": 1,
    "label": "Stock Qty",
    "read_only": 1,
-   "precision": "6"
+   "precision": "6",
+   "print_hide": 1
   },
   {
    "fieldname": "stock_uom",
@@ -118,7 +123,8 @@
    "hidden": 1,
    "label": "Stock UOM",
    "options": "UOM",
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "conversion_factor",
@@ -126,7 +132,8 @@
    "hidden": 1,
    "label": "Conversion Factor",
    "read_only": 1,
-   "default": "1"
+   "default": "1",
+   "print_hide": 1
   },
   {
    "default": "{}",
@@ -134,7 +141,8 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Stock Dimensions",
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "material_value",
@@ -150,7 +158,8 @@
    "hidden": 1,
    "label": "Consumption Stock Ledger Entry",
    "options": "YRP Stock Ledger Entry",
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   },
   {
    "fieldname": "output_receipt_sle",
@@ -158,7 +167,8 @@
    "hidden": 1,
    "label": "Output Receipt Stock Ledger Entry",
    "options": "YRP Stock Ledger Entry",
-   "read_only": 1
+   "read_only": 1,
+   "print_hide": 1
   }
  ],
  "grid_page_length": 50,
@@ -170,5 +180,6 @@
  "permissions": [],
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": []
+ "states": [],
+ "modified": "2026-12-07 17:00:00.000000"
 }

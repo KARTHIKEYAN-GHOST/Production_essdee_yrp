@@ -1,8 +1,9 @@
-const scalarFields = ["secondary_unit_of_measure", "product_category"]
+const scalarFields = ["product_category"]
 const tableColumns = {
 	uoms: ["uom", "conversion_factor"],
 	additional_parameters: ["additional_parameter_key", "additional_parameter_value"],
 	yarn_ratio_details: ["yarn_item", "ratio"],
+	secondary_uoms: ["stage", "uom", "is_default", "is_mandatory"],
 }
 
 export function stockUomRows(rows = [], stockUom = "", previousStockUom = "") {
@@ -114,8 +115,64 @@ function yarnProblems(values) {
 	return problems
 }
 
+function stageRuleProblems(rows, stage, problem) {
+	const prefix = stage ? `Stage ${stage}: ` : ""
+	const defaults = rows.filter((row) => Number(row.is_default))
+	if (rows.some((row) => Number(row.is_mandatory))) {
+		return defaults.length ? [problem(`${prefix}Remove Default from Secondary UOM ${defaults[0].uom}: an Item with a Manage Stock Secondary UOM has no Default.`)] : []
+	}
+	return rows.length && defaults.length !== 1 ? [problem(`${prefix}Mark exactly one Secondary UOM as Default, or mark at least one as Manage Stock.`)] : []
+}
+
+// With a Dependent Attribute, blank-stage rows apply to every stage that has no rows of its own.
+export function secondaryUomProblems(rows = [], dependentAttribute = "", stages = []) {
+	const stageOf = (row) => (dependentAttribute ? row.stage || "" : "")
+	const problem = (message, row) => ({ field: "secondary_uoms", row, message })
+	const problems = rows.flatMap((row, index) => {
+		if (!row.uom) return [problem(`Secondary Units of Measure row ${index + 1}: select a UOM.`, index)]
+		if (rows.findIndex((other) => other.uom === row.uom && stageOf(other) === stageOf(row)) !== index) return [problem(`${stageOf(row) ? `Stage ${row.stage}: ` : ""}Secondary UOM ${row.uom} is repeated.`, index)]
+		if (Number(row.is_default) && Number(row.is_mandatory)) return [problem(`Secondary UOM ${row.uom} cannot be both Default and Manage Stock.`, index)]
+		return []
+	})
+	const filled = rows.filter((row) => row.uom)
+	for (const stage of new Set(filled.map(stageOf))) problems.push(...stageRuleProblems(filled.filter((row) => stageOf(row) === stage), stage, problem))
+	if (dependentAttribute && filled.length && !filled.some((row) => !row.stage)) {
+		for (const stage of stages.filter((value) => !filled.some((row) => row.stage === value))) {
+			problems.push({ field: "secondary_uoms", stage, message: `Stage ${stage}: select a Default Secondary UOM or tick a Manage Stock one.` })
+		}
+	}
+	return problems
+}
+
+// Staged Items edit secondary UOMs as a UOM x stage grid: Manage Stock per stage, else one Default.
+export function secondaryUomGrid(rows = [], stages = [], uoms = null) {
+	const filled = rows.filter((row) => row.uom)
+	const stageRows = (stage) => {
+		const own = filled.filter((row) => row.stage === stage)
+		return own.length ? own : filled.filter((row) => !row.stage)
+	}
+	const grid = { uoms: uoms || [...new Set(filled.map((row) => row.uom))], mandatory: {}, defaults: {} }
+	for (const stage of stages) {
+		const list = stageRows(stage).filter((row) => grid.uoms.includes(row.uom))
+		grid.mandatory[stage] = list.filter((row) => Number(row.is_mandatory)).map((row) => row.uom)
+		grid.defaults[stage] = grid.mandatory[stage].length ? "" : list.find((row) => Number(row.is_default))?.uom || ""
+	}
+	return grid
+}
+
+export function secondaryUomGridRows(grid, stages = [], previous = []) {
+	const uoms = grid.uoms.filter(Boolean)
+	const withName = (row) => ({ name: previous.find((old) => old.stage === row.stage && old.uom === row.uom)?.name || null, ...row })
+	return stages.flatMap((stage) => {
+		const mandatory = grid.mandatory[stage] || []
+		if (mandatory.length) return uoms.filter((uom) => mandatory.includes(uom)).map((uom) => withName({ stage, uom, is_default: 0, is_mandatory: 1 }))
+		const fallback = grid.defaults[stage]
+		return uoms.includes(fallback) ? [withName({ stage, uom: fallback, is_default: 1, is_mandatory: 0 })] : []
+	})
+}
+
 export function itemTableProblems(values = {}) {
-	const problems = [...uomProblems(values), ...stageConversionProblems(values), ...stageAttributeProblems(values), ...stageVariantNameProblems(values), ...duplicateParameterProblems(values.additional_parameters), ...yarnProblems(values)]
+	const problems = [...uomProblems(values), ...secondaryUomProblems(values.secondary_uoms, values.dependent_attribute, (values.dependent_details || []).map((row) => row.value)), ...stageConversionProblems(values), ...stageAttributeProblems(values), ...stageVariantNameProblems(values), ...duplicateParameterProblems(values.additional_parameters), ...yarnProblems(values)]
 	const percentage = Number(values.po_excess_allowed_percentage ?? 0)
 	if (!Number.isFinite(percentage) || percentage < 0) problems.push({ field: "po_excess_allowed_percentage", message: "PO Excess Allowed Percentage must be greater than or equal to 0." })
 	return problems

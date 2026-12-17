@@ -57,3 +57,4 @@ essdee_yrp.patches.remove_purchase_order_against_custom_fields
 essdee_yrp.patches.seed_folding_lot_role
 essdee_yrp.patches.backfill_finishing_dispatch_actual_date
 essdee_yrp.patches.renumber_open_cutting_queues
+essdee_yrp.patches.secondary_uom.migrate_secondary_uom_to_table

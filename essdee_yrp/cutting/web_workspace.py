@@ -327,9 +327,8 @@ def _transaction_item_groups(doc, table_field):
 	if not rows:
 		return []
 
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	if doc.doctype == "SD YRP Lot Transfer":
 		from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot_transfer.sd_yrp_lot_transfer import (
@@ -765,9 +764,8 @@ def _plan_stock_item_groups(rows):
 	"""Project live stock balances into the Desk parent-item matrix shape."""
 	if not rows:
 		return []
-	from yrp.stock.save_stock_items import group_items_for_ui
-
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 	display_rows = []
 	for source in rows:
@@ -923,12 +921,13 @@ def get_stock_operation_editor(cutting_plan, operation):
 def _get_stock_item_schema_data(item, require_stock_item=True):
 	"""Return the attribute matrix schema; purchase callers also allow non-stock Items."""
 	from yrp.yrp.doctype.yrp_item.yrp_item import (
-		get_attribute_details,
 		get_attribute_values,
 		validate_cancelled_item,
 		validate_disabled,
 		validate_is_stock_item,
 	)
+
+	from essdee_yrp.secondary_uom.item import get_attribute_details
 
 	selected = frappe.get_doc("Item", item)
 	selected.check_permission("read")
@@ -1076,7 +1075,8 @@ def _applicable_item_schema(schema, attributes):
 	return primary, primary_values, default_uom
 
 
-def _normalize_value_cells(operation, entry, primary, primary_values, secondary_uom=None):
+def _normalize_value_cells(operation, entry, primary, primary_values, secondary_uoms=()):
+	"""secondary_uoms: the UOMs a cell may record, first used when the browser sends another."""
 	values = entry.get("values") or {}
 	if not isinstance(values, dict) or not values:
 		frappe.throw(_("At least one quantity value is required for Item {0}.").format(entry.get("name")))
@@ -1100,8 +1100,9 @@ def _normalize_value_cells(operation, entry, primary, primary_values, secondary_
 			cell["secondary_qty"] = _as_non_negative_number(
 				source.get("secondary_qty"), _("Secondary Quantity")
 			)
-			if secondary_uom:
-				cell["secondary_uom"] = secondary_uom
+			if secondary_uoms:
+				chosen = source.get("secondary_uom")
+				cell["secondary_uom"] = chosen if chosen in secondary_uoms else secondary_uoms[0]
 		normalized[key] = cell
 	if operation != "stock_reconciliation" and not positive_qty:
 		frappe.throw(_("Quantity must be greater than zero for Item {0}.").format(entry.get("name")))
@@ -1140,9 +1141,13 @@ def _normalize_stock_item_details(plan, context, operation, item_details):
 				)
 			attributes = dict(entry.get("attributes") or {})
 			primary, primary_values, default_uom = _applicable_item_schema(schema, attributes)
-			values = _normalize_value_cells(
-				operation, entry, primary, primary_values, schema.get("secondary_uom")
-			)
+			from essdee_yrp.secondary_uom.editor import get_stage_secondary_rule
+
+			secondary_rule = get_stage_secondary_rule(schema, attributes) or {}
+			secondary_uoms = secondary_rule.get("uoms") or [
+				uom for uom in [schema.get("secondary_uom")] if uom
+			]
+			values = _normalize_value_cells(operation, entry, primary, primary_values, secondary_uoms)
 
 			row_label = get_stock_row_label(group_number, row_number, multiple_groups)
 			identity_dimensions = (
@@ -1331,7 +1336,7 @@ def _create_grouped_stock_document(plan, context, operation, values):
 	# balance for every primary-attribute variant; the generic controller's
 	# default flattening intentionally drops zero cells for most transactions.
 	if operation == "stock_reconciliation":
-		from yrp.stock.save_stock_items import ungroup_items_from_ui
+		from essdee_yrp.secondary_uom.editor import ungroup_items_from_ui
 
 		for row in ungroup_items_from_ui(
 			item_details, "YRP Stock Reconciliation", keep_zero=True

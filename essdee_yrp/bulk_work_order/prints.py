@@ -1,7 +1,9 @@
 import frappe
 from frappe.utils import flt
 from yrp.utils import get_variant_attr_details
-from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details, get_parent_item
+from yrp.yrp.doctype.yrp_item.yrp_item import get_parent_item
+
+from essdee_yrp.secondary_uom.item import get_attribute_details
 
 
 def get_bulk_challan_print(doc):

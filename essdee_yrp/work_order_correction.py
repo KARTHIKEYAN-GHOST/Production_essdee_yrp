@@ -76,8 +76,9 @@ def write_off_correction_stock(doc):
 	if doc.get("open_status") != "Close":
 		return
 	from frappe.utils import nowdate, nowtime
-	from yrp.stock.stock_ledger import make_sl_entries
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import _get_warehouse_for_supplier
+
+	from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 	warehouse = _get_warehouse_for_supplier(doc.supplier)
 	rows = _delivered_correction_rows(doc.name)

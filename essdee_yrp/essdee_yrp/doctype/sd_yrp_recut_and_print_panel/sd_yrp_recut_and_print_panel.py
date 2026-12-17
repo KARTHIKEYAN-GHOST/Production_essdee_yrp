@@ -7,7 +7,6 @@ from frappe.utils import flt
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.dimensions import get_dimension_fieldnames
-from yrp.stock.stock_ledger import make_sl_entries
 from yrp.stock.uom import resolve_item_uom
 from yrp.stock.utils import get_stock_balance
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
@@ -17,6 +16,7 @@ from yrp.yrp.doctype.yrp_item.yrp_item import get_or_create_variant
 
 from essdee_yrp.cutting.cloth_usage import recompute_cutting_plan_cloth_usage
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import get_dia_attribute
+from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 
 class SDYRPRecutandPrintPanel(Document):

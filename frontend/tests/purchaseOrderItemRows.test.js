@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
 import { Vue, findNodes, loadComponent, mountComponent, typeInto } from "../../scripts/helpers/vue_renderer.mjs"
 import * as stockItemComposer from "../src/utils/stockItemComposer.js"
+import * as secondaryQuantities from "../src/engine/stock/secondaryQuantities.js"
+const SecondaryQtyInputsStub = () => null
 import * as stockItemTotals from "../src/engine/stock/stockItemTotals.js"
 import * as linkTarget from "../src/utils/linkTarget.js"
 import * as displayGroups from "../src/engine/stock/groupItemsForDisplay.js"
@@ -20,7 +22,7 @@ const Composer = loadComponent(resolve(rootPath, "frontend/src/components/stock/
 	"primevue/button": Button,
 	"primevue/message": Container,
 	"../../components/common/LinkField.vue": (props) => Vue.h("link-field", props),
-	"../../utils/stockItemComposer.js": stockItemComposer,
+	"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities,
 	"../../engine/stock/stockItemTotals.js": stockItemTotals,
 	"../../utils/dateFormat.js": { formatDisplayDate: (value) => value || "—" },
 	"../../api/frappe.js": { callMethod: async () => [] },
@@ -29,7 +31,7 @@ const Matrix = loadComponent(resolve(rootPath, "frontend/src/components/stock/St
 	"../common/DocumentLink.vue": Control,
 	"../../utils/linkTarget.js": linkTarget,
 	"../../engine/stock/groupItemsForDisplay.js": displayGroups,
-	"../../utils/stockItemComposer.js": stockItemComposer,
+	"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities,
 	"../../engine/stock/stockItemTotals.js": stockItemTotals,
 	"../../utils/dateFormat.js": { formatDisplayDate: (value, fallback) => value || fallback },
 })

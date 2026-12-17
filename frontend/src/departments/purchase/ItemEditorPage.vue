@@ -64,6 +64,7 @@
 						</div>
 					</section>
 					<ItemUomConversions :values="form" :field="editor.fields?.uoms" editable :disabled="formDisabled" :problems="problemsFor('uoms')" />
+					<ItemSecondaryUoms :values="form" :stages="form.dependent_attribute ? form.dependent_details.map((row) => row.value) : []" :field="editor.fields?.secondary_uoms" editable :disabled="formDisabled" :problems="problemsFor('secondary_uoms')" />
 					<ItemAdditionalParameters :values="form" :field="editor.fields?.additional_parameters" editable :disabled="formDisabled" :problems="problemsFor('additional_parameters')" />
 					<ItemMasterFields part="details" :values="form" :fields="editor.fields" :categories="editor.options?.categories" editable :disabled="formDisabled" :problems="problemsFor('po_excess_allowed_percentage')" />
 					<ItemYarnRatio v-if="Number(form.is_cloth_item)" :values="form" :item-name="currentName || savedAs" :field="editor.fields?.yarn_ratio_details" editable :disabled="formDisabled" :problems="problemsFor('yarn_ratio_details')" />
@@ -101,6 +102,7 @@ import ItemAttributeValuesDialog from "./item/ItemAttributeValuesDialog.vue"
 import ItemDependentAttributeTable from "./item/ItemDependentAttributeTable.vue"
 import ItemAdditionalParameters from "./item/ItemAdditionalParameters.vue"
 import ItemMasterFields from "./item/ItemMasterFields.vue"
+import ItemSecondaryUoms from "./item/ItemSecondaryUoms.vue"
 import ItemUomConversions from "./item/ItemUomConversions.vue"
 import ItemYarnRatio from "./item/ItemYarnRatio.vue"
 import { itemAttributeEditing, itemTableProblems, itemTableWarnings, stockUomRows } from "./item/itemTables.js"

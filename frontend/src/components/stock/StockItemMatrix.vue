@@ -46,7 +46,7 @@
 								<td v-for="column in trailingContextColumns(group)" :key="column.key"><DocumentLink v-if="contextTarget(row, column)" v-bind="contextTarget(row, column)" :label="contextDisplay(row, column)" /><template v-else>{{ contextDisplay(row, column) }}</template></td>
 								<td v-for="value in primaryValues(group)" :key="value" class="item-matrix__number item-matrix__qty">
 									<strong>{{ formatQty(row.values?.[value]?.qty) }}</strong>
-									<small v-if="secondaryQty(row.values?.[value])">{{ formatQty(row.values[value].secondary_qty) }} {{ row.values[value].secondary_uom || row.secondary_uom }}</small>
+									<small v-if="secondaryText(row, row.values?.[value])">{{ secondaryText(row, row.values?.[value]) }}</small>
 									<small v-if="showFulfillment && showReceived && hasFulfillment(row.values?.[value])" class="item-matrix__received">Received {{ formatQty(receivedQty(row.values[value])) }}</small>
 									<small v-if="showAvailability && hasAvailability(row.values?.[value])" class="item-matrix__available">Available {{ formatQty(availabilityQty(row.values[value])) }}</small>
 									<small v-if="showFulfillment && !pricingBeforeFulfillment && hasFulfillment(row.values?.[value])" class="item-matrix__pending">{{ fulfillmentLabel(row.values[value]) }}</small>
@@ -64,14 +64,14 @@
 								<th v-if="footerLabelSpan(group)" :colspan="footerLabelSpan(group)" scope="row">{{ footerLabel(group, bucket) }}</th>
 								<td v-for="value in primaryValues(group)" :key="value" class="item-matrix__number item-matrix__qty">
 									<strong>{{ formatQty(bucket.values[value].qty) }}</strong>
-									<small v-if="bucket.values[value].secondary_qty">{{ formatQty(bucket.values[value].secondary_qty) }} {{ bucket.secondary_uom }}</small>
+									<small v-if="secondaryText(bucket, bucket.values[value])">{{ secondaryText(bucket, bucket.values[value]) }}</small>
 									<small v-if="showFulfillment && showReceived && groupHasFulfillment(group)" class="item-matrix__received">Received {{ formatQty(bucket.values[value].received_qty) }}</small>
 									<small v-if="showFulfillment && groupHasFulfillment(group)" class="item-matrix__pending">{{ fulfillmentLabel(bucket.values[value]) }}</small>
 									<small v-if="displayAmount || (!showTotalColumn(group) && hasFooterAmount(bucket))" class="item-matrix__price">Amount {{ formatMoney(bucket.values[value].amount) }}</small>
 								</td>
 								<td v-if="showTotalColumn(group)" class="item-matrix__number item-matrix__total item-matrix__qty">
 									<strong>{{ formatQty(bucket.total.qty) }}</strong>
-									<small v-if="bucket.total.secondary_qty">{{ formatQty(bucket.total.secondary_qty) }} {{ bucket.secondary_uom }}</small>
+									<small v-if="secondaryText(bucket, bucket.total)">{{ secondaryText(bucket, bucket.total) }}</small>
 									<small v-if="showFulfillment && showReceived && groupHasFulfillment(group)" class="item-matrix__received">Received {{ formatQty(bucket.total.received_qty) }}</small>
 									<small v-if="showFulfillment && groupHasFulfillment(group)" class="item-matrix__pending">{{ fulfillmentLabel(bucket.total) }}</small>
 									<small v-if="hasFooterAmount(bucket)" class="item-matrix__price">Amount {{ formatMoney(bucket.total.amount) }}</small>
@@ -95,6 +95,7 @@ import { vSyncedHorizontalScroll } from "../common/childGrid/syncedHorizontalScr
 import { linkFieldTarget } from "../../utils/linkTarget.js"
 import { formatTaxPercent, stockRateLabels } from "../../utils/stockItemComposer.js"
 import { cellAmount, getUomTotals, rowAmount } from "../../engine/stock/stockItemTotals.js"
+import { formatSecondaryQuantities } from "../../engine/stock/secondaryQuantities.js"
 import { formatDisplayDate } from "../../utils/dateFormat.js"
 import { attributeDisplay } from "../../utils/attributeDisplay.js"
 
@@ -202,7 +203,10 @@ function pendingQty(value) { return Number(value?.pending_qty ?? value?.pending_
 function fulfillmentLabel(value) { const quantity = pendingQty(value); return quantity < 0 ? `Over-received ${formatQty(Math.abs(quantity))}` : `Pending ${formatQty(quantity)}` }
 function fulfillmentTotalLabel(row) { const quantity = rowMetricTotal(row, pendingQty); return quantity < 0 ? `Over-received ${formatQty(Math.abs(quantity))}` : `Pending ${formatQty(quantity)}` }
 function rowMetricTotal(row, getter) { return Object.values(row.values || {}).reduce((total, value) => total + getter(value), 0) }
-function secondaryQty(value) { return Number(value?.secondary_qty || 0) !== 0 }
+// Every filled secondary UOM of a cell or total, e.g. "3 Roll · 1 Bag".
+function secondaryText(row, cell) {
+	return formatSecondaryQuantities({ ...cell, secondary_uom: cell?.secondary_uom || row.secondary_uom, secondary_qty: cell?.secondary_qty })
+}
 function display(value) { return value === null || value === undefined || value === "" ? "—" : String(value) }
 function formatDate(value) { return formatDisplayDate(value, display(value)) }
 function formatQty(value) { return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 3 }) }

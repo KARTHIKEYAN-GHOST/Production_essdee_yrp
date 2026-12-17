@@ -10,7 +10,6 @@ from frappe.utils import cint, flt
 from yrp import attribute_links as attribute_db
 from yrp.attribute_read_context import attribute_read_scope
 from yrp.stock.api import get_stock_dimensions_for_ui
-from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.yrp.doctype.yrp_debit.yrp_debit import (
 	approve_debit,
 	create_debit,
@@ -41,6 +40,7 @@ from essdee_yrp.garment_work_order import (
 	get_garment_work_order_context,
 )
 from essdee_yrp.rework_work_order import get_rework_source_rows
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 from essdee_yrp.time_and_action.tracking import update_expected_date
 from essdee_yrp.work_order_actions import (
 	get_delivery_challan_defaults,

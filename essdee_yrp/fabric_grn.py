@@ -980,11 +980,12 @@ def _apply_consumption(grn, cancel=False):
 		return
 
 	from yrp.stock.dimensions import get_dimension_fieldnames
-	from yrp.stock.stock_ledger import make_sl_entries
 	from yrp.stock.utils import get_stock_balance
 	from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 		_update_work_order_status,
 	)
+
+	from essdee_yrp.secondary_uom.ledger import make_sl_entries
 
 	frappe.db.get_value("YRP Work Order", grn.against_id, "name", for_update=True)
 	wo = frappe.get_doc("YRP Work Order", grn.against_id)

@@ -4,10 +4,10 @@ import frappe
 from frappe.model.workflow import apply_workflow
 from frappe.utils import add_days, flt
 from yrp.party_addresses import get_party_address
-from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.yrp.doctype.yrp_item.yrp_item import get_or_create_variant
 
 from essdee_yrp.essdee_yrp.old_dc_grn_migration.documents import find_tagged, get_tag, set_posting
+from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 from .data import LOCATION, LOT, PROCESS_COST_TAX_SLAB, PROCESS_RATES
 

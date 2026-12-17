@@ -42,3 +42,11 @@ test("whole-bundle return prefills and locks the CPM panels and explains collaps
 	assert.match(panel, /is filled in and locked/)
 	assert.match(panel, /const request = \+\+movementRequest\n\tmovementError\.value = ""\n\tloadingMovement\.value = false/)
 })
+
+test("return rows of a Manage Stock Item need their Secondary Qty before Create Return GRN", () => {
+	const panel = read("departments/fabric-store/DeliveryChallanReturnPanel.vue")
+	assert.match(panel, /<SecondaryQtyInputs[\s\S]*:item-rule="row\.secondary_uoms"[\s\S]*:require-mandatory="Number\(row\.return_quantity\) > 0"/)
+	assert.match(panel, /@update="setSecondaryEntries\(row, \$event\)"/)
+	assert.match(panel, /hasRequiredSecondaryQuantity\(row, secondaryRule\(row\.secondary_uoms\)\)/)
+	assert.match(panel, /selectedQuantity\.value > 0\n\t&& hasSecondaryQuantities\.value/)
+})

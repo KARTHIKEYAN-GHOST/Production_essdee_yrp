@@ -958,7 +958,7 @@ class TestFabricStoreWebWorkspace(TestCase):
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.validate_cancelled_item"),
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.validate_disabled"),
 			patch(
-				"yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details",
+				"essdee_yrp.secondary_uom.item.get_attribute_details",
 				return_value={
 					"item": "PLAIN-ITEM",
 					"attributes": [],
@@ -991,7 +991,7 @@ class TestFabricStoreWebWorkspace(TestCase):
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.validate_cancelled_item"),
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.validate_disabled"),
 			patch(
-				"yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details",
+				"essdee_yrp.secondary_uom.item.get_attribute_details",
 				return_value={"item": "NON-STOCK-ITEM", "attributes": []},
 			),
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_values", return_value={}),
@@ -1012,7 +1012,7 @@ class TestFabricStoreWebWorkspace(TestCase):
 			patch("essdee_yrp.cutting.web_workspace.frappe.get_doc", return_value=variant),
 			patch("essdee_yrp.cutting.web_workspace._", side_effect=lambda text: text),
 			patch("essdee_yrp.cutting.web_workspace.frappe.throw", side_effect=frappe.ValidationError) as throw,
-			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_details", return_value={"item": "TEMPLATE"}) as attributes,
+			patch("essdee_yrp.secondary_uom.item.get_attribute_details", return_value={"item": "TEMPLATE"}) as attributes,
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.get_attribute_values", return_value={}),
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.validate_is_stock_item"),
 			patch("yrp.yrp.doctype.yrp_item.yrp_item.validate_cancelled_item"),

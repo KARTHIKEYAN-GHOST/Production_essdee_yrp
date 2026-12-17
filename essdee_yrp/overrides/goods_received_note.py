@@ -15,7 +15,6 @@ from frappe.utils import cint, cstr, flt
 from yrp import attribute_links as attribute_db
 from yrp.attribute_links import value as _attribute_value
 from yrp.stock.dimensions import get_dimension_fieldnames
-from yrp.stock.stock_ledger import make_sl_entries
 from yrp.stock.utils import get_last_sle_rate
 from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
@@ -37,6 +36,15 @@ from essdee_yrp.identical_receivables import (
 	merge_work_order_receivable_rows,
 	split_identical_receivable_rows,
 )
+from essdee_yrp.secondary_uom.grn import (
+	add_saved_row_secondary_quantities,
+	add_saved_secondary_quantities,
+	get_grn_sent_secondary_uoms,
+	get_sent_secondary_uoms,
+	limit_item_details,
+	validate_sent_secondary_uoms,
+)
+from essdee_yrp.secondary_uom.ledger import make_sl_entries
 from essdee_yrp.sewing.plan import is_sewing_work_order
 
 QTY_TOLERANCE = 0.0001
@@ -58,13 +66,17 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 	"""Use base YRP normally; specialize only an Essdee return GRN."""
 
 	def get_item_details_for_ui(self):
+		details = self.get_grouped_item_details()
+		return limit_item_details(details, get_grn_sent_secondary_uoms(self)) if self.docstatus == 0 else details
+
+	def get_grouped_item_details(self):
 		empty_draft_rows = get_empty_draft_rows(self)
 		if empty_draft_rows is not None:
-			from yrp.stock.save_stock_items import group_items_for_ui
+			from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 			return group_items_for_ui(empty_draft_rows, "YRP Goods Received Note")
 		if self.get("additional_grn") and self.against == "YRP Work Order":
-			from yrp.stock.save_stock_items import group_items_for_ui
+			from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 			rows = [frappe._dict(row.as_dict()) for row in self.items]
 			for row in rows:
@@ -100,7 +112,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 			# Order Receivable references. Those rows must remain separate in the
 			# transaction, but the submitted Desk matrix is one logical packed SKU
 			# row with the split quantities added together.
-			from yrp.stock.save_stock_items import group_items_for_ui
+			from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 			return group_items_for_ui(
 				aggregate_packing_grn_rows_for_ui(display_rows),
@@ -109,16 +121,16 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 		display_rows = merge_grn_receivable_rows(self, display_rows)
 		if not (self.get("cutting_laysheet") or self.get("allow_non_bundle") or self.get("additional_grn")):
 			if display_rows is not self.get("items"):
-				from yrp.stock.save_stock_items import group_items_for_ui
+				from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 				return group_items_for_ui(display_rows, "YRP Goods Received Note")
-			return super().get_item_details_for_ui()
+			return add_saved_secondary_quantities(super().get_item_details_for_ui(), self.get("items"))
 
 		# Cutting and collapsed-bundle GRNs can inherit a different Work Order
 		# row_index for every size. Rebuild the display indexes from the actual
 		# logical SKU so the document renders one size matrix row, as it did in
 		# production_api, without mutating saved transaction rows.
-		from yrp.stock.save_stock_items import group_items_for_ui
+		from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
 		return group_items_for_ui(
 			normalize_cutting_grn_row_indexes(display_rows),
@@ -127,6 +139,8 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 	def sync_vue_item_details(self):
 		super().sync_vue_item_details()
+		# Secondary quantities follow yrp's flattened rows before they are split.
+		self.sync_secondary_editors()
 		if getattr(self, "_action", None) in ("save", "submit"):
 			split_identical_receivable_rows(self)
 
@@ -172,6 +186,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 
 		validate_dia_locked_receipt_rows(self)
 		validate_actual_dia_rows(self)
+		validate_sent_secondary_uoms(self)
 		if self.docstatus == 0:
 			preview_consumed_materials(self)
 
@@ -1060,17 +1075,28 @@ def get_work_order_defaults(work_order, delivery_challan=None):
 	size across that row.  Normalize only copied response rows; the Work Order
 	and its saved receivable references remain untouched.
 	"""
-	from yrp.stock.save_stock_items import group_items_for_ui
 	from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 		get_work_order_defaults as get_base_work_order_defaults,
 	)
+
+	from essdee_yrp.secondary_uom.editor import group_correction_items_for_ui, group_items_for_ui
 
 	defaults = get_base_work_order_defaults(work_order, delivery_challan)
 	items = _only_default_received_type(defaults.get("items") or [])
 	items = normalize_cutting_grn_row_indexes(items)
 	items = merge_work_order_receivable_rows(work_order, items)
 	defaults["items"] = items
-	defaults["item_details"] = group_items_for_ui(items, "YRP Goods Received Note")
+	sent = get_sent_secondary_uoms(work_order, delivery_challan)
+	defaults["item_details"] = limit_item_details(
+		group_items_for_ui(items, "YRP Goods Received Note"),
+		sent,
+	)
+	correction_details = group_correction_items_for_ui(
+		defaults.get("correction_items") or [], "YRP Goods Received Note"
+	)
+	for block in correction_details:
+		block["item_details"] = limit_item_details(block.get("item_details") or [], sent)
+	defaults["correction_item_details"] = correction_details
 	return defaults
 
 
@@ -1221,6 +1247,7 @@ def _selected_draft_receivable_rows(grn, existing_rows, *, include_actual_dia=Fa
 	]
 	_apply_dimension_values_to_rows(rows, _get_production_group_dimensions(work_order))
 	apply_dimension_defaults(rows)
+	add_saved_row_secondary_quantities(rows, existing_rows)
 	return rows
 
 
@@ -1282,6 +1309,8 @@ def aggregate_packing_grn_rows_for_ui(rows):
 	added for the submitted matrix so repeated source allocations cannot overwrite
 	one another in ``group_items_for_ui``.
 	"""
+	from essdee_yrp.secondary_uom.rule import add_secondary_quantities
+
 	normalized = normalize_cutting_grn_row_indexes(rows)
 	groups = {}
 	ordered_keys = []
@@ -1291,7 +1320,6 @@ def aggregate_packing_grn_rows_for_ui(rows):
 		"amount",
 		"pending_quantity",
 		"max_receivable_quantity",
-		"secondary_qty",
 	)
 	for source in normalized:
 		key = (
@@ -1308,6 +1336,8 @@ def aggregate_packing_grn_rows_for_ui(rows):
 			for fieldname in sum_fields:
 				groups[key][fieldname] = 0
 			ordered_keys.append(key)
+		else:
+			add_secondary_quantities(groups[key], source)
 		target = groups[key]
 		for fieldname in sum_fields:
 			target[fieldname] = flt(target.get(fieldname)) + flt(source.get(fieldname))

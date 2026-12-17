@@ -11,9 +11,9 @@ from __future__ import annotations
 import frappe
 from frappe import _
 from frappe.utils import flt
-from yrp.stock.save_stock_items import group_items_for_ui
 from yrp.utils import get_variant_attr_details
 
+from essdee_yrp.secondary_uom.editor import group_correction_items_for_ui, group_items_for_ui
 from essdee_yrp.work_order_correction import can_create_correction
 from essdee_yrp.work_order_material_receipt import can_create_material_receipt
 
@@ -147,7 +147,12 @@ def get_delivery_challan_defaults(
 		posting_date=posting_date,
 		posting_time=posting_time,
 	)
-	defaults["item_details"] = _enable_zero_pending_excess_in_editor(defaults.get("item_details") or [])
+	defaults["item_details"] = _enable_zero_pending_excess_in_editor(
+		group_items_for_ui(defaults.get("items") or [], "YRP Delivery Challan")
+	)
+	defaults["correction_item_details"] = group_correction_items_for_ui(
+		defaults.get("correction_items") or [], "YRP Delivery Challan"
+	)
 	defaults.update(
 		{
 			"work_order": doc.name,
@@ -189,8 +194,13 @@ def get_goods_received_note_defaults(work_order: str, delivery_challan: str | No
 		or not row.get("received_type")
 		or row.get("received_type") == default_received_type
 	]
+	from essdee_yrp.secondary_uom.grn import get_sent_secondary_uoms, limit_item_details
+
 	defaults["items"] = items
-	defaults["item_details"] = group_items_for_ui(items, "YRP Goods Received Note")
+	defaults["item_details"] = limit_item_details(
+		group_items_for_ui(items, "YRP Goods Received Note"),
+		get_sent_secondary_uoms(doc.name, delivery_challan),
+	)
 	defaults.update(
 		{
 			"against": "YRP Work Order",

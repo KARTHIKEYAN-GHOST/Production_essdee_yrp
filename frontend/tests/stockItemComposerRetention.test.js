@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
 import { Vue, findNodes, loadComponent, mountComponent, typeInto } from "../../scripts/helpers/vue_renderer.mjs"
 import * as stockItemComposer from "../src/utils/stockItemComposer.js"
+import * as secondaryQuantities from "../src/engine/stock/secondaryQuantities.js"
+const SecondaryQtyInputsStub = () => null
 import * as stockItemTotals from "../src/engine/stock/stockItemTotals.js"
 
 globalThis.Document ??= class Document {}
@@ -19,7 +21,7 @@ const editor = { dimensions: [{ fieldname: "lot", label: "Lot", options: "SD YRP
 function mountComposer(operation) {
 	const component = loadComponent(resolve(rootPath, "frontend/src/components/stock/StockItemComposer.vue"), {
 		"primevue/button": Button, "primevue/message": Message, "../../components/common/LinkField.vue": LinkField,
-		"../../utils/stockItemComposer.js": stockItemComposer, "../../engine/stock/stockItemTotals.js": stockItemTotals,
+		"../../utils/stockItemComposer.js": stockItemComposer, "./SecondaryQtyInputs.vue": SecondaryQtyInputsStub, "../../engine/stock/secondaryQuantities.js": secondaryQuantities, "../../engine/stock/stockItemTotals.js": stockItemTotals,
 		"../../api/frappe.js": { callMethod: async () => [] },
 	})
 	const lines = []
