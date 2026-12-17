@@ -146,6 +146,7 @@ def _metadata(plans):
 				"packing_attribute",
 				"primary_item_attribute",
 				"set_item_attribute",
+				"stiching_attribute",
 				"stiching_process",
 			],
 			limit_page_length=0,

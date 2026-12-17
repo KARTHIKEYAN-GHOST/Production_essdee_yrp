@@ -32,7 +32,7 @@ test("Sewing report matrix shows Date columns as DD-MM-YYYY and leaves other cel
 test("Sewing report date columns declare the Date fieldtype", () => {
 	assert.match(read("../src/departments/sewing/reports/SewingMonthlySummary.vue"), /\{ key: "date", label: "Date", fieldtype: "Date" \}/)
 	assert.match(read("../src/departments/sewing/reports/SewingItemSummary.vue"), /\{ key: "date", label: "Date", fieldtype: "Date" \}/)
-	assert.match(read("../src/departments/sewing/reports/SewingStatusSummary.vue"), /dateColumns = new Set\(\["FI Date", "Input Date", "Last Sewing Output"\]\)/)
+	assert.match(read("../src/departments/sewing/reports/SewingStatusSummary.vue"), /dateColumns = new Set\(\["FI Date", "Input Date", "Delivered Date", "Last Sewing Output"\]\)/)
 })
 
 test("Sewing Entries groups use the shared date helper", () => {

@@ -1,10 +1,11 @@
 """MRP readiness guards, independent of stock lifecycle and persisted fixtures."""
 
+from datetime import date
 from unittest import TestCase
 
 import frappe
 
-from essdee_yrp.sewing.reporting import READINESS_FIELDS, _assemble_status
+from essdee_yrp.sewing.reporting import DATE_FIELDS, READINESS_FIELDS, _assemble_status
 
 
 class TestStatusSummaryReadiness(TestCase):
@@ -132,3 +133,162 @@ class TestStatusSummaryGrouping(TestCase):
 		self.snapshot.details = [self.quantity("blue-m", 0, parent="E")]
 		rows, _ = self.assemble([self.quantity("blue-m", 10, parent="WO-SP1")])
 		self.assertEqual(str(rows[0]["Input Date"]), "2026-01-01")
+
+
+class TestStatusSummaryDeliveredDate(TestCase):
+	def setUp(self):
+		self.settings = frappe._dict(
+			sewing_input_qty_type="Input",
+			sewing_line_output_type="Line",
+			type_wise_diff_summary="Checking",
+			sewing_plan_inspection_type="AQL",
+		)
+		self.ipd = frappe._dict(
+			name="IPD",
+			is_set_item=0,
+			packing_attribute="Colour",
+			primary_item_attribute="Size",
+			set_item_attribute="Part",
+			stiching_attribute="Panel",
+		)
+		self.attributes = {
+			"red-m": {"Colour": "Red", "Size": "M", "Stage": "Piece"},
+			"black-m": {"Colour": "Black", "Size": "M", "Stage": "Piece"},
+			"green-m": {"Colour": "Green", "Size": "M", "Stage": "Piece"},
+			"red-front-m": {"Colour": "Red", "Size": "M", "Stage": "Cut", "Panel": "Front"},
+			"black-front-m": {"Colour": "Black", "Size": "M", "Stage": "Cut", "Panel": "Front"},
+			"label-trim": {},
+		}
+		self.snapshot = frappe._dict(
+			plans={"SP1": frappe._dict(name="SP1", item="Shirt", lot="Lot", work_order="WO-1")},
+			orders=[
+				frappe._dict(parent="SP1", item_variant="red-m", set_combination={"major_colour": "Red"}, quantity=100, pre_final=0, final_inspection=0, fi_date=None),
+				frappe._dict(parent="SP1", item_variant="black-m", set_combination={"major_colour": "Black"}, quantity=100, pre_final=0, final_inspection=0, fi_date=None),
+				frappe._dict(parent="SP1", item_variant="green-m", set_combination={"major_colour": "Green"}, quantity=100, pre_final=0, final_inspection=0, fi_date=None),
+			],
+			entries=[],
+			details=[],
+			lots={"Lot": frappe._dict(production_detail="IPD")},
+			ipds={"IPD": self.ipd},
+		)
+
+	def assemble(self, dcs, dc_items, *, panel_parts=None):
+		rows, _ = _assemble_status(
+			self.snapshot,
+			[],
+			self.attributes,
+			self.settings,
+			"Accepted",
+			["Input", "Line", "Checking", "AQL"],
+			delivery_challans=dcs,
+			delivery_challan_items=dc_items,
+			panel_parts=panel_parts,
+		)
+		return {row["colour"]: row for row in rows}
+
+	def test_date_fields_places_delivered_date_right_after_input_date(self):
+		labels = list(DATE_FIELDS)
+		self.assertIn("Delivered Date", labels)
+		self.assertEqual(labels.index("Delivered Date"), labels.index("Input Date") + 1)
+		self.assertEqual(DATE_FIELDS["Delivered Date"], "delivered_date")
+
+	def test_per_colour_last_dc_date_and_blank_when_no_dc(self):
+		dcs = [
+			frappe._dict(name="DC-1", work_order="WO-1", posting_date="2026-12-10", docstatus=1),
+			frappe._dict(name="DC-2", work_order="WO-1", posting_date="2026-12-15", docstatus=1),
+		]
+		dc_items = [
+			frappe._dict(parent="DC-1", parentfield="items", item_variant="red-m", set_combination={"major_colour": "Red"}, qty=50),
+			frappe._dict(parent="DC-2", parentfield="items", item_variant="black-m", set_combination={"major_colour": "Black"}, qty=40),
+		]
+		by_colour = self.assemble(dcs, dc_items)
+		self.assertEqual(by_colour["Red"]["delivered_date"], date(2026, 12, 10))
+		self.assertEqual(by_colour["Red"]["Delivered Date"], date(2026, 12, 10))
+		self.assertEqual(by_colour["Black"]["delivered_date"], date(2026, 12, 15))
+		self.assertEqual(by_colour["Black"]["Delivered Date"], date(2026, 12, 15))
+		self.assertIsNone(by_colour["Green"]["delivered_date"])
+		self.assertIsNone(by_colour["Green"]["Delivered Date"])
+
+	def test_multiple_dcs_for_same_colour_picks_latest_date(self):
+		dcs = [
+			frappe._dict(name="DC-1", work_order="WO-1", posting_date="2026-12-10", docstatus=1),
+			frappe._dict(name="DC-2", work_order="WO-1", posting_date="2026-12-16", docstatus=1),
+			frappe._dict(name="DC-3", work_order="WO-1", posting_date="2026-12-13", docstatus=1),
+		]
+		dc_items = [
+			frappe._dict(parent="DC-1", parentfield="items", item_variant="red-m", set_combination={"major_colour": "Red"}, qty=20),
+			frappe._dict(parent="DC-2", parentfield="items", item_variant="red-m", set_combination={"major_colour": "Red"}, qty=30),
+			frappe._dict(parent="DC-3", parentfield="items", item_variant="red-m", set_combination={"major_colour": "Red"}, qty=10),
+		]
+		by_colour = self.assemble(dcs, dc_items)
+		self.assertEqual(by_colour["Red"]["Delivered Date"], date(2026, 12, 16))
+		self.assertIsNone(by_colour["Black"]["Delivered Date"])
+
+	def test_ignores_cancelled_dcs_zero_qty_correction_items_and_accessories(self):
+		dcs = [
+			frappe._dict(name="DC-SUB", work_order="WO-1", posting_date="2026-12-10", docstatus=1),
+			frappe._dict(name="DC-CAN", work_order="WO-1", posting_date="2026-12-20", docstatus=2),
+			frappe._dict(name="DC-ACC", work_order="WO-1", posting_date="2026-12-22", docstatus=1),
+		]
+		dc_items = [
+			frappe._dict(parent="DC-SUB", parentfield="items", item_variant="red-m", set_combination={"major_colour": "Red"}, qty=10),
+			frappe._dict(parent="DC-SUB", parentfield="items", item_variant="black-m", set_combination={"major_colour": "Black"}, qty=0),
+			frappe._dict(parent="DC-SUB", parentfield="correction_items", item_variant="green-m", set_combination={"major_colour": "Green"}, qty=5),
+			frappe._dict(parent="DC-CAN", parentfield="items", item_variant="red-m", set_combination={"major_colour": "Red"}, qty=25),
+			frappe._dict(parent="DC-ACC", parentfield="items", item_variant="label-trim", set_combination={}, qty=100),
+		]
+		by_colour = self.assemble(dcs, dc_items)
+		self.assertEqual(set(by_colour), {"Red", "Black", "Green"})
+		self.assertEqual(by_colour["Red"]["Delivered Date"], date(2026, 12, 10))
+		self.assertIsNone(by_colour["Black"]["Delivered Date"])
+		self.assertIsNone(by_colour["Green"]["Delivered Date"])
+
+	def test_cut_panel_dcs_map_to_garment_rows_and_set_parts_separately(self):
+		set_ipd = frappe._dict(
+			name="SET-IPD",
+			is_set_item=1,
+			packing_attribute="Colour",
+			primary_item_attribute="Size",
+			set_item_attribute="Part",
+			stiching_attribute="Panel",
+		)
+		attrs = {
+			"red-top-m": {"Colour": "Red", "Part": "Top", "Size": "M", "Stage": "Piece"},
+			"navy-bot-m": {"Colour": "Navy", "Part": "Bottom", "Size": "M", "Stage": "Piece"},
+			"red-top-front-m": {"Colour": "Red", "Panel": "Top Front", "Size": "M", "Stage": "Cut"},
+			"navy-bot-front-m": {"Colour": "Navy", "Panel": "Bottom Front", "Size": "M", "Stage": "Cut"},
+		}
+		sc = {"major_colour": "Red", "major_part": "Top"}
+		snapshot = frappe._dict(
+			plans={"SP1": frappe._dict(name="SP1", item="Set", lot="Lot", work_order="WO-SET")},
+			orders=[
+				frappe._dict(parent="SP1", item_variant="red-top-m", set_combination=sc, quantity=50, pre_final=0, final_inspection=0, fi_date=None),
+				frappe._dict(parent="SP1", item_variant="navy-bot-m", set_combination=sc, quantity=50, pre_final=0, final_inspection=0, fi_date=None),
+			],
+			entries=[],
+			details=[],
+			lots={"Lot": frappe._dict(production_detail="SET-IPD")},
+			ipds={"SET-IPD": set_ipd},
+		)
+		dcs = [
+			frappe._dict(name="DC-TOP", work_order="WO-SET", posting_date="2026-12-10", docstatus=1),
+			frappe._dict(name="DC-BOT", work_order="WO-SET", posting_date="2026-12-15", docstatus=1),
+		]
+		dc_items = [
+			frappe._dict(parent="DC-TOP", parentfield="items", item_variant="red-top-front-m", set_combination=sc, qty=50),
+			frappe._dict(parent="DC-BOT", parentfield="items", item_variant="navy-bot-front-m", set_combination=sc, qty=50),
+		]
+		rows, _ = _assemble_status(
+			snapshot,
+			[],
+			attrs,
+			self.settings,
+			"Accepted",
+			["Input", "Line", "Checking", "AQL"],
+			delivery_challans=dcs,
+			delivery_challan_items=dc_items,
+			panel_parts={"SET-IPD": {"Top Front": "Top", "Bottom Front": "Bottom"}},
+		)
+		by_part = {row["part"]: row for row in rows}
+		self.assertEqual(by_part["Top"]["Delivered Date"], date(2026, 12, 10))
+		self.assertEqual(by_part["Bottom"]["Delivered Date"], date(2026, 12, 15))
