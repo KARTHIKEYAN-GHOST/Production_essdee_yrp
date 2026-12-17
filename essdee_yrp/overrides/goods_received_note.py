@@ -37,6 +37,7 @@ from essdee_yrp.identical_receivables import (
 	split_identical_receivable_rows,
 )
 from essdee_yrp.secondary_uom.grn import (
+	add_saved_row_secondary_quantities,
 	add_saved_secondary_quantities,
 	get_grn_sent_secondary_uoms,
 	get_sent_secondary_uoms,
@@ -1078,17 +1079,24 @@ def get_work_order_defaults(work_order, delivery_challan=None):
 		get_work_order_defaults as get_base_work_order_defaults,
 	)
 
-	from essdee_yrp.secondary_uom.editor import group_items_for_ui
+	from essdee_yrp.secondary_uom.editor import group_correction_items_for_ui, group_items_for_ui
 
 	defaults = get_base_work_order_defaults(work_order, delivery_challan)
 	items = _only_default_received_type(defaults.get("items") or [])
 	items = normalize_cutting_grn_row_indexes(items)
 	items = merge_work_order_receivable_rows(work_order, items)
 	defaults["items"] = items
+	sent = get_sent_secondary_uoms(work_order, delivery_challan)
 	defaults["item_details"] = limit_item_details(
 		group_items_for_ui(items, "YRP Goods Received Note"),
-		get_sent_secondary_uoms(work_order, delivery_challan),
+		sent,
 	)
+	correction_details = group_correction_items_for_ui(
+		defaults.get("correction_items") or [], "YRP Goods Received Note"
+	)
+	for block in correction_details:
+		block["item_details"] = limit_item_details(block.get("item_details") or [], sent)
+	defaults["correction_item_details"] = correction_details
 	return defaults
 
 
@@ -1239,6 +1247,7 @@ def _selected_draft_receivable_rows(grn, existing_rows, *, include_actual_dia=Fa
 	]
 	_apply_dimension_values_to_rows(rows, _get_production_group_dimensions(work_order))
 	apply_dimension_defaults(rows)
+	add_saved_row_secondary_quantities(rows, existing_rows)
 	return rows
 
 

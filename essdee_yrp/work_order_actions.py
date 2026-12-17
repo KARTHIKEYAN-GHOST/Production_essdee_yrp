@@ -194,8 +194,13 @@ def get_goods_received_note_defaults(work_order: str, delivery_challan: str | No
 		or not row.get("received_type")
 		or row.get("received_type") == default_received_type
 	]
+	from essdee_yrp.secondary_uom.grn import get_sent_secondary_uoms, limit_item_details
+
 	defaults["items"] = items
-	defaults["item_details"] = group_items_for_ui(items, "YRP Goods Received Note")
+	defaults["item_details"] = limit_item_details(
+		group_items_for_ui(items, "YRP Goods Received Note"),
+		get_sent_secondary_uoms(doc.name, delivery_challan),
+	)
 	defaults.update(
 		{
 			"against": "YRP Work Order",
