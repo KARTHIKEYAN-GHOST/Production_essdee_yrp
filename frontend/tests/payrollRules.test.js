@@ -104,9 +104,6 @@ test("bulk advance, full balance and via cash cap at the salary", () => {
 	const unticked = [baseRow({ name: "c", employee_via_cash: 0 })].map(rules.calculateRow)
 	assert.equal(rules.applyBulk(unticked, "viaCash", 100, { status: "PF Approved" }).changes.size, 0)
 	assert.equal(rules.applyBulk(rows, "advance", 10, { status: "Draft" }).changes.size, 0)
-	const pf = rules.applyBulk(rows, "pfZero", 0, { status: "PF Pending", isApprover: true })
-	assert.equal(pf.changes.size, 2)
-	assert.equal(rules.applyBulk(rows, "pfZero", 0, { status: "PF Pending", isApprover: false }).changes.size, 0)
 })
 
 test("bulk bar follows the active chip", () => {
@@ -114,7 +111,7 @@ test("bulk bar follows the active chip", () => {
 	for (const view of ["hostel", "migrant", "nonmigrant"]) assert.deepEqual(rules.bulkActionsFor("wages", view, "Draft").actions, ["hostel"])
 	assert.deepEqual(rules.bulkActionsFor("wages", "all", "Draft"), { actions: [], hint: "" })
 	assert.deepEqual(rules.bulkActionsFor("wages", "canteen", "PF Pending"), { actions: [], hint: "" })
-	assert.deepEqual(rules.bulkActionsFor("pf", "all", "PF Pending", { isApprover: true }).actions, ["pfZero"])
+	assert.deepEqual(rules.bulkActionsFor("pf", "all", "PF Pending", { isApprover: true }), { actions: [], hint: "" })
 	assert.deepEqual(rules.bulkActionsFor("pf", "all", "PF Pending").actions, [])
 	assert.deepEqual(rules.bulkActionsFor("deductions", "hostel", "PF Approved").actions, ["hostel"])
 	assert.deepEqual(rules.bulkActionsFor("deductions", "advanceBalance", "PF Approved").actions, ["advance", "advanceFull"])
@@ -192,7 +189,7 @@ test("columns follow the step and the chip", () => {
 	assert.deepEqual(keys(wages), ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "canteen", "canteen_amount", "hostel_amount", "pf", "esi", "via_cash", "net_amount"])
 	assert.ok(wages.mode && wages.issueColumn && !wages.focused)
 	assert.ok(keys(rules.columnsFor("wages", "all", { rows: [baseRow({ welfare_fund: 20 })] })).includes("welfare_fund"))
-	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "shift_count", "payable_days", "ot_shifts", "piece_amount", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "hostel_amount", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "hostel_amount", "net_amount"])
 	const deductions = keys(rules.columnsFor("deductions", "all", { extraLabels: ["Bonus"] }))
 	assert.ok(deductions.includes("pf") && deductions.includes("esi") && deductions.includes("extra_1"))
 	assert.equal(deductions.at(-1), "net_amount")
@@ -203,13 +200,24 @@ test("columns follow the step and the chip", () => {
 	const canteen = rules.columnsFor("pf", "all").columns.find((item) => item.key === "canteen_amount")
 	assert.equal(rules.columnValue(baseRow({ canteen: 0, canteen_amount: 500 }), canteen), 0)
 	assert.equal(rules.columnValue(baseRow({ canteen: 1, canteen_amount: 500 }), canteen), 500)
-	assert.deepEqual(keys(rules.columnsFor("pf", "pf")), ["shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "pf")), ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"])
 	const pfColumns = rules.columnsFor("pf", "all").columns
 	const pfShifts = pfColumns.find((item) => item.key === "payable_days")
 	const otColumn = pfColumns.find((item) => item.key === "ot_shifts")
 	assert.equal(rules.columnValue(baseRow({ shift_count: 8.5, payable_days: 6 }), pfShifts), 6)
 	assert.equal(rules.columnValue(baseRow({ shift_count: 8.5, payable_days: 6 }), otColumn), 2.5)
 	assert.equal(rules.columnValue(baseRow({ shift_count: 6, payable_days: 6 }), otColumn), 0)
+	const minWages = pfColumns.find((item) => item.key === "sd_minimum_wages")
+	const row = baseRow()
+	assert.equal(rules.columnValue(row, minWages, new Map([[row.employee, { sd_minimum_wages: 444 }]])), 444)
+	assert.equal(rules.columnValue(row, minWages, new Map()), 0)
+})
+
+test("PF and ESI lock when UAN or ESIC is missing", () => {
+	assert.equal(rules.pfLockReason({ sd_uan: "1", sd_esic: "2" }), "")
+	assert.equal(rules.pfLockReason(undefined), "")
+	assert.equal(rules.pfLockReason({ sd_uan: "1", sd_esic: "" }), "ESIC not set on the Employee, so no PF or ESI")
+	assert.equal(rules.pfLockReason({}), "UAN and ESIC not set on the Employee, so no PF or ESI")
 })
 
 test("issues come from server wording and say which fields fix them", () => {

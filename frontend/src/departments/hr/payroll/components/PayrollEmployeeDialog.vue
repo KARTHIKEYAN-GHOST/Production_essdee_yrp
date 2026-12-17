@@ -99,7 +99,7 @@ import Select from "primevue/select"
 import { computed, nextTick, reactive, ref, watch } from "vue"
 
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
-import { calculateRow, canEdit, CHECK_FIELDS, fieldError, formatMoney, hasViaCash, initials, isMigrant, issueFields, issueInfo, rowIssues, SALARY_MODES, SLIP_METHODS, TEXT_FIELDS, toNumber, toPaise } from "../payrollRules.js"
+import { calculateRow, canEdit, CHECK_FIELDS, fieldError, formatMoney, hasViaCash, initials, isMigrant, issueFields, issueInfo, pfLockReason, rowIssues, SALARY_MODES, SLIP_METHODS, TEXT_FIELDS, toNumber, toPaise } from "../payrollRules.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -252,6 +252,7 @@ function bankStatus(row) {
 
 function isOpen(field) {
 	if (field === "via_cash" && !hasViaCash(props.row || {})) return false
+	if ((field === "pf" || field === "esi") && pfLockReason(props.profiles.get(props.row?.employee))) return false
 	return canEdit(props.status, field, props.editContext)
 }
 

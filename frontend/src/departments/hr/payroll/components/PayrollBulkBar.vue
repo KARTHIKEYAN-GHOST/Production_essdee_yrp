@@ -29,9 +29,9 @@ defineProps({
 })
 const emit = defineEmits(["apply", "clear", "missing-amount"])
 const AMOUNT_ACTIONS = new Set(["canteen", "hostel", "advance", "viaCash", "other"])
-const BUTTON_LABELS = { canteen: "Canteen", hostel: "Hostel", advance: "Advance", viaCash: "Via cash", other: "Other", advanceFull: "Full balance", pfZero: "Set PF & ESI to 0", approveBank: "Approve bank accounts", advanceToBalance: "Set advance to balance" }
+const BUTTON_LABELS = { canteen: "Canteen", hostel: "Hostel", advance: "Advance", viaCash: "Via cash", other: "Other", advanceFull: "Full balance", approveBank: "Approve bank accounts", advanceToBalance: "Set advance to balance" }
 const TITLES = {
-	advanceFull: "Deduct the full advance balance, capped at salary", pfZero: "Set PF and ESI to 0 for the selected rows",
+	advanceFull: "Deduct the full advance balance, capped at salary",
 	approveBank: "Mark the bank account Approved on each selected Employee", advanceToBalance: "Lower each selected advance to the advance balance",
 }
 const amounts = reactive({})

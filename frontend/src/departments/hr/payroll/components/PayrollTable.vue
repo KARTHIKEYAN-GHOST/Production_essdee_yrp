@@ -43,7 +43,8 @@
 						<td class="payroll-col-dept"><span class="payroll-muted payroll-dept" :title="row.department">{{ branch || "All units" }} · {{ row.department || "—" }}</span><span v-if="isMigrant(row)" class="payroll-tag payroll-tag--inline">Migrant</span></td>
 						<td v-if="layout.mode" class="payroll-col-mode"><span class="payroll-tag" :class="modeTone(row)">{{ modeLabel(row) }}</span></td>
 						<td v-for="item in layout.columns" :key="item.key" class="payroll-right payroll-num" :class="{ 'payroll-muted': item.muted, 'payroll-net': item.kind === 'net', 'payroll-net--negative': item.kind === 'net' && row.net_amount < 0 }">
-							<input v-if="item.kind === 'check'" type="checkbox" :checked="Boolean(Number(row[item.key]))" :disabled="item.locked || !isEditable(item)" :title="item.title" :aria-label="`${item.label} for ${row.employee_name}`" @change="emit('edit', row.name, { [item.key]: $event.target.checked ? 1 : 0 })">
+							<template v-if="item.kind === 'check' && (item.locked || !isEditable(item))"><span v-if="Number(row[item.key])" :title="item.title">✓</span><span v-else class="payroll-muted" :title="item.title">—</span></template>
+							<input v-else-if="item.kind === 'check'" type="checkbox" :checked="Boolean(Number(row[item.key]))" :title="item.title" :aria-label="`${item.label} for ${row.employee_name}`" @change="emit('edit', row.name, { [item.key]: $event.target.checked ? 1 : 0 })">
 							<input
 								v-else-if="item.kind === 'edit'"
 								class="payroll-cell-input"
@@ -97,7 +98,7 @@ import InputText from "primevue/inputtext"
 import Select from "primevue/select"
 import { computed, ref } from "vue"
 
-import { canEdit, chipsFor, columnsFor, columnValue, departmentOptions, fieldError, formatMoney, hasViaCash, isMigrant, issueFields, issueGroups, issueInfo, toNumber, toPaise } from "../payrollRules.js"
+import { canEdit, chipsFor, columnsFor, columnValue, departmentOptions, fieldError, formatMoney, hasViaCash, isMigrant, issueFields, issueGroups, issueInfo, pfLockReason, toNumber, toPaise } from "../payrollRules.js"
 
 const props = defineProps({
 	step: { type: String, required: true },
@@ -140,6 +141,7 @@ function isEditable(item) {
 function lockReason(row, item) {
 	if (item.key === "canteen_amount" && !Number(row.canteen)) return "Canteen is not ticked on the Employee, so no canteen is cut"
 	if (item.key === "via_cash" && !hasViaCash(row)) return "Via Cash is not ticked on the Employee"
+	if (item.key === "pf" || item.key === "esi") return pfLockReason(props.profiles?.get?.(row.employee))
 	return ""
 }
 

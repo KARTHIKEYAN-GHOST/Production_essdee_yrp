@@ -200,7 +200,6 @@ export function filterRows(rows, { search = "", department = "", view = "all", c
 export const BULK_APPLIERS = {
 	canteen: (row, amount) => (Number(row.canteen) ? { canteen_amount: amount } : null),
 	hostel: (row, amount) => ({ hostel_amount: amount }),
-	pfZero: () => ({ pf: 0, esi: 0 }),
 	advance: (row, amount) => (amount > toNumber(row.advance_balance) || amount > toNumber(row.net_amount) + toNumber(row.advance) ? null : { advance: amount }),
 	advanceFull: (row) => {
 		const amount = Math.min(toNumber(row.advance_balance), toNumber(row.net_amount) + toNumber(row.advance))
@@ -210,7 +209,7 @@ export const BULK_APPLIERS = {
 	other: (_row, amount) => ({ other_deductions: amount }),
 	advanceToBalance: (row) => ({ advance: Math.max(Math.min(toNumber(row.advance_balance), toNumber(row.net_amount) + toNumber(row.advance)), 0) }),
 }
-export const BULK_LABELS = { canteen: "Canteen", hostel: "Hostel", pfZero: "PF & ESI", advance: "Advance", advanceFull: "Advance (full balance)", viaCash: "Via cash", other: "Other deduction", advanceToBalance: "Advance set to balance", approveBank: "Bank accounts approved" }
+export const BULK_LABELS = { canteen: "Canteen", hostel: "Hostel", advance: "Advance", advanceFull: "Advance (full balance)", viaCash: "Via cash", other: "Other deduction", advanceToBalance: "Advance set to balance", approveBank: "Bank accounts approved" }
 
 /** Splits rows into changes and skipped rows; fields the status does not allow skip the row too. */
 export function applyBulk(rows, action, amount, { status, isApprover = false } = {}) {
@@ -248,7 +247,6 @@ export function bulkActionsFor(step, view, status, { isApprover = false, issueTy
 	if (step === "wages" && status === "Draft") {
 		return { actions: amountActions, hint: "" }
 	}
-	if (step === "pf" && status === "PF Pending" && isApprover) return { actions: ["pfZero"], hint: "" }
 	if (step === "deductions" && status === "PF Approved") return { actions: deductionActions, hint: "" }
 	return { actions: [], hint: "" }
 }
@@ -318,7 +316,9 @@ const STEP_COLUMNS = {
 		column("pf", "PF"), column("esi", "ESI"), column("via_cash", "Via cash"), OPTIONAL.welfare_fund, NET,
 	],
 	pf: [
-		column("shift_rate", "Shift rate", { short: "Rate", blankZero: true }), column("shift_count", "Shifts", { kind: "number", blankZero: true }),
+		column("shift_rate", "Shift rate", { short: "Rate", blankZero: true }),
+		column("sd_minimum_wages", "Min wages", { short: "Min", blankZero: true, fromProfile: true, title: "Minimum wages per day, from the Employee; PF is worked out on this" }),
+		column("shift_count", "Shifts", { kind: "number", blankZero: true }),
 		column("payable_days", "PF shifts", { short: "PF sh.", kind: "number", blankZero: true, title: "General shifts; PF is worked out on these" }),
 		column("ot_shifts", "OT shifts", { short: "OT sh.", kind: "number", blankZero: true, title: "Shifts above the PF shifts" }),
 		column("piece_amount", "Piece ₹", { short: "Piece", blankZero: true }), column("salary_amount", "Salary"),
@@ -341,7 +341,7 @@ const VIEW_COLUMNS = {
 	hostel: { keys: ["salary_amount", "hostel_amount", "net_amount"] },
 	migrant: { keys: ["salary_amount", "canteen_amount", "hostel_amount", "net_amount"] },
 	nonmigrant: { keys: ["salary_amount", "canteen_amount", "hostel_amount", "net_amount"] },
-	pf: { keys: ["shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"] },
+	pf: { keys: ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"] },
 	nopf: { keys: ["salary_amount", "sd_uan", "sd_esic", "net_amount"] },
 	advanceBalance: { keys: ["salary_amount", "advance_balance", "advance", "net_amount"], mode: true },
 	viaCash: { keys: ["salary_amount", "via_cash", "net_amount"], mode: true },
@@ -368,9 +368,17 @@ export function columnValue(row, item, profiles) {
 		const profile = profiles?.get?.(row.employee)
 		return profile && item.key in profile ? Boolean(profile[item.key]) : toNumber(row[item.key === "sd_uan" ? "pf" : "esi"]) > 0
 	}
+	if (item.fromProfile) return profiles?.get?.(row.employee)?.[item.key] ?? 0
 	if (item.deducted && !Number(row.canteen)) return 0
 	if (item.key === "ot_shifts") return otShifts(row)
 	return row[item.key]
+}
+
+/** PF and ESI need both UAN and ESIC on the Employee; an unloaded profile is not locked. */
+export function pfLockReason(profile) {
+	if (!profile || (profile.sd_uan && profile.sd_esic)) return ""
+	const missing = [!profile.sd_uan && "UAN", !profile.sd_esic && "ESIC"].filter(Boolean).join(" and ")
+	return `${missing} not set on the Employee, so no PF or ESI`
 }
 
 /** OT shifts: every shift above the general (PF) shifts. */
