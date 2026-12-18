@@ -205,6 +205,7 @@ function open_new_transaction(doctype, values) {
 	frappe.model.with_doctype(doctype, () => {
 		const doc = frappe.model.get_new_doc(doctype);
 		const prepared_item_details = values?.item_details || [];
+		const prepared_correction_item_details = values?.correction_item_details || [];
 		const ignored = new Set(["items", "correction_items", "correction_item_details"]);
 		for (const [fieldname, value] of Object.entries(values || {})) {
 			if (ignored.has(fieldname)) continue;
@@ -215,6 +216,9 @@ function open_new_transaction(doctype, values) {
 			if (frappe.meta.has_field(doctype, fieldname)) {
 				doc[fieldname] = value;
 			}
+		}
+		if (doctype === "YRP Delivery Challan") {
+			doc.correction_item_details = JSON.stringify(prepared_correction_item_details);
 		}
 		if (!doc.posting_date) doc.posting_date = frappe.datetime.nowdate();
 		if (!doc.posting_time) {
@@ -233,6 +237,14 @@ function open_new_transaction(doctype, values) {
 				cur_frm.doc.item_details = JSON.stringify(prepared_item_details);
 				if (cur_frm.itemEditor) {
 					cur_frm.itemEditor.load_data(prepared_item_details);
+				}
+				if (doctype === "YRP Delivery Challan") {
+					cur_frm.clear_table("correction_items");
+					cur_frm.refresh_field("correction_items");
+					cur_frm.doc.correction_item_details = JSON.stringify(prepared_correction_item_details);
+					if (cur_frm.correctionEditor) {
+						cur_frm.correctionEditor.load_data(prepared_correction_item_details);
+					}
 				}
 				cur_frm.dirty();
 			});

@@ -547,8 +547,14 @@ doc_events = {
 		"on_update": "essdee_yrp.finishing_allocation.time_and_action_dates.refresh_allocation_dates",
 	},
 	"SD YRP Lot": {
-		"on_update": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
-		"on_update_after_submit": "essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		"on_update": [
+			"essdee_yrp.planning.ta_conversion.convert_ppo_ta_on_lot_update",
+			"essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		],
+		"on_update_after_submit": [
+			"essdee_yrp.planning.ta_conversion.convert_ppo_ta_on_lot_update",
+			"essdee_yrp.time_and_action.sync.sync_time_and_actions",
+		],
 	},
 	"YRP Work Station": {
 		"before_validate": "essdee_yrp.time_and_action.work_station.validate_default_action_work_station",
@@ -662,7 +668,10 @@ doc_events = {
 			"essdee_yrp.delivery_challan_hooks.before_validate",
 			"essdee_yrp.fabric_store.documents.delivery_challan.validate_location_addresses",
 		],
-		"validate": "essdee_yrp.cutting.movement.validate_movement_required",
+		"validate": [
+			"essdee_yrp.cutting.movement.validate_movement_required",
+			"essdee_yrp.cutting.movement.validate_cpm_delivery_challan_items",
+		],
 		"before_cancel": [
 			"essdee_yrp.cutting.movement.before_cancel",
 			"essdee_yrp.cutting.web_workspace.add_cutting_plan_link_exemption",

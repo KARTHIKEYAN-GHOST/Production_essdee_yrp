@@ -42,8 +42,8 @@ test("a table with nothing pending is never shown as filled", () => {
 
 test("each editable Delivery Challan item table offers the fill quantity toggle", () => {
 	const workspace = source("../src/departments/fabric-store/DeliveryChallanWorkspace.vue")
-	assert.match(workspace, /<label v-if="canEditMatrixBlock\(block\.kind\)" class="delivery-challan-matrix__fill"[^\n]*@update:model-value="fillTable\(section, \$event\)"/)
-	assert.match(workspace, /function fillTable\(section, fill\) \{ setTableQuantities\(section\.items, primaryValues\(section\.group\), fill, setDisplayQuantity\) \}/)
+	assert.match(workspace, /<label v-if="canFillSection\(block\.kind, section\)" class="delivery-challan-matrix__fill"[^\n]*@update:model-value="fillTable\(section, \$event, block\.kind\)"/)
+	assert.match(workspace, /function fillTable\(section, fill, kind = "items"\) \{[\s\S]*?setTableQuantities\(section\.items, primaryValues\(section\.group\), fill,[\s\S]*?canEditCellQuantity\(kind, row\?\.values\?\.\[value\]\)/)
 })
 
 function documentList(props, pushed) {

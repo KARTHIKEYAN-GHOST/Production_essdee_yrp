@@ -54,15 +54,21 @@ def onload(doc, method=None):
 	if not doc.get("cut_panel_movement"):
 		return
 
+	from essdee_yrp.cutting.movement import (
+		mark_cpm_locked_cells,
+		with_missing_work_order_deliverables,
+	)
 	from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
 	from essdee_yrp.secondary_uom.editor import group_items_for_ui
 
+	rows = with_missing_work_order_deliverables(doc)
+	item_details = group_items_for_ui(
+		normalize_item_matrix_row_indexes(rows),
+		"YRP Delivery Challan",
+	)
 	doc.set_onload(
 		"item_details",
-		group_items_for_ui(
-			normalize_item_matrix_row_indexes(doc.get("items") or []),
-			"YRP Delivery Challan",
-		),
+		mark_cpm_locked_cells(item_details, doc.get("cut_panel_movement")),
 	)
 
 
