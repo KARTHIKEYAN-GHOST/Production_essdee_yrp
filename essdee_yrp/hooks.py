@@ -661,7 +661,10 @@ doc_events = {
 			"essdee_yrp.delivery_challan_hooks.before_validate",
 			"essdee_yrp.fabric_store.documents.delivery_challan.validate_location_addresses",
 		],
-		"validate": "essdee_yrp.cutting.movement.validate_movement_required",
+		"validate": [
+			"essdee_yrp.cutting.movement.validate_movement_required",
+			"essdee_yrp.cutting.movement.validate_cpm_delivery_challan_items",
+		],
 		"before_cancel": [
 			"essdee_yrp.cutting.movement.before_cancel",
 			"essdee_yrp.cutting.web_workspace.add_cutting_plan_link_exemption",

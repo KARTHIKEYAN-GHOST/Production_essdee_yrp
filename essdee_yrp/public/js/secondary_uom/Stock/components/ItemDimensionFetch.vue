@@ -35,6 +35,9 @@
                                                min="0"
                                                step="0.001"
                                                :max="get_inline_qty_max(attr)"
+                                               :disabled="Boolean(attr.cpm_locked)"
+                                               :readonly="Boolean(attr.cpm_locked)"
+                                               :title="attr.cpm_locked ? 'Quantity locked by Cut Panel Movement' : ''"
                                                v-model.number="attr.qty"
                                                @input="on_inline_qty_change(attr)">
                                         <span v-else-if="attr.qty">
@@ -112,6 +115,9 @@
                                            min="0"
                                            step="0.001"
                                            :max="get_inline_qty_max(j.values['default'])"
+                                           :disabled="Boolean(j.values['default'].cpm_locked)"
+                                           :readonly="Boolean(j.values['default'].cpm_locked)"
+                                           :title="j.values['default'].cpm_locked ? 'Quantity locked by Cut Panel Movement' : ''"
                                            v-model.number="j.values['default'].qty"
                                            @input="on_inline_qty_change(j.values['default'])">
                                     <span v-else>
@@ -378,7 +384,7 @@ function get_inline_qty_max(value_detail) {
 }
 
 function on_inline_qty_change(value_detail) {
-    if (!value_detail) return;
+    if (!value_detail || value_detail.cpm_locked) return;
     let qty = Number(value_detail.qty || 0);
     const max_value = get_inline_qty_max(value_detail);
     if (qty < 0) qty = 0;

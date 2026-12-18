@@ -19,8 +19,15 @@ from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 	make_dc_completion,
 )
 
+from essdee_yrp.cutting.movement import _json_key
 from essdee_yrp.cutting.movement import _load_movement as _load_return_movement
-from essdee_yrp.cutting.movement import get_grouped_movement_rows, get_panel_key, get_panel_quantities
+from essdee_yrp.cutting.movement import (
+	get_cpm_locked_quantities,
+	get_grouped_movement_rows,
+	get_panel_key,
+	get_panel_quantities,
+	with_missing_work_order_deliverables,
+)
 from essdee_yrp.delivery_challan_hooks import create_return_grn as create_essdee_return_grn
 from essdee_yrp.fabric_store.documents.common import (
 	assert_expected_modified,
@@ -287,12 +294,15 @@ def _special_source_context(doc_or_values) -> dict:
 		for fieldname in SPECIAL_SOURCE_FIELDS
 		if doc_or_values.get(fieldname) not in (None, "", 0, False)
 	]
+	cpm_only = modes == ["cut_panel_movement"]
 	return {
 		"active": bool(modes),
 		"modes": modes,
 		"read_only": bool(modes),
 		# A CPM fixes the moved pieces, not their weight, so the operator records it.
-		"secondary_qty_editable": modes == ["cut_panel_movement"],
+		"secondary_qty_editable": cpm_only,
+		# Non-CPM deliverables (such as folding fabric) remain editable in the same DC.
+		"extra_items_editable": cpm_only,
 	}
 
 
@@ -415,6 +425,52 @@ def _source_row_identity(row) -> tuple:
 		row.get("ref_docname") or "",
 		_canonical_json(row.get("set_combination")),
 	)
+
+
+def _cpm_locked_keys(doc, authoritative_items) -> set[tuple]:
+	cpm_name = doc.get("cut_panel_movement")
+	if cpm_name and frappe.db.exists("SD YRP Cut Panel Movement", cpm_name):
+		return set(get_cpm_locked_quantities(cpm_name))
+	return {
+		(row.get("item_variant"), _json_key(row.get("set_combination")))
+		for row in (authoritative_items or [])
+		if flt(row.get("qty") or row.get("delivered_quantity")) > 0
+	}
+
+
+def merge_cpm_delivery_challan_rows(doc, authoritative, browser_rows) -> list[dict]:
+	"""Lock CPM-filled quantities while allowing edits to extra non-CPM deliverables."""
+
+	expanded = with_missing_work_order_deliverables(doc, authoritative)
+	locked_keys = _cpm_locked_keys(doc, expanded)
+	entered = {}
+	for row in browser_rows or []:
+		entered.setdefault(_source_row_identity(row), []).append(row)
+
+	merged = []
+	for source in expanded or []:
+		row = _row_dict(source)
+		matches = entered.get(_source_row_identity(row)) or []
+		browser = matches.pop(0) if matches else {}
+		variant_combo = (row.get("item_variant"), _json_key(row.get("set_combination")))
+		if variant_combo in locked_keys:
+			if "secondary_qty" in browser:
+				entered_quantities = _apply_browser_quantities({}, browser, "qty")
+				row["secondary_qty"] = entered_quantities["secondary_qty"]
+				if "secondary_quantities" in entered_quantities:
+					row["secondary_quantities"] = entered_quantities["secondary_quantities"]
+		else:
+			_apply_browser_quantities(row, browser, "qty")
+		merged.append(row)
+
+	leftover = [row for matches in entered.values() for row in matches]
+	if any(flt(row.get("qty")) > 0 for row in leftover):
+		frappe.throw(
+			_("The available item rows changed. Refresh the editor and enter the quantities again.")
+		)
+	if any(flt(row.get("secondary_qty")) for row in leftover):
+		frappe.throw(_("Secondary quantity can only be entered on rows prepared by the Cut Panel Movement."))
+	return merged
 
 
 def merge_browser_secondary_quantities(authoritative, browser_rows) -> list[dict]:
@@ -887,12 +943,24 @@ def save_delivery_challan(
 	doc.update(header)
 	if not submitted_update:
 		_validate_and_sync_party_dependencies(doc)
-	if _special_source_context(doc)["active"]:
+	special_source = _special_source_context(doc)
+	if special_source["active"]:
 		# Cutting, finishing, packing, and movement builders own these rows. A
 		# generic web matrix may display them, but it must never rewrite them.
 		items = authoritative_items
 		corrections = authoritative_corrections
-		if _special_source_context(doc)["secondary_qty_editable"] and not submitted_update:
+		if special_source["extra_items_editable"] and not submitted_update:
+			items = merge_cpm_delivery_challan_rows(
+				doc,
+				authoritative_items,
+				_browser_rows(values, corrections=False, fallback_rows=authoritative_items),
+			)
+			corrections = _merge_authoritative_rows(
+				authoritative_corrections,
+				_browser_rows(values, corrections=True, fallback_rows=authoritative_corrections),
+				corrections=True,
+			)
+		elif special_source["secondary_qty_editable"] and not submitted_update:
 			items = merge_browser_secondary_quantities(
 				authoritative_items,
 				_browser_rows(values, corrections=False, fallback_rows=authoritative_items),

@@ -202,3 +202,174 @@ class TestReturnMovementScope(UnitTestCase):
 			)
 			movement.validate_return_movement(transaction("YRP Goods Received Note", is_return=1))
 		grouped.assert_not_called()
+
+
+class TestDeliveryChallanCpmPartialLock(UnitTestCase):
+	"""A DC from a CPM keeps CPM rows locked while allowing extra non-CPM deliverables."""
+
+	def test_overlay_for_dc_keeps_unmatched_work_order_rows_at_zero(self):
+		source_rows = [
+			frappe._dict(
+				item_variant="PANEL-S",
+				qty=10,
+				pending_quantity=10,
+				row_index="0",
+				table_index=0,
+				set_combination={"major_colour": "Wine"},
+				conversion_factor=1,
+			),
+			frappe._dict(
+				item_variant="FOLDING-FABRIC-WINE",
+				qty=25,
+				pending_quantity=25,
+				row_index="1",
+				table_index=1,
+				set_combination={},
+				conversion_factor=1,
+			),
+		]
+		movement_rows = [
+			frappe._dict(
+				item_variant="PANEL-S",
+				qty=8,
+				row_index=0,
+				table_index=0,
+				set_combination={"major_colour": "Wine"},
+			)
+		]
+
+		rows = movement._overlay_source_rows(
+			source_rows,
+			movement_rows,
+			target_doctype="YRP Delivery Challan",
+			keep_unmatched=True,
+		)
+
+		by_variant = {row.item_variant: row for row in rows}
+		self.assertEqual(set(by_variant), {"PANEL-S", "FOLDING-FABRIC-WINE"})
+		self.assertEqual((by_variant["PANEL-S"].qty, by_variant["PANEL-S"].delivered_quantity), (8, 8))
+		self.assertEqual(
+			(by_variant["FOLDING-FABRIC-WINE"].qty, by_variant["FOLDING-FABRIC-WINE"].delivered_quantity),
+			(0, 0),
+		)
+		self.assertEqual(by_variant["FOLDING-FABRIC-WINE"].pending_quantity, 25)
+
+	def test_validate_cpm_dc_accepts_cpm_rows_plus_extra_non_cpm_row(self):
+		doc = transaction(
+			"YRP Delivery Challan",
+			cut_panel_movement="CPM-1",
+			items=[
+				frappe._dict(
+					item_variant="PANEL-S",
+					qty=8,
+					delivered_quantity=8,
+					set_combination={"major_colour": "Wine"},
+				),
+				frappe._dict(
+					item_variant="FOLDING-FABRIC-WINE",
+					qty=12.5,
+					delivered_quantity=12.5,
+					set_combination={},
+				),
+			],
+		)
+		locked = {("PANEL-S", '{"major_colour":"Wine"}'): 8.0}
+		with patch(f"{MODULE}.get_cpm_locked_quantities", return_value=locked):
+			movement.validate_cpm_delivery_challan_items(doc)
+
+	def test_validate_cpm_dc_rejects_cpm_row_qty_change(self):
+		doc = transaction(
+			"YRP Delivery Challan",
+			cut_panel_movement="CPM-1",
+			items=[
+				frappe._dict(
+					item_variant="PANEL-S",
+					qty=5,
+					delivered_quantity=5,
+					set_combination={"major_colour": "Wine"},
+				),
+				frappe._dict(
+					item_variant="FOLDING-FABRIC-WINE",
+					qty=12.5,
+					delivered_quantity=12.5,
+					set_combination={},
+				),
+			],
+		)
+		locked = {("PANEL-S", '{"major_colour":"Wine"}'): 8.0}
+		with (
+			patch(f"{MODULE}.get_cpm_locked_quantities", return_value=locked),
+			self.assertRaisesRegex(frappe.ValidationError, "PANEL-S"),
+		):
+			movement.validate_cpm_delivery_challan_items(doc)
+
+	def test_validate_cpm_dc_rejects_removed_cpm_row(self):
+		doc = transaction(
+			"YRP Delivery Challan",
+			cut_panel_movement="CPM-1",
+			items=[
+				frappe._dict(
+					item_variant="FOLDING-FABRIC-WINE",
+					qty=12.5,
+					delivered_quantity=12.5,
+					set_combination={},
+				),
+			],
+		)
+		locked = {("PANEL-S", '{"major_colour":"Wine"}'): 8.0}
+		with (
+			patch(f"{MODULE}.get_cpm_locked_quantities", return_value=locked),
+			self.assertRaisesRegex(frappe.ValidationError, "PANEL-S"),
+		):
+			movement.validate_cpm_delivery_challan_items(doc)
+
+	def test_mark_cpm_locked_cells_locks_only_cpm_cells(self):
+		panel_s_doc = frappe._dict(
+			name="VEST-Front-Wine-S",
+			variant_of="VEST",
+			attributes=[
+				frappe._dict(attribute="Panel", attribute_value="Front"),
+				frappe._dict(attribute="Colour", attribute_value="Wine"),
+				frappe._dict(attribute="Size", attribute_value="S"),
+			],
+		)
+		item_details = [
+			{
+				"primary_attribute": "Size",
+				"items": [
+					{
+						"name": "VEST",
+						"attributes": {"Panel": "Front", "Colour": "Wine"},
+						"set_combination": {"major_colour": "Wine"},
+						"values": {
+							"S": {"qty": 322},
+							"XS": {"qty": 0},
+						},
+					}
+				],
+			},
+			{
+				"primary_attribute": "",
+				"items": [
+					{
+						"name": "FOLDING FABRIC",
+						"attributes": {"Colour": "Wine"},
+						"set_combination": {},
+						"values": {
+							"default": {"qty": 0},
+						},
+					}
+				],
+			},
+		]
+		locked = {("VEST-Front-Wine-S", '{"major_colour":"Wine"}'): 322.0}
+		with (
+			patch(f"{MODULE}.frappe.db.exists", return_value=True),
+			patch(f"{MODULE}.get_cpm_locked_quantities", return_value=locked),
+			patch(f"{MODULE}.frappe.get_cached_doc", return_value=panel_s_doc),
+		):
+			result = movement.mark_cpm_locked_cells(item_details, "CPM-1")
+
+		self.assertEqual(result[0]["items"][0]["values"]["S"].get("cpm_locked"), 1)
+		self.assertNotIn("cpm_locked", result[0]["items"][0]["values"]["XS"])
+		self.assertNotIn("cpm_locked", result[1]["items"][0]["values"]["default"])
