@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 
 import frappe
 from frappe.model.document import Document
 from frappe.utils import flt
+
+HOUR_KEY_RE = re.compile(r"^[Hh]?([1-9]|1[0-9]|2[0-4])$")
 
 
 def parse_hourly_map(raw) -> dict[str, float]:
@@ -23,11 +26,17 @@ def parse_hourly_map(raw) -> dict[str, float]:
 	for k, v in data.items():
 		if v is None or v == "":
 			continue
+		raw_key = str(k).strip()
+		m = HOUR_KEY_RE.match(raw_key)
+		if not m:
+			continue
 		try:
 			num = float(v)
 		except (ValueError, TypeError):
 			continue
-		cleaned[str(k)] = num
+		if num < 0:
+			frappe.throw(f"Hourly output for H{m.group(1)} cannot be negative.", exc=frappe.ValidationError)
+		cleaned[m.group(1)] = num
 	return cleaned
 
 
@@ -37,8 +46,32 @@ class SDYRPHourlyOperatorEntry(Document):
 		if len(last_ops) > 1:
 			frappe.throw("Only one Last Operation can be selected. Unselect the existing one first.")
 		self._populate_links()
+		self._validate_no_duplicate()
 		self._sync_row_sams()
 		self.compute_metrics()
+
+	def _validate_no_duplicate(self):
+		if not self.entry_date or not self.work_station:
+			return
+		dup_filters: dict[str, object] = {
+			"entry_date": self.entry_date,
+			"work_station": self.work_station,
+		}
+		if self.lot:
+			dup_filters["lot"] = self.lot
+		elif self.work_order:
+			dup_filters["work_order"] = self.work_order
+		else:
+			return
+		if self.name:
+			dup_filters["name"] = ["!=", self.name]
+		existing = frappe.db.get_value("SD YRP Hourly Operator Entry", dup_filters, "name")
+		if existing:
+			frappe.throw(
+				f"An IE Hourly Entry ({existing}) already exists for {self.work_station} / "
+				f"{self.lot or self.work_order} on {self.entry_date}. Please load and update it instead.",
+				exc=frappe.ValidationError,
+			)
 
 	def _sync_row_sams(self):
 		"""Ensure row SAM always comes from the linked Operation Bulletin or Sewing Operation master."""

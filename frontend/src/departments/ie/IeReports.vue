@@ -1,7 +1,7 @@
 <template>
-	<IeWorkspaceShell title="IE Reports" section="reports">
+	<IeWorkspaceShell v-slot="{ capabilities }" title="IE Reports" section="reports">
 		<ReportWorkspace
-			:reports="REPORT_TABS"
+			:reports="permittedTabs(capabilities)"
 			label="IE reports"
 			query-key="tab"
 			storage-key="ie"
@@ -299,18 +299,18 @@
 						<tfoot v-if="filteredDailyRows.length">
 							<tr>
 								<td colspan="5">Grand Total ({{ filteredDailyRows.length }} rows)</td>
-								<td class="num">{{ data.summary.rated_mandays }} / {{ data.summary.zero_rate_mandays }}</td>
-								<td class="num">{{ fmtInt(data.summary.total_output) }}</td>
+								<td class="num">{{ filteredDailySummary.rated_mandays }} / {{ filteredDailySummary.zero_rate_mandays }}</td>
+								<td class="num">{{ fmtInt(filteredDailySummary.total_output) }}</td>
 								<td class="num">-</td>
-								<td class="num">{{ data.summary.gross_eff_percent }}%</td>
-								<td class="num">{{ data.summary.npt_percent }}%</td>
-								<td class="num">{{ data.summary.net_eff_percent }}%</td>
-								<td class="num">{{ fmtCur(data.summary.total_wages) }}</td>
-								<td class="num">₹{{ data.summary.cost_per_pc_with_oh }}</td>
-								<td class="num">₹{{ data.summary.avg_budget_per_pc }}</td>
+								<td class="num">{{ filteredDailySummary.gross_eff_percent }}%</td>
+								<td class="num">{{ filteredDailySummary.npt_percent }}%</td>
+								<td class="num">{{ filteredDailySummary.net_eff_percent }}%</td>
+								<td class="num">{{ fmtCur(filteredDailySummary.total_wages) }}</td>
+								<td class="num">₹{{ filteredDailySummary.cost_per_pc_with_oh }}</td>
+								<td class="num">₹{{ filteredDailySummary.avg_budget_per_pc }}</td>
 								<td class="num">
-									<span class="ie-pnl-chip" :class="data.summary.total_pnl >= 0 ? 'ie-pnl-chip--pos' : 'ie-pnl-chip--neg'">
-										{{ fmtSignedCur(data.summary.total_pnl) }}
+									<span class="ie-pnl-chip" :class="filteredDailySummary.total_pnl >= 0 ? 'ie-pnl-chip--pos' : 'ie-pnl-chip--neg'">
+										{{ fmtSignedCur(filteredDailySummary.total_pnl) }}
 									</span>
 								</td>
 							</tr>
@@ -1056,12 +1056,13 @@
 import { computed, onMounted, ref, watch } from "vue"
 import { useRoute } from "vue-router"
 
-import { getIeReferenceOptions, runIeReport } from "../../api/ie.js"
+import { runIeReport } from "../../api/ie.js"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
 import ReportWorkspace from "../../components/reports/ReportWorkspace.vue"
 import { chooseReport, readRememberedReport } from "../../components/reports/reportWorkspace.js"
+import { monthStartLocalIso, shiftLocalIsoDate, todayLocalIso } from "./ieHelpers.js"
 import IeReportVisuals from "./IeReportVisuals.vue"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
@@ -1096,13 +1097,18 @@ const REPORT_TABS = [
 const route = useRoute()
 const remembered = ref(readRememberedReport("ie"))
 const activeKey = computed(() => chooseReport(REPORT_TABS, route.query?.tab, remembered.value))
-const refs = ref({ suppliers: [], workstations: [], items: [] })
 const loading = ref(false)
 const errorMsg = ref("")
 const data = ref(null)
 const activePreset = ref("30d")
 const statusFilter = ref("all")
 const filtersOpen = ref(true)
+
+function permittedTabs(capabilities) {
+	const reports = capabilities?.reports
+	if (!reports) return REPORT_TABS
+	return REPORT_TABS.filter((tab) => reports[tab.value]?.can_read)
+}
 
 const activeFilterChips = computed(() => {
 	const chips = []
@@ -1130,30 +1136,21 @@ function clearExtraFilters() {
 	loadReport()
 }
 
-const today = new Date()
-const thirtyAgo = new Date(today.getTime() - 30 * 86400000)
-
-function toIsoDate(d) {
-	return d.toISOString().slice(0, 10)
-}
-
 function applyDatePreset(key) {
 	activePreset.value = key
 	const now = new Date()
-	let from = new Date(now)
+	let fromStr = shiftLocalIsoDate(-30, now)
 	if (key === "today") {
-		from = new Date(now)
+		fromStr = todayLocalIso()
 	} else if (key === "7d") {
-		from = new Date(now.getTime() - 6 * 86400000)
+		fromStr = shiftLocalIsoDate(-6, now)
 	} else if (key === "14d") {
-		from = new Date(now.getTime() - 13 * 86400000)
+		fromStr = shiftLocalIsoDate(-13, now)
 	} else if (key === "month") {
-		from = new Date(now.getFullYear(), now.getMonth(), 1)
-	} else {
-		from = new Date(now.getTime() - 30 * 86400000)
+		fromStr = monthStartLocalIso(now)
 	}
-	filters.value.from_date = toIsoDate(from)
-	filters.value.to_date = toIsoDate(now)
+	filters.value.from_date = fromStr
+	filters.value.to_date = todayLocalIso()
 	loadReport()
 }
 
@@ -1175,9 +1172,60 @@ const filteredDailyRows = computed(() => {
 	return rows.filter((r) => cadreRowCls(r) === `ie-row--${statusFilter.value}`)
 })
 
+const filteredDailySummary = computed(() => {
+	const rows = filteredDailyRows.value
+	if (!rows.length) {
+		return {
+			rated_mandays: 0,
+			zero_rate_mandays: 0,
+			total_output: 0,
+			gross_eff_percent: 0,
+			npt_percent: 0,
+			net_eff_percent: 0,
+			total_wages: 0,
+			cost_per_pc_with_oh: 0,
+			avg_budget_per_pc: 0,
+			total_pnl: 0,
+		}
+	}
+	let ratedMd = 0
+	let zeroMd = 0
+	let out = 0
+	let avail = 0
+	let npt = 0
+	let earned = 0
+	let wages = 0
+	let totalCost = 0
+	let budgetVal = 0
+	for (const r of rows) {
+		ratedMd += Number(r.rated_mandays || 0)
+		zeroMd += Number(r.zero_rate_mandays || 0)
+		out += Number(r.output || 0)
+		avail += Number(r.avail_mins || 0)
+		npt += Number(r.npt_mins || 0)
+		earned += Number(r.earned_mins || 0)
+		wages += Number(r.wages || 0)
+		totalCost += Number(r.total_cost || 0)
+		budgetVal += Number(r.budget_value || 0)
+	}
+	const onStd = Math.max(avail - npt, 0)
+	return {
+		rated_mandays: Number(ratedMd.toFixed(2)),
+		zero_rate_mandays: Number(zeroMd.toFixed(2)),
+		total_output: Math.round(out),
+		gross_eff_percent: avail > 0 ? Number(((earned / avail) * 100).toFixed(1)) : 0,
+		npt_percent: avail > 0 ? Number(((npt / avail) * 100).toFixed(2)) : 0,
+		net_eff_percent: onStd > 0 ? Number(((earned / onStd) * 100).toFixed(1)) : 0,
+		total_wages: Number(wages.toFixed(2)),
+		cost_per_pc_with_oh: out > 0 ? Number((totalCost / out).toFixed(2)) : 0,
+		avg_budget_per_pc: out > 0 ? Number((budgetVal / out).toFixed(2)) : 0,
+		total_pnl: Number((budgetVal - totalCost).toFixed(2)),
+	}
+})
+
 const filters = ref({
-	from_date: thirtyAgo.toISOString().slice(0, 10),
-	to_date: today.toISOString().slice(0, 10),
+	from_date: shiftLocalIsoDate(-30),
+	to_date: todayLocalIso(),
 	supplier: "",
 	work_station: "",
 	lot: "",
@@ -1366,33 +1414,81 @@ async function loadReport() {
 	}
 }
 
-function exportCsv() {
-	if (!data.value) return
-	const rows =
-		data.value.rows ||
-		data.value.by_employee ||
-		data.value.by_checker ||
-		data.value.by_line ||
-		data.value.by_issue ||
-		data.value.overall ||
-		data.value.by_workstation ||
-		[]
-	if (!rows.length) return
-	const cols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== "object")
-	const csv = [
-		cols.join(","),
-		...rows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(",")),
-	].join("\n")
-	const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
-	const a = document.createElement("a")
-	a.href = URL.createObjectURL(blob)
-	a.download = `ie-${activeKey.value}-${filters.value.from_date}-to-${filters.value.to_date}.csv`
-	a.click()
+function escapeCsvCell(val) {
+	if (val === null || val === undefined) return '""'
+	let text = String(val)
+	// Prevent spreadsheet formula injection (CSV / DDE injection)
+	if (/^[=+\-@\t\r]/.test(text)) {
+		text = `'${text}`
+	}
+	return `"${text.replace(/"/g, '""')}"`
 }
 
-onMounted(async () => {
-	refs.value = (await getIeReferenceOptions()) || { suppliers: [], workstations: [], items: [] }
-	await loadReport()
+function getExportRows() {
+	if (!data.value) return []
+	switch (activeKey.value) {
+		case "daily_cadre":
+			return filteredDailyRows.value
+		case "weekly_dashboard":
+			return data.value.by_line || []
+		case "wo_target_vs_actual":
+		case "article_cost_analysis":
+			return data.value.rows || []
+		case "monthly_summary":
+			return data.value.overall || []
+		case "npt_analytics":
+			return data.value.by_issue || []
+		case "hourly_production": {
+			const maxH = Number(data.value.max_hours || 8)
+			return (data.value.rows || []).map((r) => {
+				const flat = {
+					date: r.date,
+					work_station: r.work_station,
+					supervisor: r.supervisor,
+					lot: r.lot,
+					item: r.item,
+				}
+				for (let h = 1; h <= maxH; h++) {
+					flat[`H${h}`] = r.hourly?.[String(h)] ?? ""
+				}
+				flat.line_output = r.line_output
+				flat.checking_output = r.checking_output
+				flat.avail_mins = r.avail_mins
+				flat.earned_mins = r.earned_mins
+				flat.eff_percent = r.eff_percent
+				return flat
+			})
+		}
+		case "operator_performance":
+			return data.value.by_employee || []
+		case "checker_performance":
+			return data.value.by_checker || []
+		case "workstation_unit_audit":
+			return data.value.by_workstation || []
+		default:
+			return data.value.rows || []
+	}
+}
+
+function exportCsv() {
+	const rows = getExportRows()
+	if (!rows.length) return
+	const cols = Object.keys(rows[0]).filter((k) => rows[0][k] === null || typeof rows[0][k] !== "object")
+	const csv = [
+		cols.map(escapeCsvCell).join(","),
+		...rows.map((r) => cols.map((c) => escapeCsvCell(r[c])).join(",")),
+	].join("\r\n")
+	const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" })
+	const url = URL.createObjectURL(blob)
+	const a = document.createElement("a")
+	a.href = url
+	a.download = `ie-${activeKey.value}-${filters.value.from_date}-to-${filters.value.to_date}.csv`
+	a.click()
+	setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+onMounted(() => {
+	loadReport()
 })
 </script>
 

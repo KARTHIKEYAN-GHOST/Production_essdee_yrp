@@ -167,6 +167,14 @@
 	background: color-mix(in srgb, #0d9488 14%, transparent);
 	color: #0f766e;
 }
+:root.erp-dark .ie-badge--purple {
+	background: color-mix(in srgb, #a78bfa 20%, transparent);
+	color: #d8b4fe;
+}
+:root.erp-dark .ie-badge--teal {
+	background: color-mix(in srgb, #2dd4bf 20%, transparent);
+	color: #5eead4;
+}
 
 .ie-table tbody tr.ie-row--bad td {
 	background: color-mix(in srgb, var(--erp-danger) 6%, transparent);
@@ -1014,8 +1022,8 @@
 	z-index: 400;
 	padding: 10px 16px;
 	border-radius: 9px;
-	background: var(--erp-neutral-950);
-	color: #fff;
+	background: var(--erp-text);
+	color: var(--erp-surface);
 	font-size: 13px;
 	font-weight: 500;
 	box-shadow: var(--erp-shadow-lg);

@@ -2,9 +2,9 @@ import { workspaceReportTarget } from "../../components/common/workspaceSearch.j
 import { isOutsideLayout, isWorkspaceInLayout, lockedDepartment } from "../../router/departmentLock.js"
 import { canOpenList } from "../../router/listPermission.js"
 import { accountsLauncherItems, accountsReportTabs } from "../accounts/accountsViews.js"
-import { cutPanelReportTabs, cuttingReportTabs, finishingReportTabs, hrReportTabs, merchReportTabs, qualityReportTabs, salesReportTabs, sewingReportTabs, storeReportTabs } from "../departmentReports.js"
+import { cutPanelReportTabs, cuttingReportTabs, finishingReportTabs, hrReportTabs, ieReportTabs, merchReportTabs, qualityReportTabs, salesReportTabs, sewingReportTabs, storeReportTabs } from "../departmentReports.js"
 import { ACCESSORY_STORE_WORKSPACE_KEYS, FABRIC_STORE_WORKSPACE_KEYS, storeSections, visibleStoreWorkspaces } from "../fabric-store/storeWorkspaces.js"
-import { CUT_PANEL_STORE_WORKSPACES, CUTTING_WORKSPACES, FINISHING_WORKSPACES, HR_WORKSPACES, SALES_WORKSPACES, SEWING_WORKSPACES } from "../launcherCards.js"
+import { CUT_PANEL_STORE_WORKSPACES, CUTTING_WORKSPACES, FINISHING_WORKSPACES, HR_WORKSPACES, IE_WORKSPACES, SALES_WORKSPACES, SEWING_WORKSPACES } from "../launcherCards.js"
 import { merchPdLauncherItems } from "../merch-pd/merchPdViews.js"
 import { merchPurchaseLauncherItems } from "../merch-purchase/merchPurchaseViews.js"
 import { merchLauncherItems } from "../merch/merchViews.js"
@@ -48,6 +48,7 @@ export const DEPARTMENT_CARD_SOURCES = {
 	"cut-panel-store": (all) => ({ cards: readable(CUT_PANEL_STORE_WORKSPACES, all.cut_panel_store?.sections), reports: cutPanelReportTabs(all.cut_panel_store?.sections?.reports?.reports) }),
 	"accessory-store": storeDepartment("/accessory-store", ACCESSORY_STORE_WORKSPACE_KEYS, ["stock_balance"]),
 	sewing: (all) => ({ cards: readable(SEWING_WORKSPACES, all.sewing?.sections), reports: sewingReportTabs(all.sewing?.reports), reportQueryKey: "tab" }),
+	ie: (all) => ({ cards: readable(IE_WORKSPACES, all.ie?.sections), reports: ieReportTabs(all.ie?.reports), reportQueryKey: "tab" }),
 	finishing: (all) => ({ cards: readable(FINISHING_WORKSPACES, all.finishing?.sections), reports: finishingReportTabs(all.finishing?.sections?.reports?.reports) }),
 	quality: (all) => ({ cards: readable(qualityLauncherItems(), all.quality?.sections), reports: qualityReportTabs(all.quality?.reports) }),
 	merch: merchDepartment(merchLauncherItems, "merch", "merch"),

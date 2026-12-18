@@ -1,5 +1,5 @@
 <template>
-	<IeWorkspaceShell v-if="!reportCards" title="IE">
+	<IeWorkspaceShell v-if="!reportCards" v-slot="{ capabilities }" title="IE">
 		<header class="ie-header">
 			<div class="ie-header__lead">
 				<InlinePageNavigation />
@@ -11,7 +11,7 @@
 					</p>
 				</div>
 			</div>
-			<div class="ie-header__actions">
+			<div v-if="capabilities?.can_configure_workstations" class="ie-header__actions">
 				<button type="button" class="ie-btn ie-btn--soft" @click="openWsModal">
 					<i class="pi pi-sliders-h"></i>
 					Workstation HR Setup
@@ -19,9 +19,9 @@
 			</div>
 		</header>
 
-		<div class="ie-card-grid">
+		<div v-if="visibleCards(capabilities).length" class="ie-card-grid">
 			<RouterLink
-				v-for="card in cards"
+				v-for="card in visibleCards(capabilities)"
 				:key="card.key"
 				:to="card.to"
 				class="ie-launcher-card"
@@ -30,8 +30,8 @@
 					<span class="ie-launcher-card__icon">
 						<i :class="card.icon"></i>
 					</span>
-					<span v-if="counts[card.key] !== undefined" class="ie-badge ie-badge--accent">
-						{{ counts[card.key] }} {{ card.countLabel }}
+					<span v-if="capabilities?.counts?.[card.key] !== undefined" class="ie-badge ie-badge--accent">
+						{{ capabilities.counts[card.key] }} {{ card.countLabel }}
 					</span>
 				</div>
 				<h3>{{ card.label }}</h3>
@@ -40,6 +40,9 @@
 					Open workspace <i class="pi pi-arrow-right"></i>
 				</span>
 			</RouterLink>
+		</div>
+		<div v-else class="ie-alert ie-alert--warn">
+			You do not have permission to open any Sewing IE workspaces. Contact your System Manager for IE User / IE Manager access.
 		</div>
 
 		<!-- Workstation HR Mapping Modal -->
@@ -103,17 +106,16 @@
 			</div>
 		</div>
 
-		<div v-if="toast" class="ie-toast">{{ toast }}</div>
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
-import { computed, inject, onMounted, ref } from "vue"
+import { useToast } from "primevue/usetoast"
+import { computed, inject, ref } from "vue"
 import { RouterLink } from "vue-router"
 
 import {
 	getHrWorkstationOptions,
-	getIeCapabilities,
 	getIeReferenceOptions,
 	updateWorkstationIeConfig,
 } from "../../api/ie.js"
@@ -134,14 +136,19 @@ const COUNT_LABELS = {
 const cards = IE_WORKSPACES.map((c) => ({ ...c, countLabel: COUNT_LABELS[c.key] || "" }))
 const reportCards = inject(workspaceCardsSinkKey, null)
 if (reportCards) reportCards(cards)
-const counts = ref({})
+
+const primeToast = useToast()
 const wsModalOpen = ref(false)
 const wsLoading = ref(false)
 const wsError = ref("")
 const wsRows = ref([])
 const hrOptions = ref({ branches: [], departments: [], supervisors: [] })
 const savingWs = ref("")
-const toast = ref("")
+
+function visibleCards(capabilities) {
+	const sections = capabilities?.sections || {}
+	return cards.filter((card) => sections[card.key]?.can_read)
+}
 
 const supervisorOptions = computed(() =>
 	(hrOptions.value.supervisors || []).map((s) => ({
@@ -150,11 +157,8 @@ const supervisorOptions = computed(() =>
 	}))
 )
 
-function showToast(msg) {
-	toast.value = msg
-	setTimeout(() => {
-		if (toast.value === msg) toast.value = ""
-	}, 2600)
+function showToast(msg, severity = "success") {
+	primeToast.add({ severity, summary: msg, life: 2600 })
 }
 
 async function openWsModal() {
@@ -197,16 +201,6 @@ async function saveWs(ws) {
 		savingWs.value = ""
 	}
 }
-
-onMounted(async () => {
-	if (reportCards) return
-	try {
-		const caps = await getIeCapabilities()
-		counts.value = caps?.counts || {}
-	} catch {
-		// keep launcher accessible
-	}
-})
 </script>
 
 <style scoped>

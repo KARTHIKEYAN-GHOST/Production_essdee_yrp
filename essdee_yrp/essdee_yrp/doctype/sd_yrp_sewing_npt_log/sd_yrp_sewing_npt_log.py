@@ -8,7 +8,7 @@ from frappe.utils import flt, get_time
 
 
 def _time_to_minutes(val) -> float | None:
-	if not val:
+	if val is None or val == "":
 		return None
 	if isinstance(val, datetime.timedelta):
 		return val.total_seconds() / 60.0
@@ -104,7 +104,7 @@ class SDYRPSewingNPTLog(Document):
 					)
 					if flt(price) > 0:
 						self.budget_cost = flt(price)
-		if self.item and not flt(self.sam):
+		if self.item and (not flt(self.sam) or not flt(self.budget_cost)):
 			ob = frappe.db.get_value(
 				"SD YRP Operation Bulletin",
 				{"item": self.item, "is_active": 1},
@@ -134,9 +134,16 @@ class SDYRPSewingNPTLog(Document):
 		self.duration_minutes = dur
 		self.lost_minutes = round(dur * ops, 2)
 
-		if self.attend_time:
-			self.response_minutes = _diff_minutes(self.breakdown_time, self.attend_time)
-			self.repair_minutes = _diff_minutes(self.attend_time, self.solved_time)
+		if self.attend_time is not None and self.attend_time != "":
+			resp = _diff_minutes(self.breakdown_time, self.attend_time)
+			rep = _diff_minutes(self.attend_time, self.solved_time)
+			if dur > 0 and (resp > dur + 0.01 or rep > dur + 0.01 or abs((resp + rep) - dur) > 0.5):
+				frappe.throw(
+					"Attend Time must fall between Breakdown Time and Solved Time.",
+					exc=frappe.ValidationError,
+				)
+			self.response_minutes = resp
+			self.repair_minutes = rep
 		else:
 			self.response_minutes = 0.0
 			self.repair_minutes = dur

@@ -1,5 +1,5 @@
 <template>
-	<IeWorkspaceShell title="Line Allocation" section="line_allocation">
+	<IeWorkspaceShell v-slot="{ capability }" title="Line Allocation" section="line_allocation">
 		<header class="ie-header">
 			<div class="ie-header__lead">
 				<InlinePageNavigation />
@@ -11,7 +11,7 @@
 					</p>
 				</div>
 			</div>
-			<div class="ie-header__actions">
+			<div v-if="capability?.can_write || capability?.can_create" class="ie-header__actions">
 				<button type="button" class="ie-btn" :disabled="saving" @click="copyConfirmOpen = true">
 					<i class="pi pi-copy"></i> Copy Previous Day
 				</button>
@@ -25,20 +25,20 @@
 		<div class="ie-toolbar">
 			<div class="ie-field" style="min-width:170px;">
 				<DateField
-					v-model="selectedDate"
+					:model-value="selectedDate"
 					label="Date"
-					@update:model-value="loadBoard"
+					@update:model-value="onDateChange"
 				/>
 			</div>
 			<div class="ie-field" style="min-width:230px;">
 				<LinkField
-					v-model="selectedSupplier"
+					:model-value="selectedSupplier"
 					doctype="Supplier"
 					label="Sewing Unit"
 					placeholder="Search Sewing Unit..."
 					:filters="{ is_company_location: 1 }"
 					:show-open-button="false"
-					@update:model-value="loadBoard"
+					@update:model-value="onSupplierChange"
 				/>
 			</div>
 			<div style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -247,6 +247,7 @@
 					<button type="button" class="ie-btn ie-btn--sm" @click="moveModal.open = false">Close</button>
 				</div>
 				<div class="ie-modal__body">
+					<div v-if="moveModal.error" class="ie-alert ie-alert--danger">{{ moveModal.error }}</div>
 					<p style="margin:0;font-size:13px;color:var(--erp-text-muted);">
 						Currently on <strong>{{ moveModal.currentLine }}</strong>. Pick destination line and transfer time — employee moves immediately.
 					</p>
@@ -296,11 +297,11 @@
 			</div>
 		</div>
 
-		<div v-if="toast" class="ie-toast">{{ toast }}</div>
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import { useToast } from "primevue/usetoast"
 import { computed, onMounted, ref } from "vue"
 
 import {
@@ -311,12 +312,17 @@ import {
 } from "../../api/ie.js"
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
-import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
 import TimeField from "../../components/common/TimeField.vue"
+import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
+import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
 
-const selectedDate = ref(new Date().toISOString().slice(0, 10))
+const primeToast = useToast()
+const confirmAction = useActionConfirmation()
+
+const selectedDate = ref(todayLocalIso())
 const suppliers = ref([])
 const selectedSupplier = ref("")
 const board = ref({ workstations: [], employees: [], allocations: [], hr_branch: "", hr_department: "" })
@@ -326,7 +332,7 @@ const saving = ref(false)
 const dirty = ref(false)
 const copyConfirmOpen = ref(false)
 const errorMsg = ref("")
-const toast = ref("")
+let boardLoadSeq = 0
 
 const searchQuery = ref("")
 const roleFilter = ref("All")
@@ -342,6 +348,7 @@ const moveModal = ref({
 	currentLine: "",
 	targetLine: "",
 	fromTime: "14:00:00",
+	error: "",
 })
 
 const workstationOptions = computed(() => (board.value.workstations || []).map((w) => w.name))
@@ -350,19 +357,21 @@ const moveTargetOptions = computed(() =>
 )
 
 const employees = computed(() => board.value.employees || [])
-const empRateMap = computed(() => {
+const empHasRateMap = computed(() => {
 	const m = {}
-	for (const e of employees.value) m[e.name] = Number(e.sd_shift_rate || 0)
+	for (const e of employees.value) {
+		m[e.name] = e.has_shift_rate !== undefined ? Boolean(e.has_shift_rate) : Number(e.sd_shift_rate || 0) > 0
+	}
 	return m
 })
 
 function isZeroRate(empId) {
-	return empId in empRateMap.value && empRateMap.value[empId] <= 0
+	return empId in empHasRateMap.value && !empHasRateMap.value[empId]
 }
 
 const allocatedEmpSet = computed(() => new Set(segments.value.map((s) => s.employee)))
 const allocatedUniqueCount = computed(() => allocatedEmpSet.value.size)
-const zeroRateCount = computed(() => employees.value.filter((e) => Number(e.sd_shift_rate || 0) <= 0).length)
+const zeroRateCount = computed(() => employees.value.filter((e) => !empHasRateMap.value[e.name]).length)
 
 const unallocatedEmployees = computed(() =>
 	employees.value.filter((e) => !allocatedEmpSet.value.has(e.name))
@@ -371,7 +380,7 @@ const unallocatedEmployees = computed(() =>
 const filteredPool = computed(() => {
 	const q = searchQuery.value.trim().toLowerCase()
 	return unallocatedEmployees.value.filter((e) => {
-		if (roleFilter.value !== "All" && (e.designation || "").toUpperCase() !== roleFilter.value) return false
+		if (roleFilter.value !== "All" && !(e.designation || "").toUpperCase().includes(roleFilter.value)) return false
 		if (!q) return true
 		return `${e.employee_name} ${e.name} ${e.manpower_agent || ""} ${e.designation || ""}`.toLowerCase().includes(q)
 	})
@@ -444,11 +453,39 @@ function fmtDate(v) {
 	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
 }
 
-function showToast(msg) {
-	toast.value = msg
-	setTimeout(() => {
-		if (toast.value === msg) toast.value = ""
-	}, 2600)
+function showToast(msg, severity = "success") {
+	primeToast.add({ severity, summary: msg, life: 2600 })
+}
+
+function confirmDiscardIfDirty(onProceed) {
+	if (!dirty.value) {
+		onProceed()
+		return
+	}
+	confirmAction({
+		header: "Discard Unsaved Allocation Changes?",
+		message: "You have unsaved line assignment changes. Switching Date or Sewing Unit will discard them.",
+		acceptLabel: "Discard Changes",
+		rejectLabel: "Stay Here",
+		acceptSeverity: "danger",
+		accept: onProceed,
+	})
+}
+
+function onDateChange(val) {
+	if (val === selectedDate.value) return
+	confirmDiscardIfDirty(() => {
+		selectedDate.value = val
+		loadBoard()
+	})
+}
+
+function onSupplierChange(val) {
+	if (val === selectedSupplier.value) return
+	confirmDiscardIfDirty(() => {
+		selectedSupplier.value = val
+		loadBoard()
+	})
 }
 
 function quickAssign(emp, line) {
@@ -500,16 +537,24 @@ function openMoveModal(member, currentLine) {
 		currentLine,
 		targetLine: others[0]?.name || "",
 		fromTime: "14:00:00",
+		error: "",
 	}
 }
 
 function confirmMove() {
 	const m = moveModal.value
 	const hhmm = String(m.fromTime || "").slice(0, 5)
+	m.error = ""
 	if (!m.targetLine || !hhmm) return
-	segments.value = segments.value.filter(
-		(s) => !(s.employee === m.employee && String(s.from_time || "").slice(0, 5) === hhmm)
-	)
+	const existingSegs = sortedEmployeeSegments(m.employee)
+	const lastTimed = [...existingSegs].reverse().find((s) => Boolean(s.from_time))
+	if (lastTimed) {
+		const prevTime = String(lastTimed.from_time).slice(0, 5)
+		if (hhmm <= prevTime) {
+			m.error = `Transfer time (${hhmm}) must be after previous transfer time (${prevTime}).`
+			return
+		}
+	}
 	segments.value.push({
 		employee: m.employee,
 		employee_name: m.employee_name,
@@ -532,10 +577,12 @@ function undoTransfer(tr) {
 
 async function loadBoard() {
 	if (!selectedDate.value) return
+	const seq = ++boardLoadSeq
 	loading.value = true
 	errorMsg.value = ""
 	try {
 		const res = await getLineAllocationBoard(selectedDate.value, selectedSupplier.value)
+		if (seq !== boardLoadSeq) return
 		board.value = res || { workstations: [], employees: [], allocations: [] }
 		if (!selectedSupplier.value && res?.supplier) selectedSupplier.value = res.supplier
 		segments.value = (res?.allocations || []).map((a) => ({ ...a }))
@@ -543,9 +590,9 @@ async function loadBoard() {
 		selectedPoolIds.value = []
 		dirty.value = false
 	} catch (e) {
-		errorMsg.value = e?.message || "Failed to load Line Allocation board"
+		if (seq === boardLoadSeq) errorMsg.value = e?.message || "Failed to load Line Allocation board"
 	} finally {
-		loading.value = false
+		if (seq === boardLoadSeq) loading.value = false
 	}
 }
 
@@ -589,10 +636,15 @@ async function confirmCopyYesterday() {
 }
 
 onMounted(async () => {
-	const refs = await getIeReferenceOptions()
-	suppliers.value = refs?.suppliers || []
-	selectedSupplier.value = refs?.workstations?.[0]?.warehouse || suppliers.value[0] || ""
-	await loadBoard()
+	try {
+		const refs = await getIeReferenceOptions()
+		suppliers.value = refs?.suppliers || []
+		selectedSupplier.value = refs?.workstations?.[0]?.warehouse || suppliers.value[0] || ""
+		await loadBoard()
+	} catch (e) {
+		loading.value = false
+		errorMsg.value = e?.message || "Failed to initialize Line Allocation."
+	}
 })
 </script>
 

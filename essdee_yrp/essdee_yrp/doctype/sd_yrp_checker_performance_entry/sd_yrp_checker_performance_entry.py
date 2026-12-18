@@ -7,8 +7,30 @@ from frappe.utils import flt
 
 class SDYRPCheckerPerformanceEntry(Document):
 	def validate(self):
+		self._validate_no_duplicate()
 		self._populate_links()
 		self.compute_metrics()
+
+	def _validate_no_duplicate(self):
+		if not self.entry_date or not self.supplier:
+			return
+		dup_filters: dict[str, object] = {
+			"entry_date": self.entry_date,
+			"supplier": self.supplier,
+		}
+		if self.work_station:
+			dup_filters["work_station"] = self.work_station
+		else:
+			dup_filters["work_station"] = ["in", ["", None]]
+		if self.name:
+			dup_filters["name"] = ["!=", self.name]
+		existing = frappe.db.get_value("SD YRP Checker Performance Entry", dup_filters, "name")
+		if existing:
+			frappe.throw(
+				f"A Checker Performance Entry ({existing}) already exists for {self.supplier} on "
+				f"{self.entry_date}. Please load and update it instead.",
+				exc=frappe.ValidationError,
+			)
 
 	def _populate_links(self):
 		for row in self.entries or []:
@@ -62,14 +84,19 @@ class SDYRPCheckerPerformanceEntry(Document):
 			target_qty = hours * target_per_hr
 			row.efficiency_percent = round((total_checked / target_qty) * 100.0, 2) if target_qty > 0 else 0.0
 
-			aql_total = int(row.aql_total_qty or 0)
-			aql_pass = int(row.aql_pass_qty or 0)
-			aql_fail = int(row.aql_fail_qty or 0)
+			aql_total = max(int(row.aql_total_qty or 0), 0)
+			aql_pass = max(int(row.aql_pass_qty or 0), 0)
+			aql_fail = max(int(row.aql_fail_qty or 0), 0)
 			if aql_total <= 0 and (aql_pass > 0 or aql_fail > 0):
 				aql_total = aql_pass + aql_fail
-				row.aql_total_qty = aql_total
-			elif aql_total > 0 and aql_fail <= 0 and aql_pass <= aql_total:
-				row.aql_fail_qty = max(aql_total - aql_pass, 0)
+			elif aql_total > 0 and aql_pass > aql_total:
+				frappe.throw(
+					f"AQL Pass Qty ({aql_pass}) cannot exceed AQL Total Qty ({aql_total}) for checker {row.checker_name or row.checker}.",
+					exc=frappe.ValidationError,
+				)
+			row.aql_total_qty = aql_total
+			row.aql_pass_qty = aql_pass
+			row.aql_fail_qty = max(aql_total - aql_pass, 0) if aql_total > 0 else 0
 
 			row.quality_performance_percent = (
 				round((aql_pass / aql_total) * 100.0, 2) if aql_total > 0 else 0.0

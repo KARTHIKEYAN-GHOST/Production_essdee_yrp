@@ -1,5 +1,5 @@
 <template>
-	<IeWorkspaceShell title="IE Hourly Entry" section="hourly">
+	<IeWorkspaceShell v-slot="{ capabilities, capability }" title="IE Hourly Entry" section="hourly">
 		<header class="ie-header">
 			<div class="ie-header__lead">
 				<InlinePageNavigation />
@@ -79,7 +79,13 @@
 				<button type="button" class="ie-btn" @click="addHourColumn">
 					<i class="pi pi-plus"></i> Add Hour (H{{ opForm.max_hours + 1 }})
 				</button>
-				<button type="button" class="ie-btn ie-btn--primary" :disabled="saving" @click="saveOpEntry">
+				<button
+					v-if="opForm.name ? capability?.can_write : capability?.can_create"
+					type="button"
+					class="ie-btn ie-btn--primary"
+					:disabled="saving"
+					@click="saveOpEntry"
+				>
 					<i class="pi pi-check"></i> {{ saving ? 'Saving...' : 'Save Detail' }}
 				</button>
 			</div>
@@ -108,6 +114,7 @@
 				</div>
 			</div>
 
+			<div v-if="hrWarning" class="ie-alert ie-alert--warn">{{ hrWarning }}</div>
 			<div v-if="errorMsg" class="ie-alert ie-alert--danger">{{ errorMsg }}</div>
 
 			<!-- Operator Hourly Matrix -->
@@ -262,11 +269,18 @@
 				<button type="button" class="ie-btn ie-btn--soft" @click="addCheckerRow">
 					<i class="pi pi-plus"></i> Add Checker Row
 				</button>
-				<button type="button" class="ie-btn ie-btn--primary" :disabled="saving" @click="saveChkEntry">
+				<button
+					v-if="chkForm.name ? capabilities?.sections?.checker?.can_write : capabilities?.sections?.checker?.can_create"
+					type="button"
+					class="ie-btn ie-btn--primary"
+					:disabled="saving"
+					@click="saveChkEntry"
+				>
 					<i class="pi pi-check"></i> {{ saving ? 'Saving...' : 'Save Checker Detail' }}
 				</button>
 			</div>
 
+			<div v-if="hrWarning" class="ie-alert ie-alert--warn">{{ hrWarning }}</div>
 			<div v-if="errorMsg" class="ie-alert ie-alert--danger">{{ errorMsg }}</div>
 
 			<div class="ie-panel">
@@ -349,11 +363,11 @@
 			</div>
 		</template>
 
-		<div v-if="toast" class="ie-toast">{{ toast }}</div>
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import { useToast } from "primevue/usetoast"
 import { computed, onMounted, ref } from "vue"
 
 import {
@@ -370,21 +384,30 @@ import {
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
+
+const primeToast = useToast()
 
 const activeTab = ref("operator")
 const refs = ref({ workstations: [], suppliers: [], items: [], work_orders: [], lot_items: [], operations: [] })
 const allHrEmps = ref([])
+const hrWarning = ref("")
+const hrCache = new Map()
+let hrLoadSeq = 0
+let hourlySelectSeq = 0
+let checkerSelectSeq = 0
+let prefillSeq = 0
+
 const hourlyList = ref([])
 const checkerList = ref([])
 const selectedHourlyName = ref("")
 const selectedCheckerName = ref("")
 const saving = ref(false)
 const errorMsg = ref("")
-const toast = ref("")
 
-const todayStr = new Date().toISOString().slice(0, 10)
+const todayStr = todayLocalIso()
 
 function blankOpForm() {
 	return {
@@ -500,11 +523,38 @@ function checkerQual(r) {
 	return tot > 0 ? (Number(r.aql_pass_qty || 0) / tot) * 100 : 0
 }
 
-function showToast(msg) {
-	toast.value = msg
-	setTimeout(() => {
-		if (toast.value === msg) toast.value = ""
-	}, 2600)
+function showToast(msg, severity = "success") {
+	primeToast.add({ severity, summary: msg, life: 2600 })
+}
+
+async function loadHrEmployeesForContext({ workStation = "", supplier = "" } = {}) {
+	const wsList = refs.value.workstations || []
+	const matchedWs =
+		(workStation && wsList.find((w) => w.name === workStation)) ||
+		(supplier && wsList.find((w) => w.warehouse === supplier && (w.hr_department || w.hr_branch))) ||
+		wsList.find((w) => w.hr_department || w.hr_branch) ||
+		null
+	const params = {}
+	if (matchedWs?.hr_branch) params.branch = matchedWs.hr_branch
+	if (matchedWs?.hr_department) params.department = matchedWs.hr_department
+	const cacheKey = `${params.branch || "*"}::${params.department || "*"}`
+	if (hrCache.has(cacheKey)) {
+		allHrEmps.value = hrCache.get(cacheKey)
+		hrWarning.value = ""
+		return
+	}
+	const seq = ++hrLoadSeq
+	try {
+		const rows = (await getHrSewingEmployees(params)) || []
+		if (seq !== hrLoadSeq) return
+		hrCache.set(cacheKey, rows)
+		allHrEmps.value = rows
+		hrWarning.value = ""
+	} catch (e) {
+		if (seq !== hrLoadSeq) return
+		allHrEmps.value = []
+		hrWarning.value = `HRMS employee sync unavailable (${e?.message || "network error"}). Operator/Checker dropdowns may be empty.`
+	}
 }
 
 function addHourColumn() {
@@ -531,6 +581,7 @@ function onWsChange() {
 		const wo = resolveWoForLot(opForm.value.lot, opForm.value.supplier)
 		opForm.value.work_order = wo?.name || ""
 	}
+	loadHrEmployeesForContext({ workStation: opForm.value.work_station, supplier: opForm.value.supplier })
 }
 
 async function onLotSelected() {
@@ -631,13 +682,14 @@ function addCheckerRow() {
 		recheck_qty: 0,
 		ot_pass_qty: 0,
 		ot_rework_qty: 0,
-		aql_total_qty: 50,
-		aql_pass_qty: 48,
-		aql_fail_qty: 2,
+		aql_total_qty: 0,
+		aql_pass_qty: 0,
+		aql_fail_qty: 0,
 	})
 }
 
 async function prefillFromOb() {
+	const seq = ++prefillSeq
 	errorMsg.value = ""
 	try {
 		const res = await prefillHourlyFromLotOrWo({
@@ -646,6 +698,7 @@ async function prefillFromOb() {
 			entry_date: opForm.value.entry_date,
 			work_station: opForm.value.work_station,
 		})
+		if (seq !== prefillSeq) return
 		opForm.value.work_order = res.work_order || opForm.value.work_order
 		opForm.value.lot = res.lot || opForm.value.lot
 		opForm.value.item = res.item || opForm.value.item
@@ -656,30 +709,37 @@ async function prefillFromOb() {
 		opForm.value.helpers = (res.helpers || []).map((h) => ({ ...h }))
 		showToast(`Loaded ${opForm.value.entries.length} OB operations & ${opForm.value.helpers.length} helpers`)
 	} catch (e) {
-		errorMsg.value = e?.message || "Prefill failed"
+		if (seq === prefillSeq) errorMsg.value = e?.message || "Prefill failed"
 	}
 }
 
 async function onSelectHourly() {
+	const seq = ++hourlySelectSeq
 	errorMsg.value = ""
 	if (!selectedHourlyName.value) {
 		opForm.value = blankOpForm()
 		return
 	}
-	const doc = await getHourlyEntry(selectedHourlyName.value)
-	opForm.value = {
-		name: doc.name,
-		entry_date: doc.entry_date,
-		supplier: doc.supplier,
-		work_station: doc.work_station,
-		work_order: doc.work_order || "",
-		lot: doc.lot || "",
-		item: doc.item || "",
-		operation_bulletin: doc.operation_bulletin || "",
-		supervisor: doc.supervisor || "",
-		max_hours: Number(doc.max_hours || 10),
-		entries: (doc.entries || []).map((e) => ({ ...e, hourly: e.hourly || {} })),
-		helpers: (doc.helpers || []).map((h) => ({ ...h })),
+	try {
+		const doc = await getHourlyEntry(selectedHourlyName.value)
+		if (seq !== hourlySelectSeq) return
+		opForm.value = {
+			name: doc.name,
+			entry_date: doc.entry_date,
+			supplier: doc.supplier,
+			work_station: doc.work_station,
+			work_order: doc.work_order || "",
+			lot: doc.lot || "",
+			item: doc.item || "",
+			operation_bulletin: doc.operation_bulletin || "",
+			supervisor: doc.supervisor || "",
+			max_hours: Number(doc.max_hours || 10),
+			entries: (doc.entries || []).map((e) => ({ ...e, hourly: e.hourly || {} })),
+			helpers: (doc.helpers || []).map((h) => ({ ...h })),
+		}
+		loadHrEmployeesForContext({ workStation: doc.work_station, supplier: doc.supplier })
+	} catch (e) {
+		if (seq === hourlySelectSeq) errorMsg.value = e?.message || "Unable to load hourly detail"
 	}
 }
 
@@ -687,6 +747,11 @@ async function saveOpEntry() {
 	errorMsg.value = ""
 	if (!opForm.value.work_station || !opForm.value.lot) {
 		errorMsg.value = "Sewing Line and Lot are mandatory."
+		return
+	}
+	const incomplete = (opForm.value.entries || []).filter((r) => !String(r.employee || "").trim() || !String(r.operation_name || "").trim())
+	if (incomplete.length) {
+		errorMsg.value = `${incomplete.length} operator row(s) are missing an Operator or Operation. Complete or remove them before saving.`
 		return
 	}
 	saving.value = true
@@ -704,46 +769,79 @@ async function saveOpEntry() {
 }
 
 async function loadCheckerForDateUnit() {
+	const seq = ++checkerSelectSeq
 	errorMsg.value = ""
 	const d = chkForm.value.entry_date
 	const s = chkForm.value.supplier
-	const match = (checkerList.value || []).find((c) => c.entry_date === d && c.supplier === s)
-	if (match) {
-		selectedCheckerName.value = match.name
-		await onSelectChecker()
-	} else {
-		selectedCheckerName.value = ""
-		chkForm.value = {
-			name: "",
-			entry_date: d,
-			supplier: s,
-			work_station: "",
-			entries: [],
+	loadHrEmployeesForContext({ supplier: s })
+	try {
+		const matches = d && s ? (await listCheckerEntries({ entry_date: d, supplier: s })) || [] : []
+		if (seq !== checkerSelectSeq) return
+		const match = matches[0] || null
+		if (match) {
+			selectedCheckerName.value = match.name
+			await onSelectChecker()
+		} else {
+			selectedCheckerName.value = ""
+			chkForm.value = {
+				name: "",
+				entry_date: d,
+				supplier: s,
+				work_station: "",
+				entries: [],
+			}
 		}
+	} catch (e) {
+		if (seq === checkerSelectSeq) errorMsg.value = e?.message || "Unable to check existing checker detail"
 	}
 }
 
 async function onSelectChecker() {
+	const seq = ++checkerSelectSeq
 	errorMsg.value = ""
 	if (!selectedCheckerName.value) {
 		chkForm.value = blankChkForm()
 		return
 	}
-	const doc = await getCheckerEntry(selectedCheckerName.value)
-	chkForm.value = {
-		name: doc.name,
-		entry_date: doc.entry_date,
-		supplier: doc.supplier,
-		work_station: doc.work_station || "",
-		entries: (doc.entries || []).map((e) => ({ ...e })),
+	try {
+		const doc = await getCheckerEntry(selectedCheckerName.value)
+		if (seq !== checkerSelectSeq) return
+		chkForm.value = {
+			name: doc.name,
+			entry_date: doc.entry_date,
+			supplier: doc.supplier,
+			work_station: doc.work_station || "",
+			entries: (doc.entries || []).map((e) => ({ ...e })),
+		}
+		loadHrEmployeesForContext({ supplier: doc.supplier })
+	} catch (e) {
+		if (seq === checkerSelectSeq) errorMsg.value = e?.message || "Unable to load checker detail"
 	}
 }
 
 async function saveChkEntry() {
 	errorMsg.value = ""
+	const incomplete = (chkForm.value.entries || []).filter((r) => !String(r.checker || "").trim())
+	if (incomplete.length) {
+		errorMsg.value = `${incomplete.length} checker row(s) are missing a Checker. Select a Checker or remove empty rows before saving.`
+		return
+	}
+	const payload = {
+		...chkForm.value,
+		entries: (chkForm.value.entries || []).map((r) => {
+			const tot = Math.max(Number(r.aql_total_qty || 0), 0)
+			const pass = Math.max(Number(r.aql_pass_qty || 0), 0)
+			return {
+				...r,
+				aql_total_qty: tot,
+				aql_pass_qty: pass,
+				aql_fail_qty: tot > 0 ? Math.max(tot - pass, 0) : 0,
+			}
+		}),
+	}
 	saving.value = true
 	try {
-		const saved = await saveCheckerEntry(chkForm.value)
+		const saved = await saveCheckerEntry(payload)
 		checkerList.value = (await listCheckerEntries()) || []
 		selectedCheckerName.value = saved.name
 		await onSelectChecker()
@@ -756,30 +854,33 @@ async function saveChkEntry() {
 }
 
 onMounted(async () => {
-	const [r, hList, cList] = await Promise.all([
-		getIeReferenceOptions(),
-		listHourlyEntries(),
-		listCheckerEntries(),
-	])
-	refs.value = r || { workstations: [], suppliers: [], items: [], work_orders: [], operations: [] }
-	hourlyList.value = hList || []
-	checkerList.value = cList || []
 	try {
-		allHrEmps.value = (await getHrSewingEmployees({ department: "Sewing - TPL" })) || []
-	} catch {
-		allHrEmps.value = []
-	}
-	if (hourlyList.value.length) {
-		selectedHourlyName.value = hourlyList.value[0].name
-		await onSelectHourly()
-	} else {
-		opForm.value = blankOpForm()
-	}
-	if (checkerList.value.length) {
-		selectedCheckerName.value = checkerList.value[0].name
-		await onSelectChecker()
-	} else {
-		chkForm.value = blankChkForm()
+		const [r, hList, cList] = await Promise.all([
+			getIeReferenceOptions(),
+			listHourlyEntries(),
+			listCheckerEntries(),
+		])
+		refs.value = r || { workstations: [], suppliers: [], items: [], work_orders: [], operations: [] }
+		hourlyList.value = hList || []
+		checkerList.value = cList || []
+		if (hourlyList.value.length) {
+			selectedHourlyName.value = hourlyList.value[0].name
+			await onSelectHourly()
+		} else {
+			opForm.value = blankOpForm()
+			await loadHrEmployeesForContext({
+				workStation: opForm.value.work_station,
+				supplier: opForm.value.supplier,
+			})
+		}
+		if (checkerList.value.length) {
+			selectedCheckerName.value = checkerList.value[0].name
+			await onSelectChecker()
+		} else {
+			chkForm.value = blankChkForm()
+		}
+	} catch (e) {
+		errorMsg.value = e?.message || "Failed to initialize IE Hourly Entry."
 	}
 })
 </script>

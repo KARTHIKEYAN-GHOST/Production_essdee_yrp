@@ -3,33 +3,96 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, flt, getdate, nowdate
+from frappe.utils import flt, getdate, nowdate
 
-from essdee_yrp.ie.hr_client import fetch_hr_employees, get_hr_workstation_options
+from essdee_yrp.ie.hr_client import HrClientError, fetch_hr_employees, sanitize_hr_employee_for_ui
 from essdee_yrp.ie.npt_seed import ensure_default_npt_issues
+
+IE_OPERATIONAL_DOCTYPES = (
+	"SD YRP Operation Bulletin",
+	"SD YRP Daily Sewing Allocation",
+	"SD YRP Hourly Operator Entry",
+	"SD YRP Checker Performance Entry",
+	"SD YRP Sewing NPT Log",
+)
+
+IE_REPORT_DOCTYPES: dict[str, tuple[str, ...]] = {
+	"daily_cadre": ("SD YRP Operation Bulletin", "SD YRP Daily Sewing Allocation"),
+	"weekly_dashboard": ("SD YRP Operation Bulletin", "SD YRP Daily Sewing Allocation"),
+	"wo_target_vs_actual": ("SD YRP Operation Bulletin", "SD YRP Daily Sewing Allocation"),
+	"monthly_summary": ("SD YRP Operation Bulletin", "SD YRP Daily Sewing Allocation"),
+	"article_cost_analysis": ("SD YRP Operation Bulletin", "SD YRP Daily Sewing Allocation"),
+	"npt_analytics": ("SD YRP Sewing NPT Log",),
+	"hourly_production": ("SD YRP Hourly Operator Entry",),
+	"operator_performance": ("SD YRP Hourly Operator Entry",),
+	"checker_performance": ("SD YRP Checker Performance Entry",),
+	"workstation_unit_audit": ("SD YRP Daily Sewing Allocation", "SD YRP Hourly Operator Entry"),
+}
+
+
+def has_ie_report_permission(report_key: str) -> bool:
+	doctypes = IE_REPORT_DOCTYPES.get(report_key)
+	if not doctypes:
+		return False
+	return all(
+		frappe.has_permission(dt, "read") and frappe.has_permission(dt, "report")
+		for dt in doctypes
+	)
+
+
+def _format_hhmm(val: Any) -> str:
+	"""Format a Frappe Time / timedelta / HH:MM[:SS] string safely as zero-padded HH:MM."""
+	if val is None or val == "":
+		return ""
+	if isinstance(val, timedelta):
+		total_mins = int(val.total_seconds() // 60) % (24 * 60)
+		return f"{total_mins // 60:02d}:{total_mins % 60:02d}"
+	s = str(val).strip()
+	if not s:
+		return ""
+	parts = s.split(":")
+	if len(parts) >= 2:
+		try:
+			return f"{int(parts[0]) % 24:02d}:{int(parts[1]) % 60:02d}"
+		except ValueError:
+			pass
+	return s[:5]
+
+
+def _normalize_time_for_db(val: Any) -> str | None:
+	"""Normalize HH:MM / HH:MM:SS into HH:MM:00 for Frappe Time fields."""
+	if val is None or val == "":
+		return None
+	hhmm = _format_hhmm(val)
+	if not hhmm:
+		return None
+	return f"{hhmm}:00" if len(hhmm) == 5 else hhmm
 
 
 def _parse_json(val):
 	if isinstance(val, str):
-		return json.loads(val)
+		try:
+			return json.loads(val)
+		except json.JSONDecodeError:
+			frappe.throw(_("Invalid JSON payload."), exc=frappe.ValidationError)
 	return val
 
 
 @frappe.whitelist()
 def get_ie_capabilities() -> dict[str, Any]:
-	"""Return workspace permissions and bootstrap context for `/web/ie`."""
+	"""Return workspace permissions, per-report capabilities, and card counts for `/web/ie`."""
 	section_map = {
 		"ob": ("OB Detail", "SD YRP Operation Bulletin"),
 		"line_allocation": ("Line Allocation", "SD YRP Daily Sewing Allocation"),
 		"hourly": ("IE Hourly Entry", "SD YRP Hourly Operator Entry"),
 		"npt": ("NPT Entry", "SD YRP Sewing NPT Log"),
-		"reports": ("Reports", "SD YRP Operation Bulletin"),
 	}
-	sections = {}
+	sections: dict[str, dict[str, Any]] = {}
 	for key, (label, dt) in section_map.items():
 		sections[key] = {
 			"label": _(label),
@@ -38,24 +101,78 @@ def get_ie_capabilities() -> dict[str, Any]:
 			"can_create": bool(frappe.has_permission(dt, "create")),
 			"can_write": bool(frappe.has_permission(dt, "write")),
 			"can_delete": bool(frappe.has_permission(dt, "delete")),
+			"can_report": bool(frappe.has_permission(dt, "report")),
 		}
 
-	# Quick live counts for IE Launcher cards
-	counts = {
-		"ob": frappe.db.count("SD YRP Operation Bulletin", {"is_active": 1}),
-		"line_allocation": frappe.db.count("SD YRP Daily Sewing Allocation"),
-		"hourly": frappe.db.count("SD YRP Hourly Operator Entry")
-		+ frappe.db.count("SD YRP Checker Performance Entry"),
-		"npt": frappe.db.count("SD YRP Sewing NPT Log"),
-		"reports": 10,
+	# Include Checker permissions alongside hourly entry
+	sections["checker"] = {
+		"label": _("Checker & AQL Detail"),
+		"doctype": "SD YRP Checker Performance Entry",
+		"can_read": bool(frappe.has_permission("SD YRP Checker Performance Entry", "read")),
+		"can_create": bool(frappe.has_permission("SD YRP Checker Performance Entry", "create")),
+		"can_write": bool(frappe.has_permission("SD YRP Checker Performance Entry", "write")),
+		"can_delete": bool(frappe.has_permission("SD YRP Checker Performance Entry", "delete")),
+		"can_report": bool(frappe.has_permission("SD YRP Checker Performance Entry", "report")),
 	}
-	return {"sections": sections, "counts": counts}
+	# Hourly section is accessible if user can read either Operator Hourly or Checker entries
+	if not sections["hourly"]["can_read"] and sections["checker"]["can_read"]:
+		sections["hourly"]["can_read"] = True
+
+	reports: dict[str, dict[str, Any]] = {}
+	for rkey in IE_REPORT_DOCTYPES:
+		can_read_report = has_ie_report_permission(rkey)
+		reports[rkey] = {"can_read": can_read_report, "can_report": can_read_report}
+
+	readable_reports = sum(1 for r in reports.values() if r["can_read"])
+	sections["reports"] = {
+		"label": _("Reports"),
+		"doctype": "SD YRP Operation Bulletin",
+		"can_read": readable_reports > 0,
+		"can_create": False,
+		"can_write": False,
+		"can_delete": False,
+		"can_report": readable_reports > 0,
+	}
+
+	# Only compute live counts for sections this user can read
+	counts: dict[str, int] = {}
+	if sections["ob"]["can_read"]:
+		counts["ob"] = frappe.db.count("SD YRP Operation Bulletin", {"is_active": 1})
+	if sections["line_allocation"]["can_read"]:
+		counts["line_allocation"] = frappe.db.count("SD YRP Daily Sewing Allocation")
+	if sections["hourly"]["can_read"]:
+		h_count = (
+			frappe.db.count("SD YRP Hourly Operator Entry")
+			if frappe.has_permission("SD YRP Hourly Operator Entry", "read")
+			else 0
+		)
+		c_count = (
+			frappe.db.count("SD YRP Checker Performance Entry")
+			if sections["checker"]["can_read"]
+			else 0
+		)
+		counts["hourly"] = h_count + c_count
+	if sections["npt"]["can_read"]:
+		counts["npt"] = frappe.db.count("SD YRP Sewing NPT Log")
+	if readable_reports > 0:
+		counts["reports"] = readable_reports
+
+	return {
+		"sections": sections,
+		"reports": reports,
+		"counts": counts,
+		"can_configure_workstations": bool(frappe.has_permission("YRP Work Station", "write")),
+	}
 
 
 @frappe.whitelist()
 def get_ie_reference_options() -> dict[str, Any]:
 	"""Return Stitching Work Stations, Suppliers, Items, IPDs, Stitching WOs, Lots, and NPT Issues."""
-	ensure_default_npt_issues()
+	if not any(frappe.has_permission(dt, "read") for dt in IE_OPERATIONAL_DOCTYPES):
+		frappe.throw(_("Not permitted to access Sewing IE reference options."), frappe.PermissionError)
+
+	if frappe.has_permission("SD YRP NPT Issue", "create") and not frappe.db.count("SD YRP NPT Issue"):
+		ensure_default_npt_issues()
 
 	ws_fields = ["name", "warehouse", "process_name", "minutes_available"]
 	ws_meta = frappe.get_meta("YRP Work Station")
@@ -92,15 +209,21 @@ def get_ie_reference_options() -> dict[str, Any]:
 	)
 	items = sorted({i["item"] for i in ipds if i.get("item")})
 
-	wo_fields = ["name", "supplier", "lot", "item", "planned_quantity", "production_detail", "process_cost"]
+	wo_fields = ["name", "supplier", "lot", "item", "planned_quantity", "production_detail"]
+	if frappe.has_permission("YRP Work Order", "read"):
+		wo_fields.append("process_cost")
 	if frappe.get_meta("YRP Work Order").has_field("sewing_sam"):
 		wo_fields.append("sewing_sam")
-	work_orders = frappe.get_all(
-		"YRP Work Order",
-		filters={"process_name": "Stitching", "docstatus": 1},
-		fields=wo_fields,
-		order_by="modified desc",
-		limit_page_length=200,
+	work_orders = (
+		frappe.get_all(
+			"YRP Work Order",
+			filters={"process_name": "Stitching", "docstatus": 1},
+			fields=wo_fields,
+			order_by="modified desc",
+			limit_page_length=200,
+		)
+		if frappe.has_permission("YRP Work Order", "read")
+		else []
 	)
 
 	lot_items = frappe.get_all(
@@ -112,17 +235,25 @@ def get_ie_reference_options() -> dict[str, Any]:
 	)
 	lots = [l["name"] for l in lot_items]
 
-	npt_issues = frappe.get_all(
-		"SD YRP NPT Issue",
-		filters={"active": 1},
-		fields=["name", "issue_name", "responsible_department", "is_machine_issue"],
-		order_by="issue_name asc",
+	npt_issues = (
+		frappe.get_all(
+			"SD YRP NPT Issue",
+			filters={"active": 1},
+			fields=["name", "issue_name", "responsible_department", "is_machine_issue"],
+			order_by="issue_name asc",
+		)
+		if frappe.has_permission("SD YRP NPT Issue", "read")
+		else []
 	)
 
-	obs = frappe.get_all(
-		"SD YRP Operation Bulletin",
-		fields=["name", "style_name", "item", "is_active", "total_sam", "total_budget_cost"],
-		order_by="modified desc",
+	obs = (
+		frappe.get_all(
+			"SD YRP Operation Bulletin",
+			fields=["name", "style_name", "item", "is_active", "total_sam", "total_budget_cost"],
+			order_by="modified desc",
+		)
+		if frappe.has_permission("SD YRP Operation Bulletin", "read")
+		else []
 	)
 
 	operations = frappe.get_all(
@@ -386,9 +517,7 @@ def get_line_allocation_board(allocation_date: str | None = None, supplier: str 
 		order_by="name asc",
 	)
 	if supplier:
-		unit_ws = [w for w in workstations if w.get("warehouse") == supplier]
-		if unit_ws:
-			workstations = unit_ws
+		workstations = [w for w in workstations if w.get("warehouse") == supplier]
 
 	hr_branch = next((w.get("hr_branch") for w in workstations if w.get("hr_branch")), None)
 	hr_department = next((w.get("hr_department") for w in workstations if w.get("hr_department")), None)
@@ -396,10 +525,14 @@ def get_line_allocation_board(allocation_date: str | None = None, supplier: str 
 	hr_error = None
 	employees: list[dict[str, Any]] = []
 	try:
-		employees = fetch_hr_employees(branch=hr_branch, department=hr_department)
-		# Filter out supervisors from operator/helper/checker pool unless needed
-		employees = [e for e in employees if "SUPERVISOR" not in (e.get("designation") or "").upper()]
-	except Exception as exc:
+		raw_employees = fetch_hr_employees(branch=hr_branch, department=hr_department)
+		# Filter out supervisors from operator/helper/checker pool and strip raw shift wage
+		employees = [
+			sanitize_hr_employee_for_ui(e)
+			for e in raw_employees
+			if "SUPERVISOR" not in (e.get("designation") or "").upper()
+		]
+	except HrClientError as exc:
 		hr_error = str(exc)
 
 	existing_name = None
@@ -428,7 +561,7 @@ def get_line_allocation_board(allocation_date: str | None = None, supplier: str 
 					"designation": r.designation,
 					"manpower_agent": r.manpower_agent,
 					"work_station": r.work_station,
-					"from_time": str(r.from_time)[:5] if r.from_time else "",
+					"from_time": _format_hhmm(r.from_time),
 					"remarks": r.remarks or "",
 				}
 			)
@@ -482,9 +615,7 @@ def save_line_allocation_board(
 	for r in rows:
 		if not r.get("employee") or not r.get("work_station"):
 			continue
-		ft = (r.get("from_time") or "").strip()
-		if ft and len(ft) == 5:
-			ft = f"{ft}:00"
+		ft = _normalize_time_for_db(r.get("from_time"))
 		doc.append(
 			"allocations",
 			{
@@ -493,7 +624,7 @@ def save_line_allocation_board(
 				"designation": r.get("designation") or "OPERATOR",
 				"manpower_agent": r.get("manpower_agent") or "Direct",
 				"work_station": r["work_station"],
-				"from_time": ft or None,
+				"from_time": ft,
 				"remarks": r.get("remarks") or "",
 			},
 		)
@@ -505,8 +636,17 @@ def save_line_allocation_board(
 @frappe.whitelist()
 def copy_previous_day_allocation(allocation_date: str, supplier: str) -> dict[str, Any]:
 	"""Copy the most recent previous day's full-day line assignments onto `allocation_date`."""
-	frappe.has_permission("SD YRP Daily Sewing Allocation", "create", throw=True)
 	target_date = str(getdate(allocation_date))
+	existing_target = frappe.db.get_value(
+		"SD YRP Daily Sewing Allocation",
+		{"allocation_date": target_date, "supplier": supplier},
+		"name",
+	)
+	frappe.has_permission(
+		"SD YRP Daily Sewing Allocation",
+		"write" if existing_target else "create",
+		throw=True,
+	)
 	prev_name = frappe.db.get_value(
 		"SD YRP Daily Sewing Allocation",
 		{"supplier": supplier, "allocation_date": ["<", target_date]},
@@ -558,6 +698,8 @@ def list_hourly_entries(
 		filters["entry_date"] = ["between", [from_date, to_date]]
 	elif from_date:
 		filters["entry_date"] = [">=", from_date]
+	elif to_date:
+		filters["entry_date"] = ["<=", to_date]
 	if supplier:
 		filters["supplier"] = supplier
 	if work_station:
@@ -780,12 +922,13 @@ def save_hourly_entry(payload) -> dict[str, Any]:
 		op_name = (r.get("operation_name") or "").strip()
 		if not (r.get("employee") or "").strip() or not op_name:
 			continue
+		mt = _ensure_machine_type(r.get("machine_type") or "")
 		if not frappe.db.exists("SD YRP Sewing Operation", op_name):
 			frappe.get_doc(
 				{
 					"doctype": "SD YRP Sewing Operation",
 					"operation_name": op_name,
-					"default_machine_type": (r.get("machine_type") or "4TH O/L").strip(),
+					"default_machine_type": mt or _ensure_machine_type("4TH O/L"),
 					"default_cycle_time_seconds": round(flt(r.get("sam")) * 60.0, 2) or 30.0,
 					"active": 1,
 				}
@@ -799,7 +942,7 @@ def save_hourly_entry(payload) -> dict[str, Any]:
 				"designation": r.get("designation") or "OPERATOR",
 				"manpower_agent": r.get("manpower_agent") or "Direct",
 				"operation_name": op_name,
-				"machine_type": r.get("machine_type") or "",
+				"machine_type": mt,
 				"sam": flt(r.get("sam")),
 				"is_last_operation": 1 if r.get("is_last_operation") else 0,
 				"hourly_target": flt(r.get("hourly_target")),
@@ -832,11 +975,18 @@ def list_checker_entries(
 	from_date: str | None = None,
 	to_date: str | None = None,
 	supplier: str | None = None,
+	entry_date: str | None = None,
 ) -> list[dict[str, Any]]:
 	frappe.has_permission("SD YRP Checker Performance Entry", "read", throw=True)
 	filters: dict[str, Any] = {}
-	if from_date and to_date:
+	if entry_date:
+		filters["entry_date"] = str(getdate(entry_date))
+	elif from_date and to_date:
 		filters["entry_date"] = ["between", [from_date, to_date]]
+	elif from_date:
+		filters["entry_date"] = [">=", from_date]
+	elif to_date:
+		filters["entry_date"] = ["<=", to_date]
 	if supplier:
 		filters["supplier"] = supplier
 	docs = frappe.get_all(
@@ -936,6 +1086,10 @@ def list_npt_logs(
 	filters: dict[str, Any] = {}
 	if from_date and to_date:
 		filters["npt_date"] = ["between", [from_date, to_date]]
+	elif from_date:
+		filters["npt_date"] = [">=", from_date]
+	elif to_date:
+		filters["npt_date"] = ["<=", to_date]
 	if supplier:
 		filters["supplier"] = supplier
 	if work_station:
@@ -976,13 +1130,7 @@ def list_npt_logs(
 	)
 	for r in rows:
 		for tf in ("breakdown_time", "attend_time", "solved_time"):
-			val = r.get(tf)
-			if val:
-				parts = str(val).split(":")
-				if len(parts) >= 2:
-					r[tf] = f"{int(parts[0]):02d}:{int(parts[1]):02d}"
-				else:
-					r[tf] = str(val)[:5]
+			r[tf] = _format_hhmm(r.get(tf))
 	return rows
 
 
@@ -1020,16 +1168,12 @@ def save_npt_log(payload) -> dict[str, Any]:
 
 	for tf in ("breakdown_time", "attend_time", "solved_time"):
 		if tf in data:
-			val = (data.get(tf) or "").strip()
-			if val and len(val) == 5:
-				val = f"{val}:00"
-			doc.set(tf, val or None)
+			doc.set(tf, _normalize_time_for_db(data.get(tf)))
 
 	doc.save()
 	out = doc.as_dict()
 	for tf in ("breakdown_time", "attend_time", "solved_time"):
-		if out.get(tf):
-			out[tf] = str(out[tf])[:5]
+		out[tf] = _format_hhmm(out.get(tf))
 	return out
 
 

@@ -19301,6 +19301,17 @@
   "docstatus": 0,
   "doctype": "Custom Field",
   "dt": "YRP Work Station",
+  "fieldname": "ie_hr_section",
+  "fieldtype": "Section Break",
+  "insert_after": "process_name",
+  "label": "IE & HR Mapping",
+  "module": "Essdee YRP",
+  "name": "YRP Work Station-ie_hr_section"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Work Station",
   "fieldname": "hr_branch",
   "fieldtype": "Data",
   "insert_after": "ie_hr_section",
@@ -19332,6 +19343,16 @@
   "description": "Line Supervisor from HRMS.",
   "module": "Essdee YRP",
   "name": "YRP Work Station-supervisor"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Work Station",
+  "fieldname": "ie_hr_cb",
+  "fieldtype": "Column Break",
+  "insert_after": "supervisor",
+  "module": "Essdee YRP",
+  "name": "YRP Work Station-ie_hr_cb"
  },
  {
   "docstatus": 0,
@@ -19405,29 +19426,8 @@
   "insert_after": "process_name",
   "label": "Sewing SAM (mins)",
   "depends_on": "eval:doc.process_name=='Stitching'",
-  "description": "Defaults from Item Production Detail / OB Sheet. Override per Stitching WO if needed.",
+  "description": "Defaults from Item Production Detail / OB Detail. Override per Stitching WO if needed.",
   "module": "Essdee YRP",
   "name": "YRP Work Order-sewing_sam"
- },
- {
-  "docstatus": 0,
-  "doctype": "Custom Field",
-  "dt": "YRP Work Station",
-  "fieldname": "ie_hr_section",
-  "fieldtype": "Section Break",
-  "insert_after": "process_name",
-  "label": "IE & HR Mapping",
-  "module": "Essdee YRP",
-  "name": "YRP Work Station-ie_hr_section"
- },
- {
-  "docstatus": 0,
-  "doctype": "Custom Field",
-  "dt": "YRP Work Station",
-  "fieldname": "ie_hr_cb",
-  "fieldtype": "Column Break",
-  "insert_after": "supervisor",
-  "module": "Essdee YRP",
-  "name": "YRP Work Station-ie_hr_cb"
  }
 ]

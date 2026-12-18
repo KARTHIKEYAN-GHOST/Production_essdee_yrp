@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 from collections import defaultdict
 from typing import Any
@@ -10,13 +9,18 @@ from typing import Any
 import frappe
 from frappe.utils import add_days, flt, getdate, nowdate
 
+from essdee_yrp.ie.api import has_ie_report_permission
 from essdee_yrp.ie.cadre_engine import build_cadre_dataset
-from essdee_yrp.ie.hr_client import fetch_hr_attendance, fetch_hr_employees
 
 
 def _parse_filters(filters) -> dict[str, Any]:
 	if isinstance(filters, str):
-		return json.loads(filters) if filters else {}
+		if not filters:
+			return {}
+		try:
+			return json.loads(filters)
+		except json.JSONDecodeError:
+			frappe.throw("Invalid report filters JSON.", exc=frappe.ValidationError)
 	return dict(filters or {})
 
 
@@ -28,7 +32,8 @@ def _default_dates(f: dict[str, Any]) -> tuple[str, str]:
 
 @frappe.whitelist()
 def run_ie_report(report_key: str, filters=None) -> dict[str, Any]:
-	frappe.has_permission("SD YRP Operation Bulletin", "read", throw=True)
+	if not has_ie_report_permission(report_key):
+		frappe.throw("Not permitted to run this IE report.", frappe.PermissionError)
 	f = _parse_filters(filters)
 	from_date, to_date = _default_dates(f)
 	supplier = (f.get("supplier") or "").strip() or None
@@ -73,7 +78,13 @@ def run_ie_report(report_key: str, filters=None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _summarize_cadre_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _summarize_cadre_rows(
+	rows: list[dict[str, Any]],
+	base_summary: dict[str, Any] | None = None,
+	zero_rate_count: int | None = None,
+	absent_count: int | None = None,
+	unallocated_count: int | None = None,
+) -> dict[str, Any]:
 	tot_out = sum(flt(r["output"]) for r in rows)
 	tot_chk = sum(flt(r["checking_output"]) for r in rows)
 	tot_md = sum(flt(r["total_mandays"]) for r in rows)
@@ -87,6 +98,7 @@ def _summarize_cadre_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
 	tot_cost = tot_wages + tot_oh
 	tot_budget = sum(flt(r["budget_value"]) for r in rows)
 	net_avail = max(tot_avail - tot_npt, 0.0)
+	base = base_summary or {}
 	return {
 		"total_output": round(tot_out, 0),
 		"total_checking_output": round(tot_chk, 0),
@@ -108,6 +120,12 @@ def _summarize_cadre_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
 		"avg_budget_per_pc": round(tot_budget / tot_out, 2) if tot_out > 0 else 0.0,
 		"total_budget_value": round(tot_budget, 2),
 		"total_pnl": round(tot_budget - tot_cost, 2),
+		"zero_rate_count": zero_rate_count if zero_rate_count is not None else base.get("zero_rate_count", 0),
+		"absent_count": absent_count if absent_count is not None else base.get("absent_count", 0),
+		"unallocated_count": (
+			unallocated_count if unallocated_count is not None else base.get("unallocated_count", 0)
+		),
+		"hr_error": base.get("hr_error"),
 	}
 
 
@@ -120,21 +138,48 @@ def _report_daily_cadre(from_date, to_date, supplier, work_station, lot, item, s
 		source=source,
 	)
 	rows = ds["rows"]
-	if lot:
-		rows = [r for r in rows if r.get("lot") == lot]
-	if item:
-		rows = [r for r in rows if r.get("item") == item]
+	zero_exc = ds["zero_rate_exceptions"]
+	absent_exc = ds["absent_exceptions"]
+	unalloc_exc = ds["unallocated_exceptions"]
+	if lot or item:
+		if lot:
+			rows = [r for r in rows if r.get("lot") == lot]
+		if item:
+			rows = [r for r in rows if r.get("item") == item]
+		matched_keys = {(r["date"], r["work_station"]) for r in rows}
+		matched_dates = {r["date"] for r in rows}
+		zero_exc = [
+			e
+			for e in zero_exc
+			if any((e["date"], ws.strip()) in matched_keys for ws in (e.get("work_stations") or "").split(","))
+		]
+		absent_exc = [
+			e
+			for e in absent_exc
+			if any((e["date"], ws.strip()) in matched_keys for ws in (e.get("work_stations") or "").split(","))
+		]
+		unalloc_exc = [e for e in unalloc_exc if e["date"] in matched_dates]
 	rows = sorted(rows, key=lambda r: (r["date"], r["work_station"]), reverse=True)
-	summary = _summarize_cadre_rows(rows) if (lot or item) else ds["summary"]
+	summary = (
+		_summarize_cadre_rows(
+			rows,
+			base_summary=ds["summary"],
+			zero_rate_count=len(zero_exc),
+			absent_count=len(absent_exc),
+			unallocated_count=len(unalloc_exc),
+		)
+		if (lot or item)
+		else ds["summary"]
+	)
 	return {
 		"report_key": "daily_cadre",
 		"title": "Daily Sewing Production Cadre",
 		"summary": summary,
 		"cost_settings": ds["cost_settings"],
 		"rows": rows,
-		"zero_rate_exceptions": ds["zero_rate_exceptions"],
-		"absent_exceptions": ds["absent_exceptions"],
-		"unallocated_exceptions": ds["unallocated_exceptions"],
+		"zero_rate_exceptions": zero_exc,
+		"absent_exceptions": absent_exc,
+		"unallocated_exceptions": unalloc_exc,
 	}
 
 
@@ -260,31 +305,57 @@ def _report_wo_target_vs_actual(from_date, to_date, supplier, work_station, lot,
 			"open_status",
 		],
 		order_by="modified desc",
-		limit_page_length=100,
+		limit_page_length=0,
 	)
 
-	wo_by_lot_supplier = {(w["lot"], w["supplier"]): w["name"] for w in wos if w.get("lot")}
-	wo_by_lot = {w["lot"]: w["name"] for w in wos if w.get("lot")}
+	# Preserve newest WO first (wos is sorted modified desc)
+	wo_by_lot_supplier: dict[tuple[str, str], str] = {}
+	wo_by_lot: dict[str, str] = {}
+	for w in wos:
+		if w.get("lot"):
+			wo_by_lot_supplier.setdefault((w["lot"], w.get("supplier") or ""), w["name"])
+			wo_by_lot.setdefault(w["lot"], w["name"])
 	by_wo: dict[str, list[dict[str, Any]]] = defaultdict(list)
 	for r in ds["rows"]:
 		if lot and r.get("lot") != lot:
 			continue
+		if item and r.get("item") != item:
+			continue
 		wo_key = r.get("work_order")
 		if not wo_key and r.get("lot"):
-			wo_key = wo_by_lot_supplier.get((r["lot"], r.get("supplier"))) or wo_by_lot.get(r["lot"])
+			wo_key = wo_by_lot_supplier.get((r["lot"], r.get("supplier") or "")) or wo_by_lot.get(r["lot"])
 		if wo_key:
 			by_wo[wo_key].append(r)
+
+	# Cumulative IE output per WO (across all dates up to to_date) so pending_qty isn't overstated on short windows
+	wo_names = [w["name"] for w in wos]
+	cum_ie_by_wo: dict[str, float] = {}
+	if wo_names:
+		for row in frappe.db.sql(
+			"""
+			SELECT work_order, SUM(total_line_output) AS cum_out
+			FROM `tabSD YRP Hourly Operator Entry`
+			WHERE work_order IN %(wos)s AND entry_date <= %(to_date)s
+			GROUP BY work_order
+			""",
+			{"wos": tuple(wo_names), "to_date": to_date},
+			as_dict=True,
+		):
+			cum_ie_by_wo[row["work_order"]] = flt(row["cum_out"])
 
 	result = []
 	for w in wos:
 		wrows = by_wo.get(w["name"], [])
+		if work_station and not wrows:
+			continue
 		if not wrows and flt(w.get("planned_quantity")) <= 0:
 			continue
 		agg = _agg_cadre_group(wrows)
 		planned = flt(w.get("planned_quantity"))
 		actual = agg["output"]
-		pending = max(planned - actual, 0.0)
-		comp_pct = round((actual / planned) * 100.0, 1) if planned > 0 else 0.0
+		cum_actual = max(actual, cum_ie_by_wo.get(w["name"], 0.0), flt(w.get("total_no_of_pieces_received")))
+		pending = max(planned - cum_actual, 0.0)
+		comp_pct = round((cum_actual / planned) * 100.0, 1) if planned > 0 else 0.0
 		lines = sorted({r["work_station"] for r in wrows if r.get("work_station")})
 		sam = round(sum(flt(r["sam"]) for r in wrows) / len(wrows), 3) if wrows else 0.0
 		result.append(
@@ -382,10 +453,11 @@ def _report_monthly_summary(from_date, to_date, supplier, work_station, lot, ite
 		}
 		for r in group_rows(lambda x: (str(x["date"])[:7], x.get("item") or ""))
 	]
+	summary = _summarize_cadre_rows(rows, base_summary=ds["summary"]) if (lot or item) else ds["summary"]
 	return {
 		"report_key": "monthly_summary",
 		"title": "Monthly Sewing Summary",
-		"summary": ds["summary"],
+		"summary": summary,
 		"overall": overall,
 		"by_line": by_line,
 		"by_style": by_style,
@@ -448,10 +520,11 @@ def _report_article_cost_analysis(from_date, to_date, supplier, work_station, lo
 			}
 		)
 
+	summary = _summarize_cadre_rows(rows, base_summary=ds["summary"])
 	return {
 		"report_key": "article_cost_analysis",
 		"title": "Article & Month Cost Analysis",
-		"summary": ds["summary"],
+		"summary": summary,
 		"rows": result,
 	}
 
@@ -461,7 +534,7 @@ def _report_article_cost_analysis(from_date, to_date, supplier, work_station, lo
 # ---------------------------------------------------------------------------
 
 
-def _report_npt_analytics(from_date, to_date, supplier, work_station, lot, item, **_):
+def _report_npt_analytics(from_date, to_date, supplier, work_station, lot, item, source="auto", **_):
 	filters: dict[str, Any] = {"npt_date": ["between", [from_date, to_date]]}
 	if supplier:
 		filters["supplier"] = supplier
@@ -496,8 +569,19 @@ def _report_npt_analytics(from_date, to_date, supplier, work_station, lot, item,
 		],
 		order_by="npt_date desc",
 	)
-	ds = build_cadre_dataset(from_date=from_date, to_date=to_date, supplier=supplier, work_station=work_station)
-	total_avail = flt(ds["summary"]["total_avail_mins"])
+	ds = build_cadre_dataset(
+		from_date=from_date,
+		to_date=to_date,
+		supplier=supplier,
+		work_station=work_station,
+		source=source,
+	)
+	scoped_rows = [
+		r
+		for r in ds["rows"]
+		if (not lot or r.get("lot") == lot) and (not item or r.get("item") == item)
+	]
+	total_avail = sum(flt(r["avail_mins"]) for r in scoped_rows)
 	target_npt_pct = flt(ds["cost_settings"].get("target_npt_percent")) or 1.0
 
 	total_lost_mins = sum(flt(l["lost_minutes"]) for l in logs)
@@ -648,25 +732,32 @@ def _report_hourly_production(from_date, to_date, supplier, work_station, lot, i
 				except ValueError:
 					pass
 
-		# Checking output by (date, work_station)
+		# Checking output allocated once across matching hourly entries (never double-counted)
+		chk_parent_filters: dict[str, Any] = {"entry_date": ["between", [from_date, to_date]]}
+		if supplier:
+			chk_parent_filters["supplier"] = supplier
 		chk_docs = frappe.get_all(
 			"SD YRP Checker Performance Entry",
-			filters={"entry_date": ["between", [from_date, to_date]]},
-			fields=["name", "entry_date", "work_station"],
+			filters=chk_parent_filters,
+			fields=["name", "entry_date", "supplier", "work_station"],
 		)
-		chk_out_map: dict[tuple[str, str], int] = defaultdict(int)
+		chk_items_by_date_ws: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
 		if chk_docs:
 			cp = {c["name"]: c for c in chk_docs}
 			for ci in frappe.get_all(
 				"SD YRP Checker Performance Item",
 				filters={"parent": ["in", list(cp.keys())]},
-				fields=["parent", "work_station", "lot", "total_checked_qty"],
+				fields=["parent", "work_station", "lot", "item", "total_checked_qty"],
 			):
 				if lot and ci.get("lot") != lot:
 					continue
+				if item and ci.get("item") != item:
+					continue
 				p = cp[ci["parent"]]
 				ws = ci.get("work_station") or p.get("work_station") or ""
-				chk_out_map[(str(p["entry_date"]), ws)] += int(ci.get("total_checked_qty") or 0)
+				if work_station and ws != work_station:
+					continue
+				chk_items_by_date_ws[(str(p["entry_date"]), ws)].append(ci)
 
 		for d in docs:
 			d_max = int(d.get("max_hours") or 8)
@@ -684,12 +775,36 @@ def _report_hourly_production(from_date, to_date, supplier, work_station, lot, i
 					"item": d.get("item") or "",
 					"hourly": h_slots,
 					"line_output": round(flt(d["total_line_output"]), 0),
-					"checking_output": chk_out_map.get((str(d["entry_date"]), d["work_station"]), 0),
+					"checking_output": 0.0,
 					"avail_mins": round(flt(d["total_available_minutes"]), 1),
 					"earned_mins": round(flt(d["total_earned_minutes"]), 1),
 					"eff_percent": round(flt(d["line_efficiency_percent"]), 1),
 				}
 			)
+
+		rows_by_date_ws: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+		for r in rows:
+			rows_by_date_ws[(r["date"], r["work_station"])].append(r)
+
+		for key, grp in rows_by_date_ws.items():
+			for ci in chk_items_by_date_ws.get(key, []):
+				qty = flt(ci.get("total_checked_qty"))
+				if qty <= 0:
+					continue
+				c_lot = (ci.get("lot") or "").strip()
+				c_item = (ci.get("item") or "").strip()
+				targets = [r for r in grp if c_lot and r["lot"] == c_lot]
+				if not targets and c_item:
+					targets = [r for r in grp if r["item"] == c_item]
+				if not targets:
+					targets = grp
+				tot_out = sum(max(flt(r["line_output"]), 0.0) for r in targets)
+				for r in targets:
+					share = (max(flt(r["line_output"]), 0.0) / tot_out) if tot_out > 0 else (1.0 / len(targets))
+					r["checking_output"] += qty * share
+
+		for r in rows:
+			r["checking_output"] = round(flt(r["checking_output"]))
 
 	return {
 		"report_key": "hourly_production",
@@ -955,6 +1070,7 @@ def _report_checker_performance(from_date, to_date, supplier, work_station, lot,
 	by_checker.sort(key=lambda x: -x["quality_performance_percent"])
 
 	tot_chk_all = sum(x["total_checked_qty"] for x in by_checker)
+	tot_target_all = sum(flt(x["working_hours"]) * flt(x["target_per_hour"] or 100.0) for x in detail_rows)
 	tot_aql_all = sum(x["aql_total_qty"] for x in by_checker)
 	tot_aql_pass = sum(x["aql_pass_qty"] for x in by_checker)
 
@@ -965,9 +1081,7 @@ def _report_checker_performance(from_date, to_date, supplier, work_station, lot,
 			"checkers": len(by_checker),
 			"total_checked": tot_chk_all,
 			"total_rework": sum(x["rework_qty"] for x in by_checker),
-			"avg_eff": round(sum(x["efficiency_percent"] for x in by_checker) / len(by_checker), 1)
-			if by_checker
-			else 0.0,
+			"avg_eff": round((tot_chk_all / tot_target_all) * 100.0, 1) if tot_target_all > 0 else 0.0,
 			"avg_aql_quality": round((tot_aql_pass / tot_aql_all) * 100.0, 1) if tot_aql_all > 0 else 0.0,
 		},
 		"by_checker": by_checker,
@@ -1017,56 +1131,94 @@ def _report_workstation_unit_audit(from_date, to_date, supplier, work_station, l
 		return res
 
 	# HR-vs-IE Hidden Idle-Time Audit per Employee across the date range
+	# Reuses HR data already fetched by build_cadre_dataset (zero duplicate HR HTTP calls!)
 	idle_audit = []
 	try:
-		hr_emps = {e["name"]: e for e in fetch_hr_employees()}
-		hr_att = fetch_hr_attendance(from_date, to_date)
-		ie_audit_filters: dict[str, Any] = {"entry_date": ["between", [from_date, to_date]]}
+		hr_emps = {e["name"]: e for e in (ds.get("_hr_employees") or [])}
+		hr_att = ds.get("_hr_attendance") or []
+		ws_map = ds.get("_ws_map") or {}
+
+		# 1. Identify which employees belong to the filtered scope
+		scoped_filters: dict[str, Any] = {"entry_date": ["between", [from_date, to_date]]}
 		if supplier:
-			ie_audit_filters["supplier"] = supplier
+			scoped_filters["supplier"] = supplier
 		if work_station:
-			ie_audit_filters["work_station"] = work_station
+			scoped_filters["work_station"] = work_station
 		if lot:
-			ie_audit_filters["lot"] = lot
+			scoped_filters["lot"] = lot
 		if item:
-			ie_audit_filters["item"] = item
-		ie_docs = frappe.get_all(
+			scoped_filters["item"] = item
+		scoped_ie_docs = frappe.get_all(
 			"SD YRP Hourly Operator Entry",
-			filters=ie_audit_filters,
-			fields=["name", "entry_date"],
+			filters=scoped_filters,
+			fields=["name", "entry_date", "work_station"],
 		)
-		ie_doc_dates = {d["name"]: str(d["entry_date"]) for d in ie_docs}
-		ie_tracked_mins: dict[str, float] = defaultdict(float)
-		ie_earned_mins: dict[str, float] = defaultdict(float)
-		emp_ie_dates: dict[str, set[str]] = defaultdict(set)
-		emp_names: dict[str, str] = {}
-		if ie_docs:
-			doc_names = list(ie_doc_dates.keys())
+		scoped_emps: set[str] = set()
+		if scoped_ie_docs:
+			snames = [d["name"] for d in scoped_ie_docs]
 			for r in frappe.get_all(
 				"SD YRP Hourly Operator Entry Item",
-				filters={"parent": ["in", doc_names]},
+				filters={"parent": ["in", snames]},
+				pluck="employee",
+			):
+				if r:
+					scoped_emps.add(r)
+			for h in frappe.get_all(
+				"SD YRP Hourly Helper Item",
+				filters={"parent": ["in", snames]},
+				pluck="employee",
+			):
+				if h:
+					scoped_emps.add(h)
+
+		# 2. Sum full-day IE tracked minutes across ALL lines/lots for scoped employees so
+		# filtering to one line/lot does not manufacture false idle-time gaps!
+		all_ie_docs = (
+			frappe.get_all(
+				"SD YRP Hourly Operator Entry",
+				filters={"entry_date": ["between", [from_date, to_date]]},
+				fields=["name", "entry_date", "work_station"],
+			)
+			if scoped_emps
+			else []
+		)
+		ie_doc_meta = {d["name"]: d for d in all_ie_docs}
+		ie_tracked_mins: dict[str, float] = defaultdict(float)
+		ie_earned_mins: dict[str, float] = defaultdict(float)
+		emp_ie_date_ws: dict[tuple[str, str], str] = {}
+		emp_names: dict[str, str] = {}
+		if all_ie_docs:
+			doc_names = list(ie_doc_meta.keys())
+			for r in frappe.get_all(
+				"SD YRP Hourly Operator Entry Item",
+				filters={"parent": ["in", doc_names], "employee": ["in", list(scoped_emps)]},
 				fields=["parent", "employee", "employee_name", "available_minutes", "earned_minutes"],
 			):
+				dm = ie_doc_meta[r["parent"]]
 				ie_tracked_mins[r["employee"]] += flt(r["available_minutes"])
 				ie_earned_mins[r["employee"]] += flt(r["earned_minutes"])
-				emp_ie_dates[r["employee"]].add(ie_doc_dates[r["parent"]])
+				emp_ie_date_ws[(r["employee"], str(dm["entry_date"]))] = dm.get("work_station") or ""
 				emp_names[r["employee"]] = r.get("employee_name") or r["employee"]
 			for h in frappe.get_all(
 				"SD YRP Hourly Helper Item",
-				filters={"parent": ["in", doc_names]},
+				filters={"parent": ["in", doc_names], "employee": ["in", list(scoped_emps)]},
 				fields=["parent", "employee", "employee_name", "hours_worked"],
 			):
+				dm = ie_doc_meta[h["parent"]]
 				ie_tracked_mins[h["employee"]] += flt(h["hours_worked"]) * 60.0
-				emp_ie_dates[h["employee"]].add(ie_doc_dates[h["parent"]])
+				emp_ie_date_ws[(h["employee"], str(dm["entry_date"]))] = dm.get("work_station") or ""
 				emp_names[h["employee"]] = h.get("employee_name") or h["employee"]
 
-		# Compare HR Paid Mins strictly on the overlapping IE-tracked dates (apples-to-apples!)
+		# Compare HR Paid Mins strictly on overlapping IE-tracked dates using each workstation's shift hours
 		hr_paid_mins: dict[str, float] = defaultdict(float)
 		for a in hr_att:
 			emp_id = a["employee"]
-			if str(a.get("attendance_date")) in emp_ie_dates.get(emp_id, set()):
+			d_str = str(a.get("attendance_date"))
+			if (emp_id, d_str) in emp_ie_date_ws:
 				if (a.get("status") or "") in ("Present", "Half Day"):
-					hr_paid_mins[emp_id] += flt(a.get("sd_no_of_shifts")) * 480.0
+					ws_name = emp_ie_date_ws[(emp_id, d_str)]
+					std_hrs = flt((ws_map.get(ws_name) or {}).get("standard_shift_hours")) or 8.0
+					hr_paid_mins[emp_id] += flt(a.get("sd_no_of_shifts")) * (std_hrs * 60.0)
 
 		for emp_id, tracked in sorted(ie_tracked_mins.items()):
 			paid = hr_paid_mins.get(emp_id, 0.0)
@@ -1089,12 +1241,16 @@ def _report_workstation_unit_audit(from_date, to_date, supplier, work_station, l
 			)
 		idle_audit.sort(key=lambda x: -x["untracked_gap_mins"])
 	except Exception:
-		pass
+		frappe.log_error(
+			title="IE Workstation Audit Idle Calculation Failed",
+			message=frappe.get_traceback(),
+		)
 
+	summary = _summarize_cadre_rows(rows, base_summary=ds["summary"]) if (lot or item) else ds["summary"]
 	return {
 		"report_key": "workstation_unit_audit",
 		"title": "Workstation / Unit Summary & HR-vs-IE Audit",
-		"summary": ds["summary"],
+		"summary": summary,
 		"by_unit": rollup("supplier"),
 		"by_workstation": rollup("work_station"),
 		"idle_audit": idle_audit,

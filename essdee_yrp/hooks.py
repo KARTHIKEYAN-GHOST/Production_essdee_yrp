@@ -55,6 +55,8 @@ fixtures = [
 					"Factory Manager",
 					"Finishing User",
 					"Folding Lot Manager",
+					"IE Manager",
+					"IE User",
 					"Lot Planner",
 					"Scanner User",
 					"Senior Merch",

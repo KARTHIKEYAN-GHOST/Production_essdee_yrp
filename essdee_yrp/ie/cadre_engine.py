@@ -22,7 +22,11 @@ from typing import Any
 import frappe
 from frappe.utils import flt, get_datetime, get_time, getdate
 
-from essdee_yrp.ie.hr_client import fetch_hr_attendance, fetch_hr_employees
+from essdee_yrp.ie.hr_client import HrClientError, fetch_hr_attendance, fetch_hr_employees
+
+
+def _has_time_value(val) -> bool:
+	return val is not None and val != ""
 
 
 def _time_to_min_of_day(val) -> float | None:
@@ -76,14 +80,7 @@ def compute_employee_line_shares(
 	emp_meta = employee_meta or {}
 	std_hrs = flt(standard_shift_hours) or 8.0
 
-	ordered_segments = sorted(
-		segments,
-		key=lambda s: (
-			0 if not s.get("from_time") else 1,
-			_time_to_min_of_day(s.get("from_time")) or 0.0,
-		),
-	)
-	if not ordered_segments:
+	if not segments:
 		return {
 			"bucket": "absent",
 			"shares": [],
@@ -98,6 +95,13 @@ def compute_employee_line_shares(
 	att_status = (attendance.get("status") or "").strip() if attendance else ""
 	shifts = flt(attendance.get("sd_no_of_shifts")) if attendance else 0.0
 	if not attendance or att_status not in ("Present", "Half Day", "Work From Home") or shifts <= 0:
+		ordered_segments = sorted(
+			segments,
+			key=lambda s: (
+				0 if not _has_time_value(s.get("from_time")) else 1,
+				_time_to_min_of_day(s.get("from_time")) or 0.0,
+			),
+		)
 		reason = "Missing HR Attendance" if not attendance else f"HR Status: {att_status or 'Absent'} (0 shifts)"
 		return {
 			"bucket": "absent",
@@ -126,27 +130,37 @@ def compute_employee_line_shares(
 	total_wages = shifts * shift_rate if shift_rate > 0 else 0.0
 	bucket = "rated" if shift_rate > 0 else "zero_rate"
 
+	# Determine attendance window before sorting so past-midnight segments order monotonically
+	start_min = _dt_to_offset_mins(attendance.get("in_time"), base_date)
+	end_min = _dt_to_offset_mins(attendance.get("out_time"), base_date)
+	if start_min is None or end_min is None or end_min <= start_min:
+		# Manual HR attendance with NULL in/out time -> synthesize window from 08:30
+		start_min = 8.5 * 60.0
+		end_min = start_min + total_avail_mins
+
+	def _seg_offset(seg: dict[str, Any]) -> tuple[int, float]:
+		if not _has_time_value(seg.get("from_time")):
+			return (0, 0.0)
+		t_min = _time_to_min_of_day(seg.get("from_time"))
+		if t_min is None:
+			return (0, 0.0)
+		if end_min > 1440.0 and t_min < start_min:
+			t_min += 1440.0
+		return (1, t_min)
+
+	ordered_segments = sorted(segments, key=_seg_offset)
+
 	# Determine proportions across 1 or more line segments (100% conserved)
 	if len(ordered_segments) == 1:
 		proportions = [1.0]
 	else:
-		start_min = _dt_to_offset_mins(attendance.get("in_time"), base_date)
-		end_min = _dt_to_offset_mins(attendance.get("out_time"), base_date)
-		if start_min is None or end_min is None or end_min <= start_min:
-			# Manual HR attendance with NULL in/out time -> synthesize window from 08:30
-			start_min = 8.5 * 60.0
-			end_min = start_min + total_avail_mins
-
 		# Build monotonic boundary list: [start_min, t1, t2, ..., end_min]
 		boundaries = [start_min]
 		for seg in ordered_segments[1:]:
-			t_min = _time_to_min_of_day(seg.get("from_time"))
-			if t_min is None:
+			has_ft, t_min = _seg_offset(seg)
+			if not has_ft:
 				boundaries.append(boundaries[-1])
 				continue
-			# Handle past-midnight transfer times (e.g. 00:15 when shift runs 08:30..00:30 next day)
-			if t_min < start_min and end_min > 1440.0:
-				t_min += 1440.0
 			clamped = min(max(t_min, boundaries[-1]), end_min)
 			boundaries.append(clamped)
 		boundaries.append(end_min)
@@ -161,7 +175,7 @@ def compute_employee_line_shares(
 
 	# Aggregate duplicate work_station visits by the same employee on the same day if any
 	merged: dict[str, dict[str, Any]] = {}
-	for seg, prop in zip(ordered_segments, proportions):
+	for seg, prop in zip(ordered_segments, proportions, strict=True):
 		ws = seg["work_station"]
 		if ws not in merged:
 			merged[ws] = {
@@ -217,7 +231,7 @@ def split_line_across_styles(
 				weights = [1.0 / len(style_outputs)] * len(style_outputs)
 
 	allocated = []
-	for style, w in zip(style_outputs, weights):
+	for style, w in zip(style_outputs, weights, strict=True):
 		row = dict(style)
 		for key in (
 			"rated_mandays",
@@ -238,28 +252,61 @@ def split_line_across_styles(
 	return allocated
 
 
-def get_cadre_cost_settings(supplier: str | None = None, on_date: str | None = None) -> dict[str, Any]:
-	settings = frappe.get_single("SD YRP MRP Settings")
-	default_oh = flt(settings.get("default_overhead_per_manday")) or 98.343
-	default_cpm = flt(settings.get("default_target_cpm")) or 1.9
-	default_npt_target = flt(settings.get("default_target_npt_percent")) or 1.0
+def get_cadre_cost_settings(
+	supplier: str | None = None,
+	on_date: str | None = None,
+	settings_doc: Any | None = None,
+) -> dict[str, Any]:
+	settings = settings_doc or frappe.get_single("SD YRP MRP Settings")
+	raw_default_oh = settings.get("default_overhead_per_manday")
+	raw_default_cpm = settings.get("default_target_cpm")
+	raw_default_npt = settings.get("default_target_npt_percent")
+	default_oh = flt(raw_default_oh) if raw_default_oh not in (None, "") else 98.343
+	default_cpm = flt(raw_default_cpm) if raw_default_cpm not in (None, "") else 1.9
+	default_npt_target = flt(raw_default_npt) if raw_default_npt not in (None, "") else 1.0
 
-	best = None
+	best_specific = None
+	best_global = None
 	target_date = getdate(on_date) if on_date else None
 	for row in settings.get("sewing_cadre_cost_rates") or []:
-		if supplier and row.supplier and row.supplier != supplier:
-			continue
 		if target_date and row.effective_from and getdate(row.effective_from) > target_date:
 			continue
-		if best is None or getdate(row.effective_from) > getdate(best.effective_from):
-			best = row
+		row_eff = getdate(row.effective_from) if row.effective_from else datetime.date.min
+		if supplier:
+			if row.supplier == supplier:
+				if best_specific is None or row_eff > (
+					getdate(best_specific.effective_from) if best_specific.effective_from else datetime.date.min
+				):
+					best_specific = row
+			elif not row.supplier:
+				if best_global is None or row_eff > (
+					getdate(best_global.effective_from) if best_global.effective_from else datetime.date.min
+				):
+					best_global = row
+		else:
+			# Global lookup (All Units): never apply a unit-specific rate globally
+			if row.supplier:
+				continue
+			if best_global is None or row_eff > (
+				getdate(best_global.effective_from) if best_global.effective_from else datetime.date.min
+			):
+				best_global = row
 
+	best = best_specific or best_global
 	if best:
 		return {
-			"overhead_per_manday": flt(best.overhead_per_manday) or default_oh,
-			"target_cpm": flt(best.target_cpm) or default_cpm,
+			"overhead_per_manday": (
+				flt(best.overhead_per_manday)
+				if best.overhead_per_manday not in (None, "")
+				else default_oh
+			),
+			"target_cpm": flt(best.target_cpm) if best.target_cpm not in (None, "") else default_cpm,
 			"budget_source": best.budget_source or "Work Order Process Cost",
-			"target_npt_percent": flt(best.target_npt_percent) or default_npt_target,
+			"target_npt_percent": (
+				flt(best.target_npt_percent)
+				if best.target_npt_percent not in (None, "")
+				else default_npt_target
+			),
 		}
 	return {
 		"overhead_per_manday": default_oh,
@@ -320,24 +367,40 @@ def build_cadre_dataset(
 	if source not in ("auto", "hr", "ie"):
 		source = "auto"
 
-	cost_settings = get_cadre_cost_settings(supplier=supplier, on_date=to_date)
-	overhead_per_md = cost_settings["overhead_per_manday"]
-	budget_source = cost_settings["budget_source"]
+	mrp_settings = frappe.get_single("SD YRP MRP Settings")
+	cost_settings_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
 
-	# 1. Load Work Stations (Stitching)
-	ws_filters: dict[str, Any] = {"process_name": "Stitching", "disabled": 0}
-	if work_station:
-		ws_filters["name"] = work_station
+	def _cost_settings_for(row_supplier: str | None, row_date: str) -> dict[str, Any]:
+		key = (row_supplier or None, row_date)
+		if key not in cost_settings_cache:
+			cost_settings_cache[key] = get_cadre_cost_settings(
+				supplier=row_supplier or None,
+				on_date=row_date,
+				settings_doc=mrp_settings,
+			)
+		return cost_settings_cache[key]
+
+	cost_settings = _cost_settings_for(supplier, to_date)
+
+	# 1. Load Work Stations (Stitching) — keep full unit list for transfer splits, filter output via allowed_ws
 	ws_fields = ["name", "warehouse", "process_name"]
 	ws_meta = frappe.get_meta("YRP Work Station")
 	for cf in ("hr_branch", "hr_department", "supervisor", "standard_shift_hours", "default_plan_eff_percent"):
 		if ws_meta.has_field(cf):
 			ws_fields.append(cf)
-	workstations = frappe.get_all("YRP Work Station", filters=ws_filters, fields=ws_fields)
+	all_workstations = frappe.get_all(
+		"YRP Work Station",
+		filters={"process_name": "Stitching", "disabled": 0},
+		fields=ws_fields,
+	)
+	all_ws_map = {w["name"]: w for w in all_workstations}
+	workstations = list(all_workstations)
 	if supplier:
-		workstations = [w for w in workstations if not w.get("warehouse") or w.get("warehouse") == supplier]
+		workstations = [w for w in workstations if w.get("warehouse") == supplier]
+	if work_station:
+		workstations = [w for w in workstations if w["name"] == work_station]
 	ws_map = {w["name"]: w for w in workstations}
-	allowed_ws = set(ws_map.keys())
+	allowed_ws = set(ws_map.keys()) if (work_station or supplier) else set(all_ws_map.keys())
 
 	# 2. Load OB cache & Stitching WO cache
 	obs = frappe.get_all(
@@ -373,10 +436,10 @@ def build_cadre_dataset(
 			depts = list({w.get("hr_department") for w in workstations if w.get("hr_department")})
 			dept_filter = depts[0] if len(depts) == 1 else None
 			if hr_employees is None:
-				hr_employees = fetch_hr_employees(department=dept_filter)
+				hr_employees = fetch_hr_employees(department=dept_filter, include_inactive=True)
 			if hr_attendance is None:
 				hr_attendance = fetch_hr_attendance(from_date, to_date, department=dept_filter)
-		except Exception as exc:
+		except HrClientError as exc:
 			hr_error = str(exc)
 			hr_employees = hr_employees or []
 			hr_attendance = hr_attendance or []
@@ -411,9 +474,8 @@ def build_cadre_dataset(
 		)
 		for it in items:
 			parent = alloc_parent_map[it["parent"]]
-			if work_station and it["work_station"] != work_station:
-				continue
 			d_str = str(parent["allocation_date"])
+			# Keep ALL line segments for the employee so mid-day transfers split accurately before filtering
 			alloc_items_by_date_emp[(d_str, it["employee"])].append(it)
 			allocated_emps_by_date[d_str].add(it["employee"])
 			alloc_supplier_by_date_ws[(d_str, it["work_station"])] = parent["supplier"]
@@ -506,8 +568,7 @@ def build_cadre_dataset(
 			chk_by_date_ws[(str(parent["entry_date"]), ws)].append(r)
 
 	# 6. Load Sewing Plan Entry Detail outputs (HR / Plan output source)
-	mrp = frappe.get_single("SD YRP MRP Settings")
-	line_output_type = mrp.get("sewing_line_output_type") or "Line Output"
+	line_output_type = mrp_settings.get("sewing_line_output_type") or "Line Output"
 	sp_entries = frappe.db.sql(
 		"""
 		SELECT
@@ -601,7 +662,7 @@ def build_cadre_dataset(
 	for (d_str, emp_id), segs in alloc_items_by_date_emp.items():
 		emp_meta = emp_map.get(emp_id, {})
 		att = att_map.get((d_str, emp_id))
-		first_ws = ws_map.get(segs[0]["work_station"], {})
+		first_ws = all_ws_map.get(segs[0]["work_station"], {})
 		std_hrs = flt(first_ws.get("standard_shift_hours")) or 8.0
 		res = compute_employee_line_shares(
 			allocation_date=d_str,
@@ -613,22 +674,29 @@ def build_cadre_dataset(
 		emp_name = segs[0].get("employee_name") or emp_meta.get("employee_name") or emp_id
 		desig = (segs[0].get("designation") or emp_meta.get("designation") or "").upper()
 		agent = segs[0].get("manpower_agent") or emp_meta.get("manpower_agent") or "Direct"
+		touches_allowed_ws = (not work_station) or any(s["work_station"] in allowed_ws for s in segs)
 
 		if res["bucket"] == "absent":
-			absent_exceptions.append(
-				{
-					"date": d_str,
-					"employee": emp_id,
-					"employee_name": emp_name,
-					"designation": desig,
-					"manpower_agent": agent,
-					"work_stations": ", ".join(s["work_station"] for s in segs),
-					"reason": res["reason"],
-				}
-			)
+			if source != "ie" and touches_allowed_ws:
+				absent_exceptions.append(
+					{
+						"date": d_str,
+						"employee": emp_id,
+						"employee_name": emp_name,
+						"designation": desig,
+						"manpower_agent": agent,
+						"work_stations": ", ".join(dict.fromkeys(s["work_station"] for s in segs)),
+						"reason": res["reason"],
+					}
+				)
 			continue
 
-		if res["bucket"] == "zero_rate":
+		if res["bucket"] == "zero_rate" and source != "ie" and touches_allowed_ws:
+			scoped_shares = (
+				[sh for sh in res["shares"] if sh["work_station"] in allowed_ws]
+				if work_station
+				else res["shares"]
+			)
 			zero_rate_exceptions.append(
 				{
 					"date": d_str,
@@ -636,14 +704,16 @@ def build_cadre_dataset(
 					"employee_name": emp_name,
 					"designation": desig,
 					"manpower_agent": agent,
-					"work_stations": ", ".join(s["work_station"] for s in segs),
-					"mandays": round(res["total_mandays"], 2),
-					"avail_mins": round(res["total_avail_mins"], 1),
+					"work_stations": ", ".join(dict.fromkeys(sh["work_station"] for sh in scoped_shares)),
+					"mandays": round(sum(sh["mandays"] for sh in scoped_shares), 2),
+					"avail_mins": round(sum(sh["avail_mins"] for sh in scoped_shares), 1),
 					"reason": res["reason"],
 				}
 			)
 
 		for sh in res["shares"]:
+			if work_station and sh["work_station"] not in allowed_ws:
+				continue
 			lkey = (d_str, sh["work_station"])
 			lt = hr_line_totals[lkey]
 			lt["avail_mins"] += sh["avail_mins"]
@@ -662,35 +732,36 @@ def build_cadre_dataset(
 			elif "SUPERVISOR" not in desig:
 				lt["operator_mandays"] += sh["mandays"]
 
-	# Unallocated HR Present employees (present in HR Sewing dept for that date, not in allocation)
+	# Unallocated HR Present employees (present in HR Sewing dept for that date, not in any unit allocation)
 	unallocated_exceptions: list[dict[str, Any]] = []
-	active_branches = {w.get("hr_branch") for w in workstations if w.get("hr_branch")}
-	active_depts = {w.get("hr_department") for w in workstations if w.get("hr_department")}
-	for d_str, alloc_emp_set in allocated_emps_by_date.items():
-		for att in att_by_date.get(d_str, []):
-			emp_id = att["employee"]
-			if emp_id in alloc_emp_set:
-				continue
-			if (att.get("status") or "") not in ("Present", "Half Day") or flt(att.get("sd_no_of_shifts")) <= 0:
-				continue
-			em = emp_map.get(emp_id, {})
-			if active_branches and em.get("branch") and em.get("branch") not in active_branches:
-				continue
-			if active_depts and em.get("department") and em.get("department") not in active_depts:
-				continue
-			if "SUPERVISOR" in (em.get("designation") or "").upper():
-				continue
-			unallocated_exceptions.append(
-				{
-					"date": d_str,
-					"employee": emp_id,
-					"employee_name": att.get("employee_name") or em.get("employee_name") or emp_id,
-					"designation": em.get("designation") or "",
-					"manpower_agent": em.get("manpower_agent") or "Direct",
-					"mandays": round(flt(att.get("sd_no_of_shifts")), 2),
-					"shift_rate": round(flt(att.get("sd_shift_rate")) or flt(em.get("sd_shift_rate")), 2),
-				}
-			)
+	if source != "ie":
+		active_branches = {w.get("hr_branch") for w in workstations if w.get("hr_branch")}
+		active_depts = {w.get("hr_department") for w in workstations if w.get("hr_department")}
+		for d_str, alloc_emp_set in allocated_emps_by_date.items():
+			for att in att_by_date.get(d_str, []):
+				emp_id = att["employee"]
+				if emp_id in alloc_emp_set:
+					continue
+				if (att.get("status") or "") not in ("Present", "Half Day") or flt(att.get("sd_no_of_shifts")) <= 0:
+					continue
+				em = emp_map.get(emp_id, {})
+				if active_branches and em.get("branch") and em.get("branch") not in active_branches:
+					continue
+				if active_depts and em.get("department") and em.get("department") not in active_depts:
+					continue
+				if "SUPERVISOR" in (em.get("designation") or "").upper():
+					continue
+				unallocated_exceptions.append(
+					{
+						"date": d_str,
+						"employee": emp_id,
+						"employee_name": att.get("employee_name") or em.get("employee_name") or emp_id,
+						"designation": em.get("designation") or "",
+						"manpower_agent": em.get("manpower_agent") or "Direct",
+						"mandays": round(flt(att.get("sd_no_of_shifts")), 2),
+						"shift_rate": round(flt(att.get("sd_shift_rate")) or flt(em.get("sd_shift_rate")), 2),
+					}
+				)
 
 	# 9. Union all active (date, work_station) keys and compute Cadre Rows
 	all_keys = set(hr_line_totals.keys()) | set(plan_outputs_by_date_ws.keys()) | set(ie_by_date_ws.keys())
@@ -699,10 +770,14 @@ def build_cadre_dataset(
 	for d_str, ws in sorted(all_keys):
 		if allowed_ws and ws not in allowed_ws:
 			continue
-		ws_info = ws_map.get(ws, {})
+		ws_info = ws_map.get(ws) or all_ws_map.get(ws, {})
 		std_hrs = flt(ws_info.get("standard_shift_hours")) or 8.0
 		plan_eff_pct = flt(ws_info.get("default_plan_eff_percent")) or 65.0
 		npt = npt_by_date_ws.get((d_str, ws), {"npt_mins": 0.0, "npt_lost_pcs": 0.0, "npt_lost_value": 0.0, "npt_incidents": 0})
+		row_supplier = alloc_supplier_by_date_ws.get((d_str, ws)) or ws_info.get("warehouse") or supplier
+		row_cost_settings = _cost_settings_for(row_supplier, d_str)
+		overhead_per_md = row_cost_settings["overhead_per_manday"]
+		budget_source = row_cost_settings["budget_source"]
 
 		has_ie = bool(ie_by_date_ws.get((d_str, ws)))
 		use_ie = (source == "ie") or (source == "auto" and has_ie)
@@ -726,7 +801,6 @@ def build_cadre_dataset(
 				"checker_mandays": 0.0,
 			}
 			style_list: list[dict[str, Any]] = []
-			seen_emp_hours: dict[str, float] = defaultdict(float)
 
 			for doc in ie_entries:
 				op_rows = ie_rows_by_parent.get(doc["name"], [])
@@ -747,7 +821,6 @@ def build_cadre_dataset(
 						line_totals["wages"] += md * rate
 					else:
 						line_totals["zero_rate_mandays"] += md
-					seen_emp_hours[emp_id] += hrs
 				for h in helper_rows:
 					hrs = flt(h["hours_worked"])
 					md = hrs / std_hrs if std_hrs > 0 else 0.0
@@ -765,33 +838,49 @@ def build_cadre_dataset(
 					else:
 						line_totals["zero_rate_mandays"] += md
 
+				doc_sup = doc.get("supplier") or row_supplier or ""
+				doc_cs = _cost_settings_for(doc_sup, d_str)
 				sam, budget = _resolve_sam_and_budget(
-					doc.get("item"), doc.get("work_order"), ob_cache, wo_cache, budget_source
-				)
-				checking_out = sum(
-					flt(c.get("total_checked_qty"))
-					for c in chk_by_date_ws.get((d_str, ws), [])
-					if not doc.get("item") or not c.get("item") or c.get("item") == doc.get("item")
+					doc.get("item"), doc.get("work_order"), ob_cache, wo_cache, doc_cs["budget_source"]
 				)
 				style_list.append(
 					{
 						"date": d_str,
-						"supplier": doc.get("supplier") or ws_info.get("warehouse") or "",
+						"supplier": doc_sup,
 						"work_station": ws,
 						"supervisor": doc.get("supervisor") or ws_info.get("supervisor") or "",
 						"work_order": doc.get("work_order") or "",
 						"lot": doc.get("lot") or "",
 						"item": doc.get("item") or "",
 						"output": flt(doc.get("total_line_output")),
-						"checking_output": checking_out,
+						"checking_output": 0.0,
 						"sam": sam,
 						"budget_cost": budget,
 						"data_source": "IE Hourly",
 					}
 				)
 
+			# Allocate each checker row's checked qty ONCE across matching styles (never double-count!)
+			line_checkers = chk_by_date_ws.get((d_str, ws), [])
+			for c in line_checkers:
+				chk_qty = flt(c.get("total_checked_qty"))
+				if chk_qty > 0 and style_list:
+					c_lot = (c.get("lot") or "").strip()
+					c_item = (c.get("item") or "").strip()
+					targets = []
+					if c_lot:
+						targets = [s for s in style_list if s["lot"] == c_lot]
+					if not targets and c_item:
+						targets = [s for s in style_list if s["item"] == c_item]
+					if not targets:
+						targets = style_list
+					tot_t_out = sum(max(flt(s["output"]), 0.0) for s in targets)
+					for s in targets:
+						share = (max(flt(s["output"]), 0.0) / tot_t_out) if tot_t_out > 0 else (1.0 / len(targets))
+						s["checking_output"] += chk_qty * share
+
 			# Include checkers on this line in mandays/wages
-			for c in chk_by_date_ws.get((d_str, ws), []):
+			for c in line_checkers:
 				hrs = flt(c.get("working_hours"))
 				md = hrs / std_hrs if std_hrs > 0 else 0.0
 				emp_id = c["checker"]
@@ -808,6 +897,8 @@ def build_cadre_dataset(
 
 			line_totals["overhead"] = (line_totals["rated_mandays"] + line_totals["zero_rate_mandays"]) * overhead_per_md
 			split_rows = split_line_across_styles(line_totals, style_list)
+			for sr in split_rows:
+				sr["checking_output"] = round(flt(sr["checking_output"]), 1)
 		else:
 			# HR + Line Allocation + Sewing Plan Entry Detail
 			lt_raw = hr_line_totals.get((d_str, ws), {})
@@ -955,4 +1046,7 @@ def build_cadre_dataset(
 		"summary": summary,
 		"source": source,
 		"cost_settings": cost_settings,
+		"_hr_employees": hr_employees or [],
+		"_hr_attendance": hr_attendance or [],
+		"_ws_map": all_ws_map,
 	}

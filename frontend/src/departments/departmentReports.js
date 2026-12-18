@@ -110,3 +110,20 @@ export const CUT_PANEL_REPORTS = [
 export function cutPanelReportTabs(reports = {}) {
 	return [...readable(CUT_PANEL_REPORTS, reports), ...departmentDeskReports("cut-panel-store", reports)]
 }
+
+export const IE_REPORTS = [
+	{ key: "daily_cadre", value: "daily_cadre", label: "Daily Cadre", icon: "pi pi-table" },
+	{ key: "weekly_dashboard", value: "weekly_dashboard", label: "Weekly WoW", icon: "pi pi-chart-line" },
+	{ key: "wo_target_vs_actual", value: "wo_target_vs_actual", label: "WO Target vs Actual", icon: "pi pi-briefcase" },
+	{ key: "monthly_summary", value: "monthly_summary", label: "Monthly Summary", icon: "pi pi-calendar" },
+	{ key: "article_cost_analysis", value: "article_cost_analysis", label: "Article Cost", icon: "pi pi-indian-rupee" },
+	{ key: "npt_analytics", value: "npt_analytics", label: "NPT & Root Cause", icon: "pi pi-exclamation-triangle" },
+	{ key: "hourly_production", value: "hourly_production", label: "Hourly Production", icon: "pi pi-clock" },
+	{ key: "operator_performance", value: "operator_performance", label: "Operator & Ops", icon: "pi pi-users" },
+	{ key: "checker_performance", value: "checker_performance", label: "Checker & AQL", icon: "pi pi-verified" },
+	{ key: "workstation_unit_audit", value: "workstation_unit_audit", label: "Unit / Line & Audit", icon: "pi pi-building" },
+]
+
+export function ieReportTabs(reports = {}) {
+	return readable(IE_REPORTS, reports)
+}

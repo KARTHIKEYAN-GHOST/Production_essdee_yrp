@@ -1,5 +1,5 @@
 <template>
-	<IeWorkspaceShell title="NPT Entry" section="npt">
+	<IeWorkspaceShell v-slot="{ capability }" title="NPT Entry" section="npt">
 		<header class="ie-header">
 			<div class="ie-header__lead">
 				<InlinePageNavigation />
@@ -26,7 +26,13 @@
 						Est. Loss: {{ liveCalc.lostMins }} mins · {{ liveCalc.lostPcs.toFixed(1) }} pcs · ₹{{ liveCalc.lostVal.toFixed(0) }}
 					</span>
 					<button v-if="form.name" type="button" class="ie-btn ie-btn--sm" @click="resetForm">New</button>
-					<button type="button" class="ie-btn ie-btn--primary ie-btn--sm" :disabled="saving" @click="saveLog">
+					<button
+						v-if="form.name ? capability?.can_write : capability?.can_create"
+						type="button"
+						class="ie-btn ie-btn--primary ie-btn--sm"
+						:disabled="saving"
+						@click="saveLog"
+					>
 						<i class="pi pi-check"></i> {{ saving ? 'Saving...' : 'Save NPT Log' }}
 					</button>
 				</div>
@@ -153,20 +159,27 @@
 							<td class="num">{{ Number(l.lost_pieces || 0).toFixed(1) }}</td>
 							<td class="num" style="color:var(--erp-danger);font-weight:600;">₹{{ Number(l.lost_value || 0).toFixed(0) }}</td>
 							<td style="white-space:nowrap;">
-								<button type="button" class="ie-btn ie-btn--sm" @click="editLog(l)">Edit</button>
-								<button type="button" class="ie-btn ie-btn--sm ie-btn--danger" @click="removeLog(l.name)">×</button>
+								<button v-if="capability?.can_write" type="button" class="ie-btn ie-btn--sm" @click="editLog(l)">Edit</button>
+								<button
+									v-if="capability?.can_delete"
+									type="button"
+									class="ie-btn ie-btn--sm ie-btn--danger"
+									:disabled="deletingName === l.name"
+									@click="removeLog(l.name)"
+								>
+									×
+								</button>
 							</td>
 						</tr>
 					</tbody>
 				</table>
 			</div>
 		</div>
-
-		<div v-if="toast" class="ie-toast">{{ toast }}</div>
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import { useToast } from "primevue/usetoast"
 import { computed, onMounted, ref } from "vue"
 
 import { deleteNptLog, getIeReferenceOptions, listNptLogs, saveNptLog } from "../../api/ie.js"
@@ -174,18 +187,23 @@ import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import TimeField from "../../components/common/TimeField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
+import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
+
+const primeToast = useToast()
+const confirmAction = useActionConfirmation()
 
 const refs = ref({ workstations: [], work_orders: [], lot_items: [], npt_issues: [], operation_bulletins: [], machines: [], machine_types: [] })
 const logs = ref([])
 const filterLine = ref("")
 const filterDept = ref("")
 const saving = ref(false)
+const deletingName = ref("")
 const errorMsg = ref("")
-const toast = ref("")
 
-const todayStr = new Date().toISOString().slice(0, 10)
+const todayStr = todayLocalIso()
 
 function blankForm() {
 	return {
@@ -254,11 +272,8 @@ function fmtDate(v) {
 	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
 }
 
-function showToast(msg) {
-	toast.value = msg
-	setTimeout(() => {
-		if (toast.value === msg) toast.value = ""
-	}, 2600)
+function showToast(msg, severity = "success") {
+	primeToast.add({ severity, summary: msg, life: 2600 })
 }
 
 function onWsChange() {
@@ -341,10 +356,29 @@ async function saveLog() {
 	}
 }
 
-async function removeLog(name) {
-	await deleteNptLog(name)
-	await loadLogs()
-	showToast(`Deleted ${name}`)
+function removeLog(name) {
+	if (!name || deletingName.value) return
+	confirmAction({
+		header: "Delete NPT Incident?",
+		message: `Permanently delete NPT log ${name}?`,
+		acceptLabel: "Delete Log",
+		rejectLabel: "Keep Log",
+		acceptSeverity: "danger",
+		accept: async () => {
+			deletingName.value = name
+			errorMsg.value = ""
+			try {
+				await deleteNptLog(name)
+				if (form.value.name === name) resetForm()
+				await loadLogs()
+				showToast(`Deleted ${name}`)
+			} catch (e) {
+				errorMsg.value = e?.message || "Failed to delete NPT log"
+			} finally {
+				deletingName.value = ""
+			}
+		},
+	})
 }
 
 async function loadLogs() {
@@ -352,9 +386,13 @@ async function loadLogs() {
 }
 
 onMounted(async () => {
-	const [r] = await Promise.all([getIeReferenceOptions(), loadLogs()])
-	refs.value = r || { workstations: [], work_orders: [], npt_issues: [], operation_bulletins: [] }
-	form.value = blankForm()
+	try {
+		const [r] = await Promise.all([getIeReferenceOptions(), loadLogs()])
+		refs.value = r || { workstations: [], work_orders: [], npt_issues: [], operation_bulletins: [] }
+		form.value = blankForm()
+	} catch (e) {
+		errorMsg.value = e?.message || "Failed to load NPT Entry data."
+	}
 })
 </script>
 

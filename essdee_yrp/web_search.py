@@ -7,6 +7,7 @@ from essdee_yrp.cutting import web_capabilities as cutting
 from essdee_yrp.fabric_store import web_workspace as fabric_store
 from essdee_yrp.finishing import web_workspace as finishing
 from essdee_yrp.hr import web_workspace as hr
+from essdee_yrp.ie import api as ie_api
 from essdee_yrp.merch import web_workspace as merch
 from essdee_yrp.merch_pd import web_workspace as merch_pd
 from essdee_yrp.merch_purchase import web_workspace as merch_purchase
@@ -24,6 +25,7 @@ CAPABILITY_SOURCES = {
 	"fabric_store": fabric_store.get_capabilities,
 	"cut_panel_store": cut_panel_store.get_capabilities,
 	"sewing": sewing.get_capabilities,
+	"ie": ie_api.get_ie_capabilities,
 	"finishing": finishing.get_capabilities,
 	"quality": quality.get_capabilities,
 	"merch": merch.get_capabilities,

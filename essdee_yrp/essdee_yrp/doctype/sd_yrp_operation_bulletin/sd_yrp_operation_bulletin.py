@@ -28,7 +28,14 @@ class SDYRPOperationBulletin(Document):
 	def on_update(self):
 		if self.is_active:
 			self._deactivate_siblings()
+			if self.has_value_changed("item"):
+				self._clear_ipd_links(exclude_item=self.item)
 			self._sync_to_ipd()
+		else:
+			self._clear_ipd_links()
+
+	def on_trash(self):
+		self._clear_ipd_links()
 
 	def compute_metrics(self):
 		working_mins = flt(self.working_minutes_per_shift) or 480.0
@@ -131,20 +138,46 @@ class SDYRPOperationBulletin(Document):
 		for sib in siblings:
 			frappe.db.set_value("SD YRP Operation Bulletin", sib, "is_active", 0, update_modified=False)
 
+	def _clear_ipd_links(self, exclude_item: str | None = None):
+		"""Clear stale `active_operation_bulletin` pointers on IPDs pointing to this OB."""
+		meta = frappe.get_meta("YRP Item Production Detail")
+		if not meta.has_field("active_operation_bulletin"):
+			return
+		filters: dict[str, object] = {"active_operation_bulletin": self.name}
+		if exclude_item:
+			filters["item"] = ["!=", exclude_item]
+		linked_ipds = frappe.get_all("YRP Item Production Detail", filters=filters, pluck="name")
+		for ipd_name in linked_ipds:
+			frappe.db.set_value(
+				"YRP Item Production Detail",
+				ipd_name,
+				"active_operation_bulletin",
+				None,
+				update_modified=False,
+			)
+
 	def _sync_to_ipd(self):
-		"""Silently sync active OB SAM to all IPDs of this Item (IE never needs to pick IPD)."""
+		"""Silently sync active OB SAM to Stitching IPDs of this Item (IE never needs to pick IPD)."""
 		if not self.item:
 			return
 		ipds = frappe.get_all(
 			"YRP Item Production Detail",
-			filters={"item": self.item},
+			filters={"item": self.item, "stiching_process": "Stitching"},
 			pluck="name",
 			order_by="modified desc",
 		)
 		if not ipds:
+			ipds = frappe.get_all(
+				"YRP Item Production Detail",
+				filters={"item": self.item},
+				pluck="name",
+				order_by="modified desc",
+			)
+		if not ipds:
 			return
-		# Store latest IPD silently for reference
+		# Store latest IPD silently for reference (in DB and in-memory)
 		if self.item_production_detail != ipds[0]:
+			self.item_production_detail = ipds[0]
 			frappe.db.set_value(
 				"SD YRP Operation Bulletin", self.name, "item_production_detail", ipds[0], update_modified=False
 			)

@@ -1,5 +1,5 @@
 <template>
-	<IeWorkspaceShell title="OB Detail" section="ob">
+	<IeWorkspaceShell v-slot="{ capability }" title="OB Detail" section="ob">
 		<header class="ie-header">
 			<div class="ie-header__lead">
 				<InlinePageNavigation />
@@ -11,7 +11,7 @@
 					</p>
 				</div>
 			</div>
-			<div class="ie-header__actions">
+			<div v-if="capability?.can_create" class="ie-header__actions">
 				<button type="button" class="ie-btn ie-btn--soft" @click="openNewOpModal">
 					<i class="pi pi-bookmark"></i> + New Operation Master
 				</button>
@@ -86,8 +86,22 @@
 								<input v-model="form.is_active" type="checkbox" :true-value="1" :false-value="0" />
 								Active OB for Item
 							</label>
-							<button v-if="form.name" type="button" class="ie-btn ie-btn--danger ie-btn--sm" @click="removeOb">Delete</button>
-							<button type="button" class="ie-btn ie-btn--primary ie-btn--sm" :disabled="saving" @click="saveOb">
+							<button
+								v-if="form.name && capability?.can_delete"
+								type="button"
+								class="ie-btn ie-btn--danger ie-btn--sm"
+								:disabled="deleting"
+								@click="removeOb"
+							>
+								{{ deleting ? 'Deleting...' : 'Delete' }}
+							</button>
+							<button
+								v-if="form.name ? capability?.can_write : capability?.can_create"
+								type="button"
+								class="ie-btn ie-btn--primary ie-btn--sm"
+								:disabled="saving"
+								@click="saveOb"
+							>
 								<i class="pi pi-check"></i> {{ saving ? 'Saving...' : 'Save OB Detail' }}
 							</button>
 						</div>
@@ -275,11 +289,11 @@
 			</div>
 		</div>
 
-		<div v-if="toast" class="ie-toast">{{ toast }}</div>
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import { useToast } from "primevue/usetoast"
 import { computed, onMounted, ref } from "vue"
 
 import {
@@ -292,14 +306,19 @@ import {
 } from "../../api/ie.js"
 import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
+
+const primeToast = useToast()
+const confirmAction = useActionConfirmation()
 
 const bulletins = ref([])
 const refs = ref({ items: [], operations: [], machine_types: [] })
 const loadingList = ref(true)
 const saving = ref(false)
+const deleting = ref(false)
 const errorMsg = ref("")
-const toast = ref("")
+let selectSeq = 0
 
 const newOpModal = ref({
 	open: false,
@@ -395,11 +414,8 @@ const computedSummary = computed(() => {
 	return { totalSam, machineSam, manualSam, plannedSam, ops, helpers, totalManpower, shiftTarget, hourlyTarget, taktSec, budgetCost, machineMap }
 })
 
-function showToast(msg) {
-	toast.value = msg
-	setTimeout(() => {
-		if (toast.value === msg) toast.value = ""
-	}, 2600)
+function showToast(msg, severity = "success") {
+	primeToast.add({ severity, summary: msg, life: 2600 })
 }
 
 function onItemChange() {
@@ -457,9 +473,11 @@ function addRow() {
 }
 
 async function selectOb(name) {
+	const seq = ++selectSeq
 	errorMsg.value = ""
 	try {
 		const doc = await getOperationBulletin(name)
+		if (seq !== selectSeq) return
 		form.value = {
 			name: doc.name,
 			style_name: doc.style_name || "",
@@ -481,7 +499,7 @@ async function selectOb(name) {
 			})),
 		}
 	} catch (e) {
-		errorMsg.value = e?.message || "Unable to load Operation Bulletin"
+		if (seq === selectSeq) errorMsg.value = e?.message || "Unable to load Operation Bulletin"
 	}
 }
 
@@ -505,17 +523,31 @@ async function saveOb() {
 	}
 }
 
-async function removeOb() {
-	if (!form.value.name) return
-	try {
-		await deleteOperationBulletin(form.value.name)
-		showToast(`Deleted ${form.value.name}`)
-		await loadList()
-		if (bulletins.value.length) await selectOb(bulletins.value[0].name)
-		else startNewOb()
-	} catch (e) {
-		errorMsg.value = e?.message || "Delete failed"
-	}
+function removeOb() {
+	const targetName = form.value.name
+	if (!targetName || deleting.value) return
+	confirmAction({
+		header: "Delete OB Detail?",
+		message: `Permanently delete Operation Bulletin ${targetName} (${form.value.style_name || form.value.item})?`,
+		acceptLabel: "Delete OB",
+		rejectLabel: "Keep OB",
+		acceptSeverity: "danger",
+		accept: async () => {
+			deleting.value = true
+			errorMsg.value = ""
+			try {
+				await deleteOperationBulletin(targetName)
+				showToast(`Deleted ${targetName}`)
+				await loadList()
+				if (bulletins.value.length) await selectOb(bulletins.value[0].name)
+				else startNewOb()
+			} catch (e) {
+				errorMsg.value = e?.message || "Delete failed"
+			} finally {
+				deleting.value = false
+			}
+		},
+	})
 }
 
 async function loadList() {
@@ -528,10 +560,14 @@ async function loadList() {
 }
 
 onMounted(async () => {
-	const [r] = await Promise.all([getIeReferenceOptions(), loadList()])
-	refs.value = r || { items: [], operations: [] }
-	if (bulletins.value.length) {
-		await selectOb(bulletins.value[0].name)
+	try {
+		const [r] = await Promise.all([getIeReferenceOptions(), loadList()])
+		refs.value = r || { items: [], operations: [] }
+		if (bulletins.value.length) {
+			await selectOb(bulletins.value[0].name)
+		}
+	} catch (e) {
+		errorMsg.value = e?.message || "Failed to load Operation Bulletins."
 	}
 })
 </script>
