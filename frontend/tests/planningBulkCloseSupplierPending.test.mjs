@@ -5,7 +5,7 @@ import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/hel
 
 import { PLANNING_ROUTES, PLANNING_WORKSPACES, visiblePlanningWorkspaces, visibleProductionReports } from "../src/departments/planning/planningViews.js"
 import { planningReports } from "../src/departments/planning/reports/planningReportCatalog.js"
-import { bulkCloseOutcome } from "../src/departments/planning/reports/workOrderBulkClose.js"
+import { BULK_CLOSE_DONE_EVENT, bulkCloseJobOutcome, bulkCloseOutcome } from "../src/departments/planning/reports/workOrderBulkClose.js"
 import { differenceTone, supplierPendingHint } from "../src/departments/planning/reports/supplierPending.js"
 import { departments, getWorkspacePaths } from "../src/departments/registry.js"
 
@@ -41,6 +41,28 @@ test("bulk close outcome lists every failed Work Order for the result dialog", (
 	assert.equal(clean.summary, "2 Work Orders closed.")
 	assert.equal(clean.failed.length, 0)
 	assert.equal(bulkCloseOutcome([], [{}, {}]).failedLabel, "2 Work Orders failed:")
+})
+
+test("bulk close job outcome formats background completion payload and WorkOrderBulkClose subscribes to realtime", () => {
+	assert.equal(BULK_CLOSE_DONE_EVENT, "work_order_bulk_close_done")
+	assert.deepEqual(
+		bulkCloseJobOutcome({
+			total: 3,
+			closed: ["WO-1", "WO-2"],
+			failed: [{ work_order: "WO-3", error: "Pending transfer" }],
+			summary: "Closed 2 of 3; 1 skipped.",
+		}),
+		{
+			closed: 2,
+			total: 3,
+			failed: [{ work_order: "WO-3", error: "Pending transfer" }],
+			summary: "Closed 2 of 3; 1 skipped.",
+			failedLabel: "Skipped Work Orders:",
+		},
+	)
+	const view = source("../src/departments/planning/reports/WorkOrderBulkClose.vue")
+	assert.match(view, /onRealtime\(BULK_CLOSE_DONE_EVENT/)
+	assert.match(view, /response\?\.queued/)
 })
 
 test("Supplier Pending needs a supplier and a process and colours differences", () => {

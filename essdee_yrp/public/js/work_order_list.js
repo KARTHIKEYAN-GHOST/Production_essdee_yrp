@@ -43,7 +43,20 @@ frappe.listview_settings["YRP Work Order"] = frappe.listview_settings["YRP Work 
 					freeze_message: __("Approving selected Work Orders..."),
 				})
 				.then((response) => {
-					show_approve_result(response.message || {});
+					if (response.message?.queued) {
+						frappe.show_alert({
+							message:
+								response.message.message ||
+								plural(
+									names.length,
+									"Approving close for 1 Work Order in the background.",
+									"Approving close for {0} Work Orders in the background."
+								),
+							indicator: "blue",
+						});
+					} else {
+						show_approve_result(response.message || {});
+					}
 					listview.refresh();
 				})
 		);
@@ -51,6 +64,14 @@ frappe.listview_settings["YRP Work Order"] = frappe.listview_settings["YRP Work 
 
 	settings.onload = function (listview) {
 		base_onload?.call(this, listview);
+		if (frappe.realtime?.on && !listview._bulk_approve_realtime_bound) {
+			listview._bulk_approve_realtime_bound = true;
+			frappe.realtime.on("work_order_bulk_close_done", (data) => {
+				if (data?.action === "approve") {
+					listview.refresh();
+				}
+			});
+		}
 		frappe
 			.xcall("yrp.yrp.doctype.yrp_work_order.yrp_work_order.get_close_permission")
 			.then((permission) => {

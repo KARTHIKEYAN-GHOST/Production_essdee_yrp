@@ -25,9 +25,25 @@ class WorkOrderBulkClose {
 
     this.setup_filters();
     this.setup_body();
+    this.setup_realtime();
     this.render_empty_state(
       __("Select a supplier to view its open Work Orders.")
     );
+  }
+
+  setup_realtime() {
+    if (!frappe.realtime?.on || this._realtime_bound) {
+      return;
+    }
+    this._realtime_bound = true;
+    frappe.realtime.on("work_order_bulk_close_done", (data) => {
+      if (data?.action && data.action !== "close") {
+        return;
+      }
+      if (this.supplier_field.get_value()) {
+        this.load_work_orders();
+      }
+    });
   }
 
   setup_filters() {
@@ -874,6 +890,21 @@ class WorkOrderBulkClose {
         }
 
         dialog.hide();
+        if (response.message?.queued) {
+          frappe.show_alert({
+            message:
+              response.message.message ||
+              (work_orders.length === 1
+                ? __("Closing 1 Work Order in the background.")
+                : __("Closing {0} Work Orders in the background.", [
+                    work_orders.length,
+                  ])),
+            indicator: "blue",
+          });
+          this.selected_work_orders.clear();
+          this.load_work_orders();
+          return;
+        }
         const results = response.message?.results || [];
         const failed = response.message?.failed || [];
         const closed_message =

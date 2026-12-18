@@ -1,4 +1,5 @@
 export const CLOSE_REASONS = ["", "NA", "Cutting Shortage", "Printing Shortage", "Sewing Shortage", "Sewing Missing", "Others"]
+export const BULK_CLOSE_DONE_EVENT = "work_order_bulk_close_done"
 
 export function bulkCloseFilterHint(filters) {
 	if (!filters.supplier?.trim()) return "Select a supplier to load Work Orders."
@@ -38,5 +39,19 @@ export function bulkCloseOutcome(results = [], failed = []) {
 		closed, failed,
 		summary: `${plural(closed, "Work Order closed", "Work Orders closed")}.`,
 		failedLabel: `${plural(failed.length, "Work Order failed:", "Work Orders failed:")}`,
+	}
+}
+
+/** Formats the realtime completion payload from the background bulk-close job. */
+export function bulkCloseJobOutcome(payload = {}) {
+	const closed = Array.isArray(payload.closed) ? payload.closed.length : Number(payload.closed || 0)
+	const failed = Array.isArray(payload.failed) ? payload.failed : []
+	const total = Number(payload.total || closed + failed.length)
+	return {
+		closed,
+		total,
+		failed,
+		summary: payload.summary || `Closed ${closed} of ${total}; ${failed.length} skipped.`,
+		failedLabel: "Skipped Work Orders:",
 	}
 }

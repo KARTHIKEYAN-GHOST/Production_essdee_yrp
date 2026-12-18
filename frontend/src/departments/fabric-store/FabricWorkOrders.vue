@@ -69,7 +69,15 @@ const APPROVE_CLOSE = {
 	severity: "primary",
 	done: "closed",
 	async run(rows) {
-		const { approved = [], failed = [] } = await approveCloseRequests(rows.map((row) => row.name))
+		const response = await approveCloseRequests(rows.map((row) => row.name))
+		if (response?.queued) {
+			return {
+				done: [],
+				failed: [],
+				notice: response.message || `Approving close for ${rows.length} Work Orders in the background.`,
+			}
+		}
+		const { approved = [], failed = [] } = response || {}
 		return { done: approved, failed: failed.map(({ work_order, error }) => ({ name: work_order, error })) }
 	},
 }

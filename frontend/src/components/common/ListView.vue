@@ -1577,6 +1577,10 @@ function performBulkAction(action, row) {
 }
 
 function showBulkOutcome(action, result) {
+	if (result?.notice && !result.failed?.length) {
+		bulkNotice.value = result.notice
+		return
+	}
 	const outcome = bulkOutcome(action, result, customBulkAction(action))
 	if (!result.failed.length) {
 		bulkNotice.value = outcome.notice
