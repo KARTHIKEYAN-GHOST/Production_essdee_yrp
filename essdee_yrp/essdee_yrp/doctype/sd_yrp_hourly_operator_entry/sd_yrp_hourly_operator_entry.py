@@ -150,7 +150,7 @@ class SDYRPHourlyOperatorEntry(Document):
 				self.supervisor = frappe.db.get_value("YRP Work Station", self.work_station, "supervisor") or ""
 
 	def compute_metrics(self):
-		max_h = int(self.max_hours or 10)
+		max_h = max(int(self.max_hours or 10), 1)
 		total_line_out = 0.0
 		total_earned = 0.0
 		total_avail = 0.0
@@ -203,7 +203,7 @@ class SDYRPHourlyOperatorEntry(Document):
 		for hrow in self.helpers or []:
 			total_avail += round(flt(hrow.hours_worked) * 60.0, 2)
 
-		self.max_hours = max(max_h, 8)
+		self.max_hours = max(min(max_h, 24), 1)
 		self.total_line_output = round(total_line_out, 1)
 		self.total_earned_minutes = round(total_earned, 2)
 		self.total_available_minutes = round(total_avail, 2)

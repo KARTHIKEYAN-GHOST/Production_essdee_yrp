@@ -76,9 +76,26 @@
 				<button type="button" class="ie-btn ie-btn--soft" @click="prefillFromOb">
 					<i class="pi pi-bolt"></i> Load OB Ops
 				</button>
-				<button type="button" class="ie-btn" @click="addHourColumn">
-					<i class="pi pi-plus"></i> Add Hour (H{{ opForm.max_hours + 1 }})
-				</button>
+				<div class="ie-hour-stepper">
+					<button
+						type="button"
+						class="ie-btn"
+						:disabled="opForm.max_hours <= 1"
+						:title="`Remove hour column H${opForm.max_hours}`"
+						@click="removeHourColumn"
+					>
+						<i class="pi pi-minus"></i> H{{ opForm.max_hours }}
+					</button>
+					<button
+						type="button"
+						class="ie-btn"
+						:disabled="opForm.max_hours >= 24"
+						:title="`Add hour column H${opForm.max_hours + 1}`"
+						@click="addHourColumn"
+					>
+						<i class="pi pi-plus"></i> H{{ opForm.max_hours + 1 }}
+					</button>
+				</div>
 				<button
 					v-if="opForm.name ? capability?.can_write : capability?.can_create"
 					type="button"
@@ -385,11 +402,13 @@ import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
 import { formatDisplayDate } from "../../utils/dateFormat.js"
+import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
 
 const primeToast = useToast()
+const confirmAction = useActionConfirmation()
 let rowUidSeq = 0
 const nextRowUid = () => `hr-${++rowUidSeq}`
 
@@ -559,7 +578,39 @@ async function loadHrEmployeesForContext({ workStation = "", supplier = "" } = {
 }
 
 function addHourColumn() {
-	opForm.value.max_hours = Number(opForm.value.max_hours || 10) + 1
+	const curr = Number(opForm.value.max_hours || 10)
+	if (curr >= 24) return
+	opForm.value.max_hours = curr + 1
+}
+
+function removeHourColumn() {
+	const curr = Number(opForm.value.max_hours || 10)
+	if (curr <= 1) return
+	const key = String(curr)
+	const hasValues = (opForm.value.entries || []).some((row) => {
+		const v = row.hourly?.[key]
+		return v !== undefined && v !== null && v !== ""
+	})
+	const applyRemove = () => {
+		for (const row of opForm.value.entries || []) {
+			if (row.hourly && key in row.hourly) {
+				delete row.hourly[key]
+			}
+		}
+		opForm.value.max_hours = curr - 1
+	}
+	if (!hasValues) {
+		applyRemove()
+		return
+	}
+	confirmAction({
+		header: `Remove Hour H${curr}?`,
+		message: `Hour H${curr} has production values entered. Removing it will clear those entries for H${curr}.`,
+		acceptLabel: `Remove H${curr}`,
+		rejectLabel: "Keep Column",
+		acceptSeverity: "danger",
+		accept: applyRemove,
+	})
 }
 
 function resolveWoForLot(lot, supplier) {
@@ -891,6 +942,12 @@ onMounted(async () => {
 <style scoped>
 .ie-hourly-matrix thead th {
 	text-align: center;
+}
+
+.ie-hour-stepper {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 }
 
 .ie-hourly-matrix .ie-col-operator {
