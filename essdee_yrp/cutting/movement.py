@@ -36,7 +36,8 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_cut_bundle_movement_ledger.sd_yrp_cut_
 	validate_exact_bundles_not_collapsed,
 )
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings import get_dia_attribute
-from essdee_yrp.secondary_uom.editor import group_items_for_ui
+from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
+from essdee_yrp.secondary_uom.editor import group_correction_items_for_ui, group_items_for_ui
 
 _COMPLETION_PURPOSES = {"DC Completion", "GRN Completion", "Receive at Warehouse"}
 _ROOT_TRANSACTION_DOCTYPES = (
@@ -446,7 +447,7 @@ def _allocate_movement_qty(rows, qty, *, split_by_pending):
 	return allocation
 
 
-def _overlay_source_rows(source_rows, movement_rows, *, target_doctype):
+def _overlay_source_rows(source_rows, movement_rows, *, target_doctype, keep_unmatched=False):
 	qty_field = "quantity" if target_doctype == "YRP Goods Received Note" else "qty"
 	details = _movement_details(movement_rows, qty_field)
 	rows = []
@@ -458,20 +459,35 @@ def _overlay_source_rows(source_rows, movement_rows, *, target_doctype):
 		rows_by_key[(row.get("item_variant"), _json_key(row.get("set_combination")))].append(row)
 
 	quantities = {}
+	matched_keys = set()
 	for key, movement in list(details.items()):
 		matching = rows_by_key.get(key)
 		if not matching:
 			continue
 		details.pop(key)
+		matched_keys.add(key)
 		split = target_doctype == "YRP Delivery Challan"
 		allocation = _allocate_movement_qty(matching, flt(movement.qty), split_by_pending=split)
 		for row, qty in zip(matching, allocation, strict=True):
 			quantities[id(row)] = (qty, movement)
 
 	output = []
+	matched_output = 0
 	for row in rows:
 		qty, movement = quantities.get(id(row), (0, None))
 		if not qty:
+			if not keep_unmatched:
+				continue
+			row_key = (row.get("item_variant"), _json_key(row.get("set_combination")))
+			if row_key in matched_keys:
+				continue
+			row.qty = 0
+			row.delivered_quantity = 0
+			row.stock_qty = 0
+			row.amount = 0
+			if row.get("row_index") not in (None, ""):
+				row.row_index = f"wo-{row.row_index}"
+			output.append(row)
 			continue
 		# Work Order source rows may use a different row_index for every
 		# size. Preserve the CPM's panel/colour grouping for the generated
@@ -488,11 +504,138 @@ def _overlay_source_rows(source_rows, movement_rows, *, target_doctype):
 		row.stock_qty = qty * conversion
 		row.amount = flt(row.stock_qty) * flt(row.get("valuation_rate") or row.get("rate"))
 		output.append(row)
-	if not output:
+		matched_output += 1
+	if not matched_output:
 		frappe.throw(_("The selected panels do not match any row in the selected Work Order."))
 	if details:
 		frappe.throw(_("Some selected panels do not match any row in the selected Work Order."))
 	return output
+
+
+def get_cpm_locked_quantities(cpm_name):
+	"""Return {(item_variant, _json_key(set_combination)): qty} for every row filled by the CPM."""
+	_cpm, _ipd, movement_rows = get_grouped_movement_rows(
+		cpm_name, "YRP Delivery Challan", allow_linked=True
+	)
+	return {
+		key: flt(detail.qty, 3)
+		for key, detail in _movement_details(movement_rows, "qty").items()
+	}
+
+
+def mark_cpm_locked_cells(item_details, cpm_name):
+	"""Annotate only the UI matrix cells filled from ``cpm_name`` with ``cpm_locked = 1``."""
+	if not cpm_name or not item_details:
+		return item_details
+	if not frappe.db.exists("SD YRP Cut Panel Movement", cpm_name):
+		return item_details
+	locked_quantities = get_cpm_locked_quantities(cpm_name)
+	locked_cells = set()
+	for variant, combo_key in locked_quantities:
+		if not variant or not frappe.db.exists("Item", variant):
+			continue
+		variant_doc = frappe.get_cached_doc("Item", variant)
+		parent_name = variant_doc.variant_of or variant_doc.name
+		attrs = tuple(
+			sorted(
+				(row.attribute, _attribute_value(row.attribute_value))
+				for row in (variant_doc.get("attributes") or [])
+				if row.attribute and row.attribute_value not in (None, "")
+			)
+		)
+		locked_cells.add((parent_name, attrs, combo_key))
+
+	for group in item_details:
+		group_primary = group.get("primary_attribute") or ""
+		for entry in group.get("items") or []:
+			primary = group_primary or entry.get("primary_attribute") or ""
+			combo_key = _json_key(entry.get("set_combination"))
+			base_attrs = {
+				k: v
+				for k, v in (entry.get("attributes") or {}).items()
+				if k and v not in (None, "")
+			}
+			for pv, cell in (entry.get("values") or {}).items():
+				if not isinstance(cell, dict):
+					continue
+				cell_attrs = dict(base_attrs)
+				if primary and pv != "default":
+					cell_attrs[primary] = pv
+				if (entry.get("name"), tuple(sorted(cell_attrs.items())), combo_key) in locked_cells:
+					cell["cpm_locked"] = 1
+	return item_details
+
+
+def with_missing_work_order_deliverables(doc, rows=None):
+	"""Include any non-CPM Work Order deliverables missing from a draft CPM DC at qty 0."""
+	current = list(doc.get("items") or []) if rows is None else list(rows or [])
+	if (
+		cint(doc.get("docstatus")) != 0
+		or not doc.get("cut_panel_movement")
+		or not doc.get("work_order")
+		or not frappe.db.exists("YRP Work Order", doc.work_order)
+	):
+		return current
+
+	existing_refs = {row.get("ref_docname") for row in current if row.get("ref_docname")}
+	existing_keys = {
+		(row.get("item_variant"), _json_key(row.get("set_combination")), row.get("received_type") or "")
+		for row in current
+	}
+	locked_keys = (
+		set(get_cpm_locked_quantities(doc.cut_panel_movement))
+		if frappe.db.exists("SD YRP Cut Panel Movement", doc.cut_panel_movement)
+		else set()
+	)
+	wo_defaults = get_dc_work_order_defaults(
+		doc.work_order,
+		posting_date=doc.get("posting_date"),
+		posting_time=doc.get("posting_time"),
+	)
+	for source in wo_defaults.get("items") or []:
+		row = frappe._dict(source)
+		if row.get("ref_docname") and row.get("ref_docname") in existing_refs:
+			continue
+		variant_combo = (row.get("item_variant"), _json_key(row.get("set_combination")))
+		if variant_combo in locked_keys:
+			continue
+		if (*variant_combo, row.get("received_type") or "") in existing_keys:
+			continue
+		row.qty = 0
+		row.delivered_quantity = 0
+		row.stock_qty = 0
+		row.amount = 0
+		if row.get("row_index") not in (None, ""):
+			row.row_index = f"wo-{row.row_index}"
+		current.append(row)
+	return current
+
+
+def validate_cpm_delivery_challan_items(doc, method=None):
+	"""Keep CPM-prepared DC rows equal to the CPM while accepting extra non-CPM deliverables."""
+	del method
+	cpm_name = doc.get("cut_panel_movement")
+	if doc.doctype != "YRP Delivery Challan" or not cpm_name or cint(doc.get("docstatus")) == 2:
+		return
+	expected = get_cpm_locked_quantities(cpm_name)
+	actual = defaultdict(float)
+	for row in doc.get("items") or []:
+		key = (row.get("item_variant"), _json_key(row.get("set_combination")))
+		actual[key] += flt(row.get("delivered_quantity") or row.get("qty"), 3)
+	mismatches = [
+		_("{0}: Cut Panel Movement {1}, Delivery Challan {2}").format(
+			key[0], flt(expected_qty, 3), flt(actual.get(key, 0), 3)
+		)
+		for key, expected_qty in sorted(expected.items())
+		if flt(actual.get(key, 0), 3) != flt(expected_qty, 3)
+	]
+	if mismatches:
+		frappe.throw(
+			_(
+				"Items prepared from Cut Panel Movement {0} cannot be changed or removed.<br>{1}"
+			).format(cpm_name, "<br>".join(mismatches)),
+			title=_("Cut Panel Movement quantity mismatch"),
+		)
 
 
 def _copy_existing_fields(target, source, target_doctype):
@@ -533,9 +676,29 @@ def build_delivery_challan_defaults(doc_name, work_order):
 	defaults = get_dc_work_order_defaults(
 		work_order, posting_date=cpm.posting_date, posting_time=cpm.posting_time
 	)
-	items = _overlay_source_rows(defaults.get("items"), movement_rows, target_doctype="YRP Delivery Challan")
+	items = _overlay_source_rows(
+		defaults.get("items"),
+		movement_rows,
+		target_doctype="YRP Delivery Challan",
+		keep_unmatched=True,
+	)
 	defaults["items"] = items
-	defaults["item_details"] = group_items_for_ui(items, "YRP Delivery Challan")
+	defaults["item_details"] = mark_cpm_locked_cells(
+		group_items_for_ui(normalize_item_matrix_row_indexes(items), "YRP Delivery Challan"),
+		cpm.name,
+	)
+	correction_items = []
+	for source in defaults.get("correction_items") or []:
+		row = frappe._dict(source)
+		row.qty = 0
+		row.delivered_quantity = 0
+		row.stock_qty = 0
+		row.amount = 0
+		correction_items.append(row)
+	defaults["correction_items"] = correction_items
+	defaults["correction_item_details"] = group_correction_items_for_ui(
+		correction_items, "YRP Delivery Challan"
+	)
 	defaults["cut_panel_movement"] = cpm.name
 	if _movement_uses_collapsed(frappe.parse_json(cpm.cut_panel_movement_json)):
 		defaults["allow_non_bundle"] = 1

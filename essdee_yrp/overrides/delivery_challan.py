@@ -10,22 +10,18 @@ from yrp.yrp.doctype.yrp_delivery_challan.yrp_delivery_challan import (
 
 
 def strip_unselected_cpm_items(doc):
-	"""Keep a CPM transaction limited to the quantities selected in that CPM.
+	"""Drop only generated invalid numeric-zero placeholders on a CPM draft.
 
-	Base Delivery Challan intentionally retains zero rows in an ordinary draft so
-	the operator can edit the complete Work Order matrix later. A CPM draft is
-	different: its allowed scope is already frozen by the submitted movement.
-	Persisting the editor's generated zero-size placeholders also stores numeric
-	zero in Link fields such as ``ref_doctype``, which makes a saved draft fail to
-	reload with ``DocType 0 not found``. Remove only those CPM-only placeholders;
-	ordinary base-YRP Delivery Challans retain their normal behaviour.
+	A CPM draft keeps its CPM-prepared rows locked while also allowing the
+	operator to enter quantities on other Work Order deliverables (such as
+	folding fabric) in the same Delivery Challan. Preserve valid zero-quantity
+	deliverable rows during draft saves and reloads, and drop only generated
+	placeholders with numeric-zero Link fields; base Delivery Challan strips
+	remaining zero rows on submit.
 	"""
 	if not doc.get("cut_panel_movement"):
 		return
-	doc.set(
-		"items",
-		[row for row in (doc.get("items") or []) if flt(row.get("qty") or row.get("delivered_quantity")) > 0],
-	)
+	strip_generated_invalid_zero_placeholders(doc)
 
 
 def strip_generated_invalid_zero_placeholders(doc):

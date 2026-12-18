@@ -1763,6 +1763,215 @@ class TestCuttingBusinessLogic(IntegrationTestCase):
 		self.assertEqual(exact.quantity_after_transaction, quantity)
 		self.assertEqual(exact.is_collapsed, 0)
 
+	def test_cpm_dc_allows_extra_non_cpm_fabric_item_submit_and_cancel(self):
+		work_order_name = "YRP-WO-2026-00154"
+		lot = "F0826-30 W D/N 1"
+		parent_item = "Premium Black Thermal Womens - D/Neck 3/4 SLV 21901"
+		panel_variant = f"{parent_item}-Front-Black-XS"
+		fabric_variant = "Thermal Rib-30 Dia-Black"
+		combination = {"major_colour": "Black"}
+		source = "S-0171"
+		if not all(
+			frappe.db.exists(doctype, name)
+			for doctype, name in (
+				("YRP Work Order", work_order_name),
+				("Item", panel_variant),
+				("Item", fabric_variant),
+				("Supplier", source),
+			)
+		):
+			self.skipTest("Stitching oracle data for YRP-WO-2026-00154 is unavailable")
+
+		self._seed_bundle_balance(
+			work_order=work_order_name,
+			lot=lot,
+			location=source,
+			item_variant=panel_variant,
+			panel="Front",
+			colour="Black",
+			size="XS",
+			set_combination=combination,
+			quantity=4,
+		)
+		current_fabric_stock = get_stock_balance(
+			fabric_variant,
+			source,
+			lot=lot,
+			received_type="Accepted",
+		)
+		fabric_qty = 7.5
+		recon = frappe.get_doc(
+			{
+				"doctype": "YRP Stock Reconciliation",
+				"purpose": "Stock Reconciliation",
+				"posting_date": nowdate(),
+				"posting_time": nowtime(),
+				"default_warehouse": source,
+				"items": [
+					{
+						"item": fabric_variant,
+						"warehouse": source,
+						"qty": current_fabric_stock + fabric_qty + 5,
+						"rate": 10,
+						"lot": lot,
+						"received_type": "Accepted",
+					}
+				],
+			}
+		)
+		recon.insert(ignore_permissions=True)
+		recon.submit()
+
+		exact = None
+		for row in get_latest_cbml_for_variant(source, lot, "XS", "Black", "Front", parent_item):
+			candidate = frappe.get_doc("SD YRP Cut Bundle Movement Ledger", row.name)
+			if (
+				candidate.panel == "Front"
+				and flt(candidate.quantity_after_transaction) > 0
+				and _collapsed_set_combination_key(candidate.set_combination)
+				== _collapsed_set_combination_key(combination)
+			):
+				exact = candidate
+				break
+		self.assertIsNotNone(exact)
+		panel_qty = flt(exact.quantity_after_transaction)
+
+		fabric_wod, initial_fabric_pending = frappe.db.get_value(
+			"YRP Work Order Deliverables",
+			{"parent": work_order_name, "item_variant": fabric_variant},
+			["name", "pending_quantity"],
+		)
+		self.assertTrue(fabric_wod)
+		initial_fabric_pending = flt(initial_fabric_pending)
+
+		movement = {
+			"accessory_data": [],
+			"collapsed_details": [],
+			"is_set_item": 0,
+			"panels": ["Front"],
+			"data": {
+				"Black": {
+					"part": None,
+					"data": [
+						{
+							"lay_no": exact.lay_no,
+							"bundle_no": exact.bundle_no,
+							"shade": exact.shade,
+							"size": "XS",
+							"set_combination": combination,
+							"Front": panel_qty,
+							"Front_colour": "Black",
+							"Front_moved": 1,
+							"bundle_moved": 1,
+						}
+					],
+				}
+			},
+		}
+		cpm = frappe.new_doc("SD YRP Cut Panel Movement")
+		cpm.lot = lot
+		cpm.item = parent_item
+		cpm.from_warehouse = source
+		cpm.posting_date = nowdate()
+		cpm.posting_time = nowtime()
+		cpm.cut_panel_movement_json = json.dumps(movement)
+		cpm.insert()
+		cpm.submit()
+
+		dc_defaults = build_delivery_challan_defaults(cpm.name, work_order_name)
+		dc_defaults["from_location"] = source
+		dc_defaults["from_warehouse"] = source
+		variants_in_defaults = {row["item_variant"] for row in dc_defaults["items"]}
+		self.assertIn(panel_variant, variants_in_defaults)
+		self.assertIn(fabric_variant, variants_in_defaults)
+		fabric_default = next(row for row in dc_defaults["items"] if row["item_variant"] == fabric_variant)
+		self.assertEqual(flt(fabric_default["qty"]), 0)
+
+		# Verify item_details marks CPM cell locked and fabric cell unlocked
+		locked_flags = {}
+		for group in dc_defaults["item_details"]:
+			for entry in group.get("items") or []:
+				for _pv, cell in (entry.get("values") or {}).items():
+					if cell.get("ref_docname") == fabric_wod:
+						locked_flags["fabric"] = bool(cell.get("cpm_locked"))
+					elif flt(cell.get("qty")) == panel_qty:
+						locked_flags["panel"] = bool(cell.get("cpm_locked"))
+		self.assertTrue(locked_flags.get("panel"))
+		self.assertFalse(locked_flags.get("fabric"))
+
+		# Enter quantity on the extra non-CPM fabric row, save as draft, verify reload keeps it
+		dc = self._transaction_from_defaults("YRP Delivery Challan", dc_defaults)
+		for row in dc.items:
+			if row.item_variant == fabric_variant:
+				row.qty = fabric_qty
+				row.delivered_quantity = fabric_qty
+		dc.item_details = None
+		dc.save()
+
+		# Attempting to change the CPM panel row qty must be rejected
+		panel_row = next(row for row in dc.items if row.item_variant == panel_variant)
+		original_panel_qty = panel_row.qty
+		panel_row.qty = original_panel_qty + 1
+		panel_row.delivered_quantity = original_panel_qty + 1
+		with self.assertRaisesRegex(frappe.ValidationError, "Cut Panel Movement"):
+			dc.save()
+
+		# Restore CPM qty and submit
+		dc.reload()
+		dc.submit()
+		self.assertEqual(dc.docstatus, 1)
+		self.assertEqual(
+			{row.item_variant: flt(row.delivered_quantity) for row in dc.items},
+			{panel_variant: panel_qty, fabric_variant: fabric_qty},
+		)
+
+		# Stock Ledger Entries must exist for BOTH panel and fabric (outgoing + incoming)
+		sle_rows = frappe.get_all(
+			"YRP Stock Ledger Entry",
+			filters={"voucher_type": "YRP Delivery Challan", "voucher_no": dc.name, "is_cancelled": 0},
+			fields=["item", "warehouse", "qty"],
+		)
+		sle_items = {row.item for row in sle_rows}
+		self.assertIn(panel_variant, sle_items)
+		self.assertIn(fabric_variant, sle_items)
+		fabric_sles = [row for row in sle_rows if row.item == fabric_variant]
+		self.assertEqual(sum(flt(row.qty) for row in fabric_sles if row.warehouse == source), -fabric_qty)
+		self.assertEqual(sum(flt(row.qty) for row in fabric_sles if row.warehouse != source), fabric_qty)
+
+		# Cut Bundle Movement Ledger must exist ONLY for the CPM panel (never for fabric)
+		cbml_rows = frappe.get_all(
+			"SD YRP Cut Bundle Movement Ledger",
+			filters={"voucher_type": "YRP Delivery Challan", "voucher_no": dc.name, "is_cancelled": 0},
+			fields=["item_variant", "supplier", "quantity"],
+		)
+		self.assertGreater(len(cbml_rows), 0)
+		self.assertFalse(any(row.item_variant == fabric_variant for row in cbml_rows))
+		self.assertEqual(
+			flt(frappe.db.get_value("YRP Work Order Deliverables", fabric_wod, "pending_quantity")),
+			initial_fabric_pending - fabric_qty,
+		)
+
+		# Cancel must reverse both stock ledger and cut bundle ledger cleanly
+		dc.cancel()
+		self.assertFalse(
+			frappe.db.exists(
+				"YRP Stock Ledger Entry",
+				{"voucher_type": "YRP Delivery Challan", "voucher_no": dc.name, "is_cancelled": 0},
+			)
+		)
+		self.assertFalse(
+			frappe.db.exists(
+				"SD YRP Cut Bundle Movement Ledger",
+				{"voucher_type": "YRP Delivery Challan", "voucher_no": dc.name, "is_cancelled": 0},
+			)
+		)
+		self.assertEqual(
+			flt(frappe.db.get_value("YRP Work Order Deliverables", fabric_wod, "pending_quantity")),
+			initial_fabric_pending,
+		)
+		self.assertFalse(frappe.db.get_value("SD YRP Cut Panel Movement", cpm.name, "against_id"))
+		cpm.cancel()
+
 	def test_cut_panel_movement_dc_and_grn_round_trip_lifecycle(self):
 		movement_name = "CPM-2608-00220"
 		work_order_name = "WO-2627-00857"

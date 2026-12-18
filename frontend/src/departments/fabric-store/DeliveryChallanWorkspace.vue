@@ -120,7 +120,7 @@
 						<article v-for="section in itemSections(block.groups)" :key="section.key" class="delivery-challan-matrix__group">
 							<header>
 								<div><strong><DocumentLink doctype="Item" :name="section.name" :label="section.name || 'Unspecified item'" /></strong></div>
-								<label v-if="canEditMatrixBlock(block.kind)" class="delivery-challan-matrix__fill" :title="isTableFilled(section.items, primaryValues(section.group)) ? 'Untick to remove quantity' : 'Tick to fill pending quantity'"><Checkbox :model-value="isTableFilled(section.items, primaryValues(section.group))" binary :aria-label="`Fill quantity for ${section.name || 'item'}`" @update:model-value="fillTable(section, $event)" /><span>Fill quantity</span></label>
+								<label v-if="canFillSection(block.kind, section)" class="delivery-challan-matrix__fill" :title="isSectionFilled(block.kind, section) ? 'Untick to remove quantity' : 'Tick to fill pending quantity'"><Checkbox :model-value="isSectionFilled(block.kind, section)" binary :aria-label="`Fill quantity for ${section.name || 'item'}`" @update:model-value="fillTable(section, $event, block.kind)" /><span>Fill quantity</span></label>
 							</header>
 							<div v-synced-horizontal-scroll class="erp-table-wrap erp-pinned-table delivery-challan-matrix__scroll" role="region" :aria-label="`Delivery quantities for ${section.name || 'item'}`">
 								<table v-entry-table class="erp-data-table">
@@ -135,19 +135,19 @@
 											<td v-for="column in identityColumns(section.group)" :key="column.key">{{ identityValue(row, column) }}</td>
 										<template v-if="hasPrimaryAttribute(section.group)">
 											<td v-for="value in primaryValues(section.group)" :key="value" class="erp-number delivery-challan-matrix__quantity delivery-challan-matrix__primary-cell">
-												<InputNumber :model-value="row.values[value].qty" :aria-label="matrixInputLabel('Deliver', section, row, value)" :min="0" :max-fraction-digits="3" :disabled="!canEditMatrixBlock(block.kind)" fluid @update:model-value="setDisplayQuantity(row, value, $event)" @input="setDisplayQuantity(row, value, $event.value)" />
+												<InputNumber :model-value="row.values[value].qty" :aria-label="matrixInputLabel('Deliver', section, row, value)" :min="0" :max-fraction-digits="3" :disabled="!canEditCellQuantity(block.kind, row.values[value])" :title="isCellCpmLocked(row.values[value]) ? 'Quantity locked by Cut Panel Movement' : undefined" fluid @update:model-value="setDisplayQuantity(row, value, $event)" @input="setDisplayQuantity(row, value, $event.value)" />
 												<small>Pending {{ formatQty(pendingQuantity(row.values[value])) }}</small>
 												<div v-if="secondaryUom(row, value)" class="delivery-challan-matrix__secondary-inline"><SecondaryQtyInputs :cell="row.values[value]" :item-rule="row.secondary_uoms" :fallback-uom="secondaryUom(row, value)" :label="matrixInputLabel('Secondary quantity for', section, row, value)" :disabled="!canEditSecondaryQuantity(block.kind)" :require-mandatory="Number(row.values[value].qty) > 0" @update="setDisplaySecondaryQuantities(row, value, $event)" /></div>
 											</td>
 										</template>
 										<template v-else>
 											<td class="erp-number delivery-challan-matrix__pending">{{ formatQty(pendingQuantity(row.values.default)) }}</td>
-											<td class="erp-number delivery-challan-matrix__quantity"><InputNumber :model-value="row.values.default.qty" :aria-label="matrixInputLabel('Deliver', section, row, 'default')" :min="0" :max-fraction-digits="3" :disabled="!canEditMatrixBlock(block.kind)" fluid @update:model-value="setDisplayQuantity(row, 'default', $event)" @input="setDisplayQuantity(row, 'default', $event.value)" /></td>
+											<td class="erp-number delivery-challan-matrix__quantity"><InputNumber :model-value="row.values.default.qty" :aria-label="matrixInputLabel('Deliver', section, row, 'default')" :min="0" :max-fraction-digits="3" :disabled="!canEditCellQuantity(block.kind, row.values.default)" :title="isCellCpmLocked(row.values.default) ? 'Quantity locked by Cut Panel Movement' : undefined" fluid @update:model-value="setDisplayQuantity(row, 'default', $event)" @input="setDisplayQuantity(row, 'default', $event.value)" /></td>
 											<td v-if="hasSecondaryQuantity(section.group)" class="erp-number delivery-challan-matrix__secondary">
 												<SecondaryQtyInputs :cell="row.values.default" :item-rule="row.secondary_uoms" :fallback-uom="secondaryUom(row, 'default')" :label="matrixInputLabel('Secondary quantity for', section, row, 'default')" :disabled="!canEditSecondaryQuantity(block.kind)" :require-mandatory="Number(row.values.default.qty) > 0" @update="setDisplaySecondaryQuantities(row, 'default', $event)" />
 											</td>
 										</template>
-											<td class="delivery-challan-matrix__comments"><InputText :model-value="row.comments" aria-label="Row comments" :disabled="!canEditMatrixBlock(block.kind)" @update:model-value="setDisplayComment(row, $event)" /></td><td class="erp-number delivery-challan-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
+											<td class="delivery-challan-matrix__comments"><InputText :model-value="row.comments" aria-label="Row comments" :disabled="!canEditRowComment(block.kind, section.group, row)" @update:model-value="setDisplayComment(row, $event)" /></td><td class="erp-number delivery-challan-matrix__total">{{ formatQty(rowTotal(row)) }}</td>
 											<td><DocumentLink doctype="UOM" :name="row.default_uom || row.uom" :label="row.default_uom || row.uom || '—'" /></td>
 										</tr>
 									</tbody>
@@ -251,7 +251,7 @@ import {
 	saveDeliveryChallan,
 } from "../../api/fabricStore.js"
 import { searchLinkedDocument } from "../../api/frappe.js"
-import { deliveredQuantity, getTableTotals, isTableFilled, pendingQuantity, rowTotal, setTableQuantities } from "../../engine/stock/deliveryChallanTotals.js"
+import { deliveredQuantity, getTableTotals, pendingQuantity, rowTotal, setTableQuantities } from "../../engine/stock/deliveryChallanTotals.js"
 import { autofillSingleOptions, forgetAutofill } from "../../composables/useSingleOptionAutofill.js"
 import FormField from "../../components/common/FormField.vue"
 import DocumentActionStrip from "../../components/documents/DocumentActionStrip.vue"
@@ -385,7 +385,36 @@ function canEditMatrixBlock(kind) {
 }
 function canEditSecondaryQuantity(kind) {
 	if (!workspace.value.special_source?.read_only) return canEditMatrixBlock(kind)
-	return Boolean(canEditDraft.value && kind === "items" && workspace.value.special_source?.secondary_qty_editable)
+	if (!canEditDraft.value) return false
+	if (kind === "items") return Boolean(workspace.value.special_source?.secondary_qty_editable)
+	return Boolean(kind === "corrections" && workspace.value.special_source?.extra_items_editable)
+}
+function isCellCpmLocked(cell) {
+	return Boolean(cell?.cpm_locked)
+}
+function canEditCellQuantity(kind, cell) {
+	if (canEditMatrixBlock(kind)) return true
+	if (!canEditDraft.value || !workspace.value.special_source?.extra_items_editable) return false
+	if (kind === "corrections") return true
+	return !isCellCpmLocked(cell)
+}
+function canEditRowComment(kind, group, row) {
+	if (canEditMatrixBlock(kind)) return true
+	if (!canEditDraft.value || !workspace.value.special_source?.extra_items_editable) return false
+	if (kind === "corrections") return true
+	return primaryValues(group).some((value) => row.values?.[value] && !isCellCpmLocked(row.values[value]))
+}
+function canFillSection(kind, section) {
+	if (canEditMatrixBlock(kind)) return true
+	if (!canEditDraft.value || !workspace.value.special_source?.extra_items_editable) return false
+	return (section.items || []).some((row) => primaryValues(section.group).some((value) => canEditCellQuantity(kind, row.values?.[value])))
+}
+function isSectionFilled(kind, section) {
+	const cells = (section.items || []).flatMap((row) => primaryValues(section.group)
+		.map((value) => row.values?.[value])
+		.filter((cell) => cell && canEditCellQuantity(kind, cell)))
+	return cells.some((cell) => pendingQuantity(cell) > 0)
+		&& cells.every((cell) => Number(cell.qty || 0) === pendingQuantity(cell))
 }
 const visibleFields = computed(() => {
 	const result = new Map()
@@ -901,8 +930,17 @@ function normalizeGroups(groups) {
 	}
 	return normalized
 }
-function setDisplayQuantity(row, value, quantity) { setAggregatedCellQuantity(row, value, quantity); markDirty() }
-function fillTable(section, fill) { setTableQuantities(section.items, primaryValues(section.group), fill, setDisplayQuantity) }
+function setDisplayQuantity(row, value, quantity) {
+	if (isCellCpmLocked(row?.values?.[value])) return
+	setAggregatedCellQuantity(row, value, quantity)
+	markDirty()
+}
+function fillTable(section, fill, kind = "items") {
+	setTableQuantities(section.items, primaryValues(section.group), fill, (row, value, quantity) => {
+		if (!canEditCellQuantity(kind, row?.values?.[value])) return
+		setDisplayQuantity(row, value, quantity)
+	})
+}
 function tableTotals(section) { return getTableTotals(section.items, primaryValues(section.group)) }
 function hasSecondaryForValue(section, value) { return section.items.some((row) => secondaryUom(row, value)) }
 function secondaryUnit(section, value) { return section.items.map((row) => secondaryUom(row, value)).find(Boolean) || "" }
