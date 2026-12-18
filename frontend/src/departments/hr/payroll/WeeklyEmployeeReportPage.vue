@@ -27,8 +27,8 @@
 					<template #filters>
 						<DateField v-model="filters.from_date" label="From Date" required @pointerdown.capture="openCalendarBelow" />
 						<DateField v-model="filters.to_date" label="To Date" required @pointerdown.capture="openCalendarBelow" />
-						<LinkField v-model="filters.company" doctype="Company" label="Company" required show-clear :show-open-button="false" />
-						<LinkField v-for="field in LINK_FILTERS" :key="field.fieldname" v-model="filters[field.fieldname]" :doctype="field.doctype" :label="field.label" :filters="field.fieldname === 'employee' && filters.company ? { company: filters.company } : {}" show-clear :show-open-button="false" />
+						<LinkField v-model="filters.company" doctype="Company" label="Company" required show-clear :show-open-button="false" :allow-create="false" :search-handler="hrSearch('Company')" />
+						<LinkField v-for="field in LINK_FILTERS" :key="field.fieldname" v-model="filters[field.fieldname]" :doctype="field.doctype" :label="field.label" show-clear :show-open-button="false" :allow-create="false" :search-handler="hrSearch(field.doctype, field.fieldname)" />
 						<label class="payroll-report__field"><span class="erp-field-label">View</span><Select v-model="filters.select" :options="REPORT_VIEWS" option-label="label" option-value="value" fluid /></label>
 						<label class="payroll-report__field"><span class="erp-field-label">Employment Status</span><Select v-model="filters.status" :options="STATUS_OPTIONS" option-label="label" option-value="value" fluid /></label>
 						<template v-if="filters.select === DAY_WISE">
@@ -63,7 +63,6 @@ import Tag from "primevue/tag"
 import { computed, onMounted, reactive, ref, shallowRef, watch } from "vue"
 import { RouterLink, useRoute } from "vue-router"
 
-import { getList } from "../../../api/frappe.js"
 import { getHrCapabilities } from "../../../api/hr.js"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
 import DateField from "../../../components/common/DateField.vue"
@@ -77,7 +76,7 @@ import { formatMoney } from "./payrollRules.js"
 import { cellAlign, cellTypeClass } from "../../../composables/reportColumns.js"
 import { useIncrementalRows } from "../../../composables/useIncrementalRows.js"
 import { useInlineFilters } from "../../../composables/useInlineFilters.js"
-import { listRecentProcesses, runWeeklyEmployeeReport } from "./payrollApi.js"
+import { listRecentProcesses, runWeeklyEmployeeReport, searchPayrollLink } from "./payrollApi.js"
 import PayrollStartDialog from "./PayrollStartDialog.vue"
 import {
 	DAY_WISE, DAY_WISE_CHECKS, LINK_FILTERS, REPORT_VIEWS, STATUS_OPTIONS, STATUS_SEVERITY, cellText, defaultReportFilters,
@@ -131,9 +130,14 @@ async function loadRecent() {
 	}
 }
 
+/** Link filters list the HR site's records; Employee is narrowed to the chosen company. */
+function hrSearch(doctype, fieldname = "") {
+	return (text) => searchPayrollLink(doctype, text, fieldname === "employee" && filters.company ? { company: filters.company } : {})
+}
+
 async function preselectCompany() {
 	if (filters.company) return
-	const companies = await getList("Company", { pageLength: 2 }).catch(() => [])
+	const companies = await searchPayrollLink("Company", "", {}, 2).catch(() => [])
 	if (companies.length === 1 && !filters.company) filters.company = companies[0].name
 }
 

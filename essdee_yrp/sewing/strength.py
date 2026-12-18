@@ -1,7 +1,8 @@
 """Read-only HR worker-strength integration for the Sewing Details workbench."""
 
 import frappe
-import requests
+
+from essdee_yrp.hr.hr_site import SETTINGS_DOCTYPE, HrSite
 
 HR_WORKERS_STRENGTH_REPORT_PATH = "/api/method/frappe.desk.query_report.run"
 HR_WORKERS_STRENGTH_REPORT_NAME = "Workers Strength Report"
@@ -25,34 +26,8 @@ def _invalid_response(phase, reason):
 	)
 
 
-def _fetch_hr_payload(url, headers, params, phase):
-	failure = None
-	try:
-		response = requests.get(url, headers=headers, params=params, timeout=30)
-		response.raise_for_status()
-	except requests.RequestException as error:
-		failure = (
-			type(error).__name__, getattr(error.response, "status_code", None), isinstance(error, requests.Timeout)
-		)
-	# Frappe logging captures sys.exc_info() for telemetry. Leave the upstream
-	# handler first and retain only safe classification values, never the exception.
-	if failure is not None:
-		category, status, timed_out = failure
-		frappe.log_error(
-			title=f"HR {phase} request failed",
-			message=f"Failure: {category}; HTTP status: {status or 'unavailable'}",
-		)
-		if timed_out:
-			frappe.throw("The HR connection timed out. Please try again.", title="HR connection timed out")
-		if status in (401, 403):
-			frappe.throw(
-				"HR rejected the API credentials. Ask your administrator to check the HR integration settings.",
-				title="HR authentication failed",
-			)
-		frappe.throw(
-			"Unable to connect to HR or complete the request. Please try again or contact your administrator.",
-			title="HR request failed",
-		)
+def _fetch_hr_payload(hr_site, path, params, phase):
+	response = hr_site.send("get", path, phase, params=params)
 	# ValueError is a known decode failure only here, not around requests or business code.
 	try:
 		return response.json()
@@ -71,18 +46,16 @@ def get_worker_strength_report(report_date, from_time, to_time):
 	if not to_time:
 		frappe.throw("To Time is mandatory", title="To Time required")
 
-	settings = frappe.get_single("SD YRP MRP Settings")
-	hr_site_url = (settings.get("hr_site_url") or "").strip().rstrip("/")
-	api_key = (settings.get("hr_api_key") or "").strip()
-	api_secret = settings.get_password("hr_api_secret", raise_exception=False)
-	if not hr_site_url:
+	settings = frappe.get_single(SETTINGS_DOCTYPE)
+	hr_site = HrSite.from_settings(settings)
+	if not hr_site.url:
 		frappe.throw("Configure the HR Site URL in MRP Settings", title="HR configuration required")
-	if not api_key:
+	if not hr_site.api_key:
 		frappe.throw(
 			"Configure the HR API Key and HR API Secret Key in MRP Settings",
 			title="HR configuration required",
 		)
-	if not api_secret:
+	if not hr_site.api_secret:
 		frappe.throw(
 			"HR API secret is not configured in SD YRP MRP Settings",
 			title="HR configuration required",
@@ -110,13 +83,7 @@ def get_worker_strength_report(report_date, from_time, to_time):
 		"ignore_prepared_report": 1,
 		"are_default_filters": 0,
 	}
-	headers = {
-		"Accept": "application/json",
-		"Authorization": f"token {api_key}:{api_secret}",
-	}
-	payload = _fetch_hr_payload(
-		f"{hr_site_url}{HR_WORKERS_STRENGTH_REPORT_PATH}", headers, request_args, "report"
-	)
+	payload = _fetch_hr_payload(hr_site, HR_WORKERS_STRENGTH_REPORT_PATH, request_args, "report")
 
 	report_data = payload.get("message") if isinstance(payload, dict) else None
 	if not isinstance(report_data, dict):
@@ -126,9 +93,7 @@ def get_worker_strength_report(report_date, from_time, to_time):
 	if (
 		not isinstance(columns, list)
 		or not all(
-			isinstance(column, dict)
-			and isinstance(column.get("fieldname"), str)
-			and column["fieldname"]
+			isinstance(column, dict) and isinstance(column.get("fieldname"), str) and column["fieldname"]
 			for column in columns
 		)
 		or not isinstance(rows, list)
@@ -137,8 +102,8 @@ def get_worker_strength_report(report_date, from_time, to_time):
 		_invalid_response("report", "Expected report column definitions and object or array rows")
 
 	punch_payload = _fetch_hr_payload(
-		f"{hr_site_url}{HR_EMPLOYEE_FIRST_PUNCHES_PATH}",
-		headers,
+		hr_site,
+		HR_EMPLOYEE_FIRST_PUNCHES_PATH,
 		{
 			"report_date": report_date,
 			"from_time": from_time,

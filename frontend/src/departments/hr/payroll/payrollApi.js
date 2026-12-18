@@ -1,13 +1,10 @@
-import { callMethod, callRead, getCount, getDoc, getList, updateDoc } from "../../../api/frappe.js"
+import { callMethod, callRead } from "../../../api/frappe.js"
 
 export const PAYROLL_DOCTYPE = "SD Payroll Process"
 export const PAYROLL_ROW_DOCTYPE = "SD Payroll Process Employee"
 export const WEEKLY_REPORT_NAME = "Weekly Employee Report"
-const PROCESS = "essdee_attendance.essdee_attendance.doctype.sd_payroll_process.sd_payroll_process"
-const RECENT_FIELDS = [
-	"name", "status", "docstatus", "from_date", "to_date", "company", "branch",
-	"total_employees", "total_net", "issue_count", "modified",
-]
+/** Every payroll call goes through the essdee_yrp proxy, which forwards it to the HR site. */
+const PAYROLL = "essdee_yrp.hr.payroll"
 const BASIC_PROFILE_FIELDS = ["name", "employee_name", "designation", "department", "branch", "employment_type", "date_of_joining"]
 export const PROFILE_FIELDS = [
 	...BASIC_PROFILE_FIELDS, "cell_number", "sd_is_migrant", "hostel", "canteen", "sd_uan", "sd_esic",
@@ -16,55 +13,40 @@ export const PROFILE_FIELDS = [
 ]
 export const PROCESS_ACTIONS = ["request_pf_approval", "approve_pf", "reject_pf", "open_review", "back_to_edit", "refetch", "update_employee_details", "submit_with_options"]
 
-/** Runs the desk report; `{ columns, rows }` exactly as Frappe returns them. */
+/** Runs the HR site's desk report; `{ columns, rows }` as Frappe returns them. */
 export async function runWeeklyEmployeeReport(filters) {
-	const message = await callRead("frappe.desk.query_report.run", {
-		report_name: WEEKLY_REPORT_NAME,
-		filters,
-		ignore_prepared_report: true,
-	})
-	return { columns: message?.columns || [], rows: message?.result || [] }
+	const message = await callRead(`${PAYROLL}.get_weekly_report`, { filters })
+	return { columns: message?.columns || [], rows: message?.rows || [] }
 }
 
-/** Mirrors the server's validate_duplicate: any open or submitted process sharing a day, same unit or all units. */
+/** The server mirrors validate_duplicate: any open or submitted process sharing a day, same unit or all units. */
 export async function findExistingProcess({ company, branch, fromDate, toDate }) {
-	const rows = await getList(PAYROLL_DOCTYPE, {
-		fields: ["name", "status", "docstatus", "branch", "from_date", "to_date"],
-		filters: [
-			["company", "=", company],
-			["from_date", "<=", toDate],
-			["to_date", ">=", fromDate],
-			["docstatus", "<", 2],
-		],
-		pageLength: 0,
-	})
-	return rows.find((row) => !branch || !row.branch || row.branch === branch) || null
+	return (await callRead(`${PAYROLL}.find_existing_process`, { company, branch: branch || null, from_date: fromDate, to_date: toDate })) || null
 }
 
 export function createPayrollProcess({ company, branch, fromDate, toDate, employeeStatus = "" }) {
-	return callMethod(`${PROCESS}.create_from_report`, {
+	return callMethod(`${PAYROLL}.create_process`, {
 		filters: { from_date: fromDate, to_date: toDate, company, branch: branch || null, status: employeeStatus },
 	})
 }
 
-export function listRecentProcesses({ limit = 10 } = {}) {
-	return getList(PAYROLL_DOCTYPE, { fields: RECENT_FIELDS, orderBy: "modified desc", pageLength: limit })
+export async function listRecentProcesses({ limit = 10 } = {}) {
+	return (await callRead(`${PAYROLL}.get_recent_processes`, { limit })) || []
 }
 
 export function getPayrollProcess(name) {
-	return getDoc(PAYROLL_DOCTYPE, name)
+	return callRead(`${PAYROLL}.get_process`, { name })
 }
 
 /** Sends every row with every field: a missing row is deleted and a missing field is nulled. */
 export function savePayrollRows(doc) {
-	return updateDoc(PAYROLL_DOCTYPE, doc.name, { modified: doc.modified, employees: doc.employees })
+	return callMethod(`${PAYROLL}.save_process_rows`, { name: doc.name, modified: doc.modified, employees: doc.employees })
 }
 
 export async function runProcessAction(name, method, args = {}) {
 	if (!PROCESS_ACTIONS.includes(method)) throw new Error(`Unknown payroll action: ${method}`)
-	await callMethod("frappe.handler.run_doc_method", { dt: PAYROLL_DOCTYPE, dn: name, method, args })
+	await callMethod(`${PAYROLL}.run_process_action`, { name, method, args })
 }
-
 export const requestPfApproval = (name) => runProcessAction(name, "request_pf_approval")
 export const approvePf = (name) => runProcessAction(name, "approve_pf")
 export const openReview = (name) => runProcessAction(name, "open_review")
@@ -85,7 +67,7 @@ export function submitPayrollProcess(name, { slipsAsDraft, skipIssues = false })
 }
 
 async function fetchProfiles(ids, fields) {
-	const rows = await getList("Employee", { fields, filters: [["name", "in", ids]], pageLength: ids.length })
+	const rows = (await callRead(`${PAYROLL}.get_employee_profiles`, { employees: ids, fields })) || []
 	return new Map(rows.map((row) => [row.name, row]))
 }
 
@@ -104,8 +86,15 @@ export async function getEmployeeProfiles(employeeIds) {
 }
 
 export function getSalarySlipCount(name) {
-	return getCount("SD Salary Slip", [["payroll_process", "=", name], ["docstatus", "<", 2]])
+	return callRead(`${PAYROLL}.get_salary_slip_count`, { name })
 }
 
-export const processDeskUrl = (name) => `/app/sd-payroll-process/${encodeURIComponent(name)}`
-export const salarySlipsDeskUrl = (name) => `/app/sd-salary-slip?payroll_process=${encodeURIComponent(name)}`
+/** Link options from the HR site for the report filters; rows are `{ name, label, description }`. */
+export async function searchPayrollLink(doctype, text = "", filters = {}, pageLength = 20) {
+	const rows = await callRead(`${PAYROLL}.search_link`, { doctype, txt: text, filters, page_length: pageLength })
+	return Array.isArray(rows) ? rows : []
+}
+
+/** Desk links open on the HR site: `deskUrl` is the capability's `desk_url`. */
+export const processDeskUrl = (name, deskUrl = "") => `${deskUrl}/app/sd-payroll-process/${encodeURIComponent(name)}`
+export const salarySlipsDeskUrl = (name, deskUrl = "") => `${deskUrl}/app/sd-salary-slip?payroll_process=${encodeURIComponent(name)}`

@@ -11,7 +11,7 @@
 				<span v-else-if="p.localEdits.value.size" class="payroll-hint">Unsaved changes</span>
 				<div class="payroll-header__actions">
 					<Button v-if="status === 'Draft'" label="Refetch from report" icon="pi pi-refresh" severity="secondary" outlined size="small" :disabled="busy" :loading="p.acting.value === 'refetch'" @click="confirmRefetch" />
-					<Button as="a" :href="processDeskUrl(doc.name)" target="_blank" rel="noopener" label="Open in Desk" icon="pi pi-external-link" severity="secondary" text size="small" />
+					<Button as="a" :href="processDeskUrl(doc.name, p.access.value.deskUrl)" target="_blank" rel="noopener" label="Open in Desk" icon="pi pi-external-link" severity="secondary" text size="small" />
 				</div>
 			</header>
 			<DocumentLiveBar :state="p.live.state.value" :modified-at="p.live.remoteModified.value" :dirty="p.isDirty.value" :reloading="p.live.reloading.value" @reload="p.live.refresh()" />
@@ -26,7 +26,7 @@
 				<i class="pi pi-times-circle" aria-hidden="true" /><span>Rejected: {{ doc.rejection_reason }}. Fix the wages and request again.</span>
 			</div>
 
-			<PayrollDone v-if="activeStep === 'done'" :doc="doc" @start-another="startAnother" />
+			<PayrollDone v-if="activeStep === 'done'" :doc="doc" :desk-url="p.access.value.deskUrl" @start-another="startAnother" />
 			<template v-else>
 				<div v-if="lockedNote" class="payroll-alert payroll-alert--warn"><i class="pi pi-lock" aria-hidden="true" /><span>{{ lockedNote }}</span></div>
 				<PayrollPfPanel v-if="activeStep === 'pf'" :status="status" :is-approver="Boolean(p.access.value.isApprover)" :approved-by="doc.pf_approved_by || ''" :approved-on="doc.pf_approved_on || ''" :acting="p.acting.value" @request="requestPf" @approve="approve" @reject="rejectVisible = true" />
@@ -63,7 +63,6 @@
 				</template>
 			</template>
 
-			<DocumentActivity class="payroll-activity" doctype="SD Payroll Process" :name="doc.name" :record="doc" />
 			<PayrollBulkBar :count="selectedRows.length" :actions="bulkConfig.actions" :hint="bulkConfig.hint" :busy="busy" @apply="applyBulk" @clear="clearSelection" @missing-amount="toast.add({ severity: 'warn', summary: 'Enter an amount first', life: 3000 })" />
 			<footer v-if="activeStep !== 'done'" class="payroll-footer">
 				<div class="payroll-footer__inner">
@@ -100,7 +99,6 @@ import { messageSegments } from "../../../api/messageLinks.js"
 import DocumentNameCopy from "../../../components/common/DocumentNameCopy.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
-import DocumentActivity from "../../../components/documents/DocumentActivity.vue"
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
 import DocumentErrorDialog from "../../../components/documents/DocumentErrorDialog.vue"
 import DocumentLiveBar from "../../../components/documents/DocumentLiveBar.vue"

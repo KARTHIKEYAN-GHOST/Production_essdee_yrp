@@ -286,6 +286,18 @@ test("only HR Manager can submit when the server gives no capability", async () 
 	assert.equal(getPayrollAccess({ can_submit: false }, boot(["HR Manager"])).canSubmit, false)
 })
 
+test("payroll access carries the HR site's desk url from the capability", async () => {
+	const { getPayrollAccess } = await import("../src/departments/hr/payroll/usePayrollProcess.js")
+	assert.equal(getPayrollAccess({ desk_url: "https://hr.example.com" }, { user: {} }).deskUrl, "https://hr.example.com")
+	assert.equal(getPayrollAccess(null, { user: {} }).deskUrl, "")
+})
+
+test("the HR site's process is never subscribed or version-checked on this site's socket", async () => {
+	const { readFileSync } = await import("node:fs")
+	const source = readFileSync(new URL("../src/departments/hr/payroll/usePayrollProcess.js", import.meta.url), "utf8")
+	assert.match(source, /useLiveDocument\(\{\s*doctype: PAYROLL_DOCTYPE,\s*name: \(\) => "",/)
+})
+
 test("PF lock needs the UAN and ESIC fields to have loaded", () => {
 	assert.equal(rules.pfLockReason({ name: "E1", employee_name: "A" }), "")
 	assert.equal(rules.pfLockReason(undefined), "")

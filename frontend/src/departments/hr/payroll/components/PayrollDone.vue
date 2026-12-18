@@ -17,7 +17,7 @@
 			</dl>
 		</div>
 		<div class="payroll-done__actions">
-			<Button as="a" :href="salarySlipsDeskUrl(current.name)" target="_blank" rel="noopener" label="View salary slips" icon="pi pi-external-link" severity="secondary" outlined />
+			<Button as="a" :href="salarySlipsDeskUrl(current.name, deskUrl)" target="_blank" rel="noopener" label="View salary slips" icon="pi pi-external-link" severity="secondary" outlined />
 			<Button label="Start another unit" icon="pi pi-play" @click="emit('start-another')" />
 		</div>
 	</section>
@@ -34,7 +34,7 @@ import { formatMoney, isSkippedAtSubmit, isSlipCreationSettled, isSlipFailed, is
 const POLL_MS = 3000
 const POLL_LIMIT_MS = 180_000
 
-const props = defineProps({ doc: { type: Object, required: true } })
+const props = defineProps({ doc: { type: Object, required: true }, deskUrl: { type: String, default: "" } })
 const emit = defineEmits(["start-another"])
 const current = shallowRef(props.doc)
 const slipCount = ref(null)
