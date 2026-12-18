@@ -1102,7 +1102,7 @@ const errorMsg = ref("")
 const data = ref(null)
 const activePreset = ref("30d")
 const statusFilter = ref("all")
-const filtersOpen = ref(false)
+const filtersOpen = ref(true)
 
 const activeFilterChips = computed(() => {
 	const chips = []
