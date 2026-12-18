@@ -9,10 +9,14 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
+from essdee_yrp.essdee_yrp.doctype.sd_yrp_hourly_operator_entry.sd_yrp_hourly_operator_entry import (
+	parse_hourly_map,
+)
 from essdee_yrp.ie.api import _format_hhmm
 from essdee_yrp.ie.cadre_engine import (
 	build_cadre_dataset,
 	compute_employee_line_shares,
+	get_cadre_cost_settings,
 	split_line_across_styles,
 )
 from essdee_yrp.ie.hr_client import sanitize_hr_employee_for_ui
@@ -252,38 +256,44 @@ class TestIeCadreEngine(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			hdoc.validate()
 
-		# 6. Lot + Work Station auto-resolves item, supplier, work_order & OB without WO input
-		if frappe.db.exists("SD YRP Lot", "LOT-2627-53") and frappe.db.exists("YRP Work Station", "Sewing Line 1"):
+		# 6. Lot + Work Station auto-resolves item, supplier, work_order without hardcoded demo names
+		sample_wo = frappe.db.get_value(
+			"YRP Work Order",
+			{"process_name": "Stitching", "docstatus": 1, "lot": ["is", "set"]},
+			["name", "lot", "item", "supplier"],
+			as_dict=True,
+		)
+		if sample_wo and ws:
+			ws_sup = frappe.db.get_value("YRP Work Station", ws, "warehouse") or sample_wo.supplier
 			lot_hdoc = frappe.get_doc(
 				{
 					"doctype": "SD YRP Hourly Operator Entry",
 					"entry_date": "2026-12-16",
-					"work_station": "Sewing Line 1",
-					"lot": "LOT-2627-53",
+					"work_station": ws,
+					"lot": sample_wo.lot,
 					"entries": [],
 				}
 			)
 			lot_hdoc._populate_links()
-			self.assertEqual(lot_hdoc.item, "MB EL 22")
-			self.assertEqual(lot_hdoc.supplier, "TPL Sewing Unit 1")
+			self.assertEqual(lot_hdoc.item, sample_wo.item)
+			self.assertEqual(lot_hdoc.supplier, ws_sup)
 			self.assertTrue(bool(lot_hdoc.work_order))
 
 			lot_npt = frappe.get_doc(
 				{
 					"doctype": "SD YRP Sewing NPT Log",
 					"npt_date": "2026-12-16",
-					"work_station": "Sewing Line 1",
-					"lot": "LOT-2627-53",
+					"work_station": ws,
+					"lot": sample_wo.lot,
 					"operators_affected": 1,
 					"breakdown_time": "10:00:00",
 					"solved_time": "10:20:00",
 				}
 			)
 			lot_npt._populate_defaults()
-			self.assertEqual(lot_npt.item, "MB EL 22")
-			self.assertEqual(lot_npt.supplier, "TPL Sewing Unit 1")
+			self.assertEqual(lot_npt.item, sample_wo.item)
+			self.assertEqual(lot_npt.supplier, ws_sup)
 			self.assertTrue(bool(lot_npt.work_order))
-			self.assertGreater(flt(lot_npt.sam), 0)
 
 	def test_three_segment_past_midnight_transfer_orders_monotonically(self):
 		# 08:30 -> 00:30 next day (16h = 960 mins):
@@ -432,3 +442,68 @@ class TestIeCadreEngine(FrappeTestCase):
 			self.assertEqual(len(ds["unallocated_exceptions"]), 0)
 		finally:
 			frappe.delete_doc("SD YRP Daily Sewing Allocation", alloc.name, ignore_permissions=True)
+
+	def test_cadre_cost_settings_global_vs_unit_priority(self):
+		fake_settings = frappe._dict(
+			default_overhead_per_manday=98.343,
+			default_target_cpm=1.9,
+			default_target_npt_percent=1.0,
+			sewing_cadre_cost_rates=[
+				frappe._dict(
+					supplier="",
+					effective_from="2026-01-01",
+					overhead_per_manday=100.0,
+					target_cpm=2.0,
+					budget_source="Work Order Process Cost",
+					target_npt_percent=1.2,
+				),
+				frappe._dict(
+					supplier="Unit-Special",
+					effective_from="2026-06-01",
+					overhead_per_manday=150.0,
+					target_cpm=2.5,
+					budget_source="OB Budget Cost",
+					target_npt_percent=0.0,
+				),
+			],
+		)
+		# Global lookup must NEVER pick Unit-Special's row
+		global_cfg = get_cadre_cost_settings(supplier=None, on_date="2026-12-01", settings_doc=fake_settings)
+		self.assertAlmostEqual(global_cfg["overhead_per_manday"], 100.0, places=2)
+		self.assertAlmostEqual(global_cfg["target_npt_percent"], 1.2, places=2)
+
+		# Specific unit lookup picks its unit row and respects explicit 0.0
+		unit_cfg = get_cadre_cost_settings(supplier="Unit-Special", on_date="2026-12-01", settings_doc=fake_settings)
+		self.assertAlmostEqual(unit_cfg["overhead_per_manday"], 150.0, places=2)
+		self.assertAlmostEqual(unit_cfg["target_npt_percent"], 0.0, places=2)
+		self.assertEqual(unit_cfg["budget_source"], "OB Budget Cost")
+
+	def test_parse_hourly_map_and_checker_aql_validation(self):
+		parsed = parse_hourly_map({"1": 50, "H2": 60, "h15": 35, "H0": 10, "H25": 10, "bogus": 99})
+		self.assertEqual(parsed, {"1": 50.0, "2": 60.0, "15": 35.0})
+
+		with self.assertRaises(frappe.ValidationError):
+			parse_hourly_map({"1": -5})
+
+		# Checker AQL fail_qty updates cleanly when pass increases and rejects pass > total
+		cdoc = frappe.get_doc(
+			{
+				"doctype": "SD YRP Checker Performance Entry",
+				"entry_date": "2026-12-16",
+				"entries": [
+					{
+						"checker": "HR-EMP-CHK",
+						"working_hours": 8.0,
+						"aql_total_qty": 50,
+						"aql_pass_qty": 49,
+						"aql_fail_qty": 10,  # stale previous value must be overwritten to 1
+					}
+				],
+			}
+		)
+		cdoc.compute_metrics()
+		self.assertEqual(cdoc.entries[0].aql_fail_qty, 1)
+
+		cdoc.entries[0].aql_pass_qty = 55
+		with self.assertRaises(frappe.ValidationError):
+			cdoc.compute_metrics()

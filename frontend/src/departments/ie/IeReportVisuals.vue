@@ -9,21 +9,23 @@
 						<span class="ie-badge ie-badge--accent">Target: 65% Eff</span>
 					</div>
 					<div class="ie-panel__body">
-						<div class="ie-bar-chart">
-							<div class="ie-bar-chart__target" :style="{ bottom: `${Math.min(100, (65 / dailyMaxEff) * 100)}%` }">
-								<span>65% Target</span>
-							</div>
-							<div v-for="d in dailyTrend" :key="d.date" class="ie-bar-col" :title="`${fmtDate(d.date)} · ${fmtInt(d.output)} pcs · Eff ${d.eff}% · P&L ${fmtSignedCur(d.pnl)}`">
-								<span class="ie-bar-col__val" :class="effTextCls(d.eff)">{{ d.eff }}%</span>
-								<div class="ie-bar-col__track">
-									<div
-										class="ie-bar-col__bar"
-										:class="effBarCls(d.eff)"
-										:style="{ height: `${Math.max(6, Math.min(100, (d.eff / dailyMaxEff) * 100))}%` }"
-									></div>
+						<div class="ie-bar-chart-wrap">
+							<div class="ie-bar-chart">
+								<div class="ie-bar-chart__target" :style="targetLineStyle(dailyMaxEff)">
+									<span>65% Target</span>
 								</div>
-								<span class="ie-bar-col__lbl">{{ fmtShortDate(d.date) }}</span>
-								<span class="ie-bar-col__sub">{{ fmtCompact(d.output) }}</span>
+								<div v-for="d in dailyTrend" :key="d.date" class="ie-bar-col" :title="`${fmtDate(d.date)} · ${fmtInt(d.output)} pcs · Eff ${d.eff}% · P&L ${fmtSignedCur(d.pnl)}`">
+									<span class="ie-bar-col__val" :class="effTextCls(d.eff)">{{ d.eff }}%</span>
+									<div class="ie-bar-col__track">
+										<div
+											class="ie-bar-col__bar"
+											:class="effBarCls(d.eff)"
+											:style="{ height: `${Math.max(4, Math.min(100, (d.eff / dailyMaxEff) * 100))}%` }"
+										></div>
+									</div>
+									<span class="ie-bar-col__lbl">{{ fmtShortDate(d.date) }}</span>
+									<span class="ie-bar-col__sub">{{ fmtCompact(d.output) }}</span>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -84,24 +86,26 @@
 						</div>
 					</div>
 					<div class="ie-panel__body">
-						<div class="ie-bar-chart">
-							<div class="ie-bar-chart__target" :style="{ bottom: `${Math.min(100, (65 / wowMaxEff) * 100)}%` }">
-								<span>65% Target</span>
-							</div>
-							<div v-for="r in data.by_line" :key="r.label" class="ie-bar-col ie-bar-col--grouped">
-								<span class="ie-delta" :class="deltaCls(r.eff_delta)" style="font-size:10px;padding:1px 5px;">
-									{{ r.eff_delta > 0 ? '▲' : (r.eff_delta < 0 ? '▼' : '•') }}{{ r.eff_delta >= 0 ? '+' : '' }}{{ r.eff_delta }}%
-								</span>
-								<div class="ie-bar-col__pair">
-									<div class="ie-bar-col__track ie-bar-col__track--narrow" :title="`Prev Week: ${r.prev_eff}% (${fmtInt(r.prev_output)} pcs)`">
-										<div class="ie-bar-col__bar ie-bg--info" :style="{ height: `${Math.max(4, Math.min(100, (r.prev_eff / wowMaxEff) * 100))}%` }"></div>
-									</div>
-									<div class="ie-bar-col__track ie-bar-col__track--narrow" :title="`Curr Week: ${r.curr_eff}% (${fmtInt(r.curr_output)} pcs)`">
-										<div class="ie-bar-col__bar" :class="effBarCls(r.curr_eff)" :style="{ height: `${Math.max(4, Math.min(100, (r.curr_eff / wowMaxEff) * 100))}%` }"></div>
-									</div>
+						<div class="ie-bar-chart-wrap">
+							<div class="ie-bar-chart">
+								<div class="ie-bar-chart__target" :style="targetLineStyle(wowMaxEff)">
+									<span>65% Target</span>
 								</div>
-								<span class="ie-bar-col__lbl">{{ r.label.replace('Sewing ', '') }}</span>
-								<span class="ie-bar-col__sub">{{ r.curr_eff }}%</span>
+								<div v-for="r in data.by_line" :key="r.label" class="ie-bar-col ie-bar-col--grouped">
+									<span class="ie-delta" :class="deltaCls(r.eff_delta)" style="font-size:10px;padding:1px 5px;">
+										{{ r.eff_delta > 0 ? '▲' : (r.eff_delta < 0 ? '▼' : '•') }}{{ r.eff_delta >= 0 ? '+' : '' }}{{ r.eff_delta }}%
+									</span>
+									<div class="ie-bar-col__pair">
+										<div class="ie-bar-col__track ie-bar-col__track--narrow" :title="`Prev Week: ${r.prev_eff}% (${fmtInt(r.prev_output)} pcs)`">
+											<div class="ie-bar-col__bar ie-bg--info" :style="{ height: `${Math.max(4, Math.min(100, (r.prev_eff / wowMaxEff) * 100))}%` }"></div>
+										</div>
+										<div class="ie-bar-col__track ie-bar-col__track--narrow" :title="`Curr Week: ${r.curr_eff}% (${fmtInt(r.curr_output)} pcs)`">
+											<div class="ie-bar-col__bar" :class="effBarCls(r.curr_eff)" :style="{ height: `${Math.max(4, Math.min(100, (r.curr_eff / wowMaxEff) * 100))}%` }"></div>
+										</div>
+									</div>
+									<span class="ie-bar-col__lbl">{{ r.label.replace('Sewing ', '') }}</span>
+									<span class="ie-bar-col__sub">{{ r.curr_eff }}%</span>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -115,8 +119,12 @@
 							<strong>{{ wowSpotlight.topLine.label }}</strong>
 							<small>{{ wowSpotlight.topLine.curr_eff }}% Eff · {{ fmtInt(wowSpotlight.topLine.curr_output) }} pcs · {{ fmtSignedCur(wowSpotlight.topLine.curr_pnl) }}</small>
 						</div>
-						<div v-if="wowSpotlight.focusLine" class="ie-spotlight ie-spotlight--bad">
-							<span class="ie-spotlight__tag">! Biggest Focus Area</span>
+						<div
+							v-if="wowSpotlight.focusLine"
+							class="ie-spotlight"
+							:class="wowSpotlight.focusNeedsAttention ? 'ie-spotlight--bad' : 'ie-spotlight--info'"
+						>
+							<span class="ie-spotlight__tag">{{ wowSpotlight.focusNeedsAttention ? '! Biggest Focus Area' : 'Lowest WoW Gain (On Target)' }}</span>
 							<strong>{{ wowSpotlight.focusLine.label }}</strong>
 							<small>{{ wowSpotlight.focusLine.curr_eff }}% Eff ({{ wowSpotlight.focusLine.eff_delta >= 0 ? '+' : '' }}{{ wowSpotlight.focusLine.eff_delta }}% WoW) · Cost ₹{{ wowSpotlight.focusLine.curr_cost_pc }} vs Budget ₹{{ wowSpotlight.focusLine.curr_budget_pc }}</small>
 						</div>
@@ -225,11 +233,11 @@
 					<div class="ie-panel__body ie-stack-gap">
 						<div class="ie-stacked-bar ie-stacked-bar--lg">
 							<div
-								v-for="d in data.by_department"
+								v-for="d in deptNormalizedShares"
 								:key="d.label"
 								class="ie-stacked-bar__seg"
 								:class="deptBgCls(d.label)"
-								:style="{ width: `${Math.max(4, d.share_pct)}%` }"
+								:style="{ flex: `0 0 ${d.normPct}%`, minWidth: '3px' }"
 								:title="`${d.label}: ${d.lost_minutes} mins (${d.share_pct}%)`"
 							></div>
 						</div>
@@ -253,17 +261,20 @@
 					<span class="ie-badge ie-badge--info">Spot startup, lunch &amp; OT dips</span>
 				</div>
 				<div class="ie-panel__body">
-					<div class="ie-bar-chart">
-						<div v-for="slot in hourlyCurve" :key="slot.h" class="ie-bar-col" :title="`H${slot.h}: ${fmtInt(slot.pcs)} pcs across ${slot.lines} entries`">
-							<span class="ie-bar-col__val">{{ fmtCompact(slot.pcs) }}</span>
-							<div class="ie-bar-col__track">
-								<div
-									class="ie-bar-col__bar"
-									:class="slot.pcs >= hourlyAvg * 1.03 ? 'ie-bg--good' : (slot.pcs <= hourlyAvg * 0.85 ? 'ie-bg--warn' : 'ie-bg--info')"
-									:style="{ height: `${Math.max(6, Math.min(100, (slot.pcs / hourlyMax) * 100))}%` }"
-								></div>
+					<div class="ie-bar-chart-wrap">
+						<div class="ie-bar-chart">
+							<div v-for="slot in hourlyCurve" :key="slot.h" class="ie-bar-col" :title="`H${slot.h}: ${fmtInt(slot.pcs)} pcs across ${slot.lines} entries`">
+								<span class="ie-bar-col__val">{{ fmtCompact(slot.pcs) }}</span>
+								<div class="ie-bar-col__track">
+									<div
+										class="ie-bar-col__bar"
+										:class="slot.pcs >= hourlyAvg * 1.03 ? 'ie-bg--good' : (slot.pcs <= hourlyAvg * 0.85 ? 'ie-bg--warn' : 'ie-bg--info')"
+										:style="{ height: `${Math.max(4, Math.min(100, (slot.pcs / hourlyMax) * 100))}%` }"
+									></div>
+								</div>
+								<span class="ie-bar-col__lbl">H{{ slot.h }}</span>
+								<span class="ie-bar-col__sub">{{ slot.lines }}L</span>
 							</div>
-							<span class="ie-bar-col__lbl">H{{ slot.h }}</span>
 						</div>
 					</div>
 				</div>
@@ -326,7 +337,12 @@
 					<div class="ie-panel__head"><h2>Quality &amp; Checking Gauges</h2></div>
 					<div class="ie-panel__body ie-gauge-row">
 						<div class="ie-gauge-card">
-							<svg viewBox="0 0 100 100" class="ie-gauge-svg">
+							<svg
+								viewBox="0 0 100 100"
+								class="ie-gauge-svg"
+								role="img"
+								:aria-label="`AQL Quality Score: ${data.summary.avg_aql_quality}%`"
+							>
 								<circle cx="50" cy="50" r="40" class="ie-gauge-bg" />
 								<circle
 									cx="50" cy="50" r="40"
@@ -342,7 +358,12 @@
 							</div>
 						</div>
 						<div class="ie-gauge-card">
-							<svg viewBox="0 0 100 100" class="ie-gauge-svg">
+							<svg
+								viewBox="0 0 100 100"
+								class="ie-gauge-svg"
+								role="img"
+								:aria-label="`Checker Efficiency: ${data.summary.avg_eff}%`"
+							>
 								<circle cx="50" cy="50" r="40" class="ie-gauge-bg" />
 								<circle
 									cx="50" cy="50" r="40"
@@ -408,16 +429,23 @@
 
 <script setup>
 import { computed } from "vue"
+import { formatDisplayDate } from "../../utils/dateFormat.js"
 
 const props = defineProps({
 	reportKey: { type: String, required: true },
 	data: { type: Object, default: null },
 })
 
+const TRACK_HEIGHT_PX = 112
+const TRACK_BOTTOM_OFFSET_PX = 38
+
+function targetLineStyle(maxEff) {
+	const pct = Math.min(100, (65 / Math.max(Number(maxEff || 100), 1)) * 100)
+	return { bottom: `${(TRACK_BOTTOM_OFFSET_PX + (TRACK_HEIGHT_PX * pct) / 100).toFixed(1)}px` }
+}
+
 function fmtDate(v) {
-	if (!v) return "-"
-	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
-	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+	return formatDisplayDate(v, "-")
 }
 function fmtShortDate(v) {
 	const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/)
@@ -501,8 +529,9 @@ const healthStats = computed(() => {
 	for (const r of rows) {
 		const e = Number(r.gross_eff_percent || 0)
 		const p = Number(r.pnl || 0)
+		const npt = Number(r.npt_percent || 0)
 		if (e < 50 || p < 0) bad++
-		else if (e < 65) warn++
+		else if (e < 65 || npt > 2.5) warn++
 		else good++
 	}
 	const tot = Math.max(rows.length, 1)
@@ -532,11 +561,27 @@ const wowSpotlight = computed(() => {
 	const byEff = [...lines].sort((a, b) => Number(b.curr_eff || 0) - Number(a.curr_eff || 0))
 	const byDelta = [...lines].sort((a, b) => Number(a.eff_delta || 0) - Number(b.eff_delta || 0))
 	const byVol = [...styles].sort((a, b) => Number(b.curr_output || 0) - Number(a.curr_output || 0))
+	const focusLine = byDelta[0] || null
+	const focusNeedsAttention = Boolean(
+		focusLine && (Number(focusLine.eff_delta || 0) < 0 || Number(focusLine.curr_eff || 0) < 65)
+	)
 	return {
 		topLine: byEff[0] || null,
-		focusLine: byDelta[0] || null,
+		focusLine,
+		focusNeedsAttention,
 		topStyle: byVol[0] || null,
 	}
+})
+
+// 6. NPT department stacked bar normalized strictly to 100%
+const deptNormalizedShares = computed(() => {
+	const depts = props.data?.by_department || []
+	const total = depts.reduce((s, d) => s + Math.max(Number(d.share_pct || 0), 0), 0)
+	if (total <= 0) return []
+	return depts.map((d) => ({
+		...d,
+		normPct: (Math.max(Number(d.share_pct || 0), 0) / total) * 100,
+	}))
 })
 
 // 3. WO Target vs Actual

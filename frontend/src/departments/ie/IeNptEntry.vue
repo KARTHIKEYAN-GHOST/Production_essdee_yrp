@@ -12,7 +12,7 @@
 				</div>
 			</div>
 			<div class="ie-header__actions">
-				<span class="ie-badge ie-badge--accent">{{ logs.length }} incidents logged</span>
+				<span class="ie-badge ie-badge--accent">{{ filteredLogs.length }} incident(s)</span>
 				<span class="ie-badge ie-badge--danger">Lost Value: ₹{{ totalLostValue.toLocaleString('en-IN', { maximumFractionDigits: 0 }) }}</span>
 			</div>
 		</header>
@@ -187,6 +187,7 @@ import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import TimeField from "../../components/common/TimeField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { formatDisplayDate } from "../../utils/dateFormat.js"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
@@ -267,9 +268,7 @@ const filteredLogs = computed(() =>
 const totalLostValue = computed(() => filteredLogs.value.reduce((s, l) => s + Number(l.lost_value || 0), 0))
 
 function fmtDate(v) {
-	if (!v) return "-"
-	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
-	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+	return formatDisplayDate(v, "-")
 }
 
 function showToast(msg, severity = "success") {
@@ -289,7 +288,11 @@ function onLotChange() {
 	const lotName = form.value.lot || ""
 	form.value.work_order = ""
 	form.value.item = ""
-	if (!lotName) return
+	if (!lotName) {
+		form.value.sam = 0
+		form.value.budget_cost = 0
+		return
+	}
 	const lotRow = (refs.value.lot_items || []).find((l) => l.name === lotName)
 	const wos = refs.value.work_orders || []
 	const wo =
@@ -301,14 +304,17 @@ function onLotChange() {
 	if (!form.value.supplier && wo?.supplier) form.value.supplier = wo.supplier
 	const ob = (refs.value.operation_bulletins || []).find((o) => o.item === form.value.item && o.is_active)
 	if (ob) {
-		form.value.sam = Number(ob.total_sam || wo?.sewing_sam || 3.5)
-		form.value.budget_cost = Number(ob.total_budget_cost || 9)
+		form.value.sam = Number(ob.total_sam || wo?.sewing_sam || 0)
+		form.value.budget_cost = Number(ob.total_budget_cost || 0)
+	} else {
+		form.value.sam = Number(wo?.sewing_sam || 0)
+		form.value.budget_cost = 0
 	}
 }
 
 function onIssueChange() {
 	const iss = (refs.value.npt_issues || []).find((i) => i.name === form.value.issue)
-	if (iss) form.value.responsible_department = iss.responsible_department || ""
+	form.value.responsible_department = iss ? iss.responsible_department || "" : ""
 }
 
 function onMachineChange() {

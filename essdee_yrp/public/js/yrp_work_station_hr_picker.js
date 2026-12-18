@@ -2,6 +2,9 @@ frappe.ui.form.on("YRP Work Station", {
 	refresh(frm) {
 		render_hr_picker_panel(frm);
 	},
+	process_name(frm) {
+		render_hr_picker_panel(frm);
+	},
 });
 
 function render_hr_picker_panel(frm) {
@@ -13,6 +16,9 @@ function render_hr_picker_panel(frm) {
 
 	// Avoid duplicating container across refreshes
 	section.find(".sd-hr-picker-banner").remove();
+
+	// Only load HRMS picker on Stitching Work Stations (avoid unnecessary HR calls elsewhere)
+	if ((frm.doc.process_name || "").trim() !== "Stitching") return;
 
 	const $banner = $(`
 		<div class="sd-hr-picker-banner" style="

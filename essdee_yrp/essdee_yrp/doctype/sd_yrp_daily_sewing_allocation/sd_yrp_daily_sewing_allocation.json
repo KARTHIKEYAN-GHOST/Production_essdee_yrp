@@ -10,7 +10,8 @@
    "label": "Allocation Date",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "supplier",
@@ -19,7 +20,8 @@
    "label": "Sewing Unit (Supplier)",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "cb_1",

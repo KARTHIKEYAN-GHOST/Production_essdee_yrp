@@ -103,29 +103,31 @@
 						<div v-if="!filteredPool.length" class="ie-empty" style="padding:22px 10px;">
 							{{ unallocatedEmployees.length ? 'No match for filter.' : 'All active Sewing workers assigned.' }}
 						</div>
-						<label
+						<div
 							v-for="emp in filteredPool"
 							:key="emp.name"
 							class="ie-emp-row"
 						>
-							<input v-model="selectedPoolIds" type="checkbox" :value="emp.name" />
-							<div class="ie-emp-row__info">
-								<div class="ie-emp-row__name">
-									<strong>{{ emp.employee_name }}</strong>
-									<span v-if="Number(emp.sd_shift_rate) <= 0" class="ie-badge ie-badge--danger">₹0 Rate</span>
+							<label class="ie-emp-row__label">
+								<input v-model="selectedPoolIds" type="checkbox" :value="emp.name" />
+								<div class="ie-emp-row__info">
+									<div class="ie-emp-row__name">
+										<strong>{{ emp.employee_name }}</strong>
+										<span v-if="isZeroRate(emp.name)" class="ie-badge ie-badge--danger">₹0 Rate</span>
+									</div>
+									<div class="ie-emp-row__meta">
+										{{ emp.name }} · {{ emp.designation || 'Worker' }} · {{ emp.manpower_agent || 'Direct' }}
+									</div>
 								</div>
-								<div class="ie-emp-row__meta">
-									{{ emp.name }} · {{ emp.designation || 'Worker' }} · {{ emp.manpower_agent || 'Direct' }}
-								</div>
-							</div>
+							</label>
 							<button
 								type="button"
 								class="ie-btn ie-btn--soft ie-btn--sm"
-								@click.prevent="quickAssign(emp, bulkTargetLine)"
+								@click="quickAssign(emp, bulkTargetLine)"
 							>
 								+ Add
 							</button>
-						</label>
+						</div>
 					</div>
 				</div>
 			</aside>
@@ -239,68 +241,69 @@
 			</div>
 		</div>
 
-		<!-- Clean 1-Click Move Modal using IeSearchSelect & standard TimeField -->
-		<div v-if="moveModal.open" class="ie-modal-backdrop" @click.self="moveModal.open = false">
-			<div class="ie-modal">
-				<div class="ie-modal__head">
-					<h3>Move {{ moveModal.employee_name }} to Another Line</h3>
-					<button type="button" class="ie-btn ie-btn--sm" @click="moveModal.open = false">Close</button>
-				</div>
-				<div class="ie-modal__body">
-					<div v-if="moveModal.error" class="ie-alert ie-alert--danger">{{ moveModal.error }}</div>
-					<p style="margin:0;font-size:13px;color:var(--erp-text-muted);">
-						Currently on <strong>{{ moveModal.currentLine }}</strong>. Pick destination line and transfer time — employee moves immediately.
-					</p>
-					<IeSearchSelect
-						v-model="moveModal.targetLine"
-						:options="moveTargetOptions"
-						label="Move To Sewing Line"
-						placeholder="Select destination line..."
-					/>
-					<TimeField
-						v-model="moveModal.fromTime"
-						label="Transfer Time"
-					/>
-				</div>
-				<div class="ie-modal__foot">
-					<button type="button" class="ie-btn" @click="moveModal.open = false">Cancel</button>
-					<button type="button" class="ie-btn ie-btn--primary" :disabled="!moveModal.targetLine || !moveModal.fromTime" @click="confirmMove">
-						Confirm Move
-					</button>
-				</div>
+		<!-- Clean 1-Click Move Dialog (PrimeVue Dialog) -->
+		<Dialog
+			v-model:visible="moveModal.open"
+			modal
+			:draggable="false"
+			:header="`Move ${moveModal.employee_name} to Another Line`"
+			:style="{ width: 'min(480px, 95vw)' }"
+		>
+			<div style="display:flex;flex-direction:column;gap:12px;">
+				<div v-if="moveModal.error" class="ie-alert ie-alert--danger">{{ moveModal.error }}</div>
+				<p style="margin:0;font-size:13px;color:var(--erp-text-muted);">
+					Currently on <strong>{{ moveModal.currentLine }}</strong>. Pick destination line and transfer time — employee moves immediately.
+				</p>
+				<IeSearchSelect
+					v-model="moveModal.targetLine"
+					:options="moveTargetOptions"
+					label="Move To Sewing Line"
+					placeholder="Select destination line..."
+				/>
+				<TimeField
+					v-model="moveModal.fromTime"
+					label="Transfer Time"
+				/>
 			</div>
-		</div>
+			<template #footer>
+				<button type="button" class="ie-btn" @click="moveModal.open = false">Cancel</button>
+				<button type="button" class="ie-btn ie-btn--primary" :disabled="!moveModal.targetLine || !moveModal.fromTime" @click="confirmMove">
+					Confirm Move
+				</button>
+			</template>
+		</Dialog>
 
-		<!-- Copy Previous Day Confirmation Modal -->
-		<div v-if="copyConfirmOpen" class="ie-modal-backdrop" @click.self="copyConfirmOpen = false">
-			<div class="ie-modal">
-				<div class="ie-modal__head">
-					<h3>Copy Previous Day Allocation?</h3>
-					<button type="button" class="ie-btn ie-btn--sm" @click="copyConfirmOpen = false">Close</button>
-				</div>
-				<div class="ie-modal__body">
-					<p style="margin:0;font-size:13.5px;color:var(--erp-text-secondary);line-height:1.5;">
-						This will copy the previous day's Sewing Line assignments for <strong>{{ selectedSupplier }}</strong> onto <strong>{{ fmtDate(selectedDate) }}</strong>.
-					</p>
-					<div v-if="allocatedUniqueCount > 0" class="ie-alert ie-alert--warn">
-						<span>
-							<strong>Warning:</strong> {{ allocatedUniqueCount }} worker(s)<span v-if="transfers.length"> and {{ transfers.length }} mid-day transfer(s)</span> are already allocated on {{ fmtDate(selectedDate) }}. Continuing will overwrite them.
-						</span>
-					</div>
-				</div>
-				<div class="ie-modal__foot">
-					<button type="button" class="ie-btn" :disabled="saving" @click="copyConfirmOpen = false">Cancel</button>
-					<button type="button" class="ie-btn ie-btn--primary" :disabled="saving" @click="confirmCopyYesterday">
-						<i class="pi pi-copy"></i> {{ saving ? 'Copying...' : 'Confirm Copy' }}
-					</button>
+		<!-- Copy Previous Day Confirmation Dialog -->
+		<Dialog
+			v-model:visible="copyConfirmOpen"
+			modal
+			:draggable="false"
+			header="Copy Previous Day Allocation?"
+			:style="{ width: 'min(480px, 95vw)' }"
+		>
+			<div style="display:flex;flex-direction:column;gap:12px;">
+				<p style="margin:0;font-size:13.5px;color:var(--erp-text-secondary);line-height:1.5;">
+					This will copy the previous day's Sewing Line assignments for <strong>{{ selectedSupplier }}</strong> onto <strong>{{ fmtDate(selectedDate) }}</strong>.
+				</p>
+				<div v-if="allocatedUniqueCount > 0" class="ie-alert ie-alert--warn">
+					<span>
+						<strong>Warning:</strong> {{ allocatedUniqueCount }} worker(s)<span v-if="transfers.length"> and {{ transfers.length }} mid-day transfer(s)</span> are already allocated on {{ fmtDate(selectedDate) }}. Continuing will overwrite them.
+					</span>
 				</div>
 			</div>
-		</div>
+			<template #footer>
+				<button type="button" class="ie-btn" :disabled="saving" @click="copyConfirmOpen = false">Cancel</button>
+				<button type="button" class="ie-btn ie-btn--primary" :disabled="saving" @click="confirmCopyYesterday">
+					<i class="pi pi-copy"></i> {{ saving ? 'Copying...' : 'Confirm Copy' }}
+				</button>
+			</template>
+		</Dialog>
 
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import Dialog from "primevue/dialog"
 import { useToast } from "primevue/usetoast"
 import { computed, onMounted, ref } from "vue"
 
@@ -314,6 +317,7 @@ import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import TimeField from "../../components/common/TimeField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { formatDisplayDate } from "../../utils/dateFormat.js"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
@@ -448,9 +452,7 @@ function groupByRole(rows) {
 }
 
 function fmtDate(v) {
-	if (!v) return "-"
-	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
-	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+	return formatDisplayDate(v, "-")
 }
 
 function showToast(msg, severity = "success") {
@@ -607,7 +609,7 @@ async function saveBoard() {
 			hr_department: board.value.hr_department,
 			allocations: segments.value,
 		})
-		board.value = res
+		board.value = { ...board.value, ...res }
 		segments.value = (res?.allocations || []).map((a) => ({ ...a }))
 		dirty.value = false
 		showToast(`Saved allocation for ${fmtDate(selectedDate.value)}`)
@@ -624,7 +626,7 @@ async function confirmCopyYesterday() {
 	errorMsg.value = ""
 	try {
 		const res = await copyPreviousDayAllocation(selectedDate.value, selectedSupplier.value)
-		board.value = res
+		board.value = { ...board.value, ...res }
 		segments.value = (res?.allocations || []).map((a) => ({ ...a }))
 		dirty.value = false
 		showToast("Copied previous day's line assignments")
@@ -702,6 +704,15 @@ onMounted(async () => {
 	border: 1px solid var(--erp-border-subtle);
 	border-radius: 8px;
 	background: var(--erp-surface-soft);
+}
+
+.ie-emp-row__label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	cursor: pointer;
 }
 
 .ie-emp-row:hover,

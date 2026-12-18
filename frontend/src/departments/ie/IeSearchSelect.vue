@@ -1,7 +1,8 @@
 <template>
 	<div class="ie-search-select" :class="{ 'ie-search-select--compact': compact }">
-		<label v-if="label" class="common-field__label erp-field-label">{{ label }}</label>
+		<label v-if="label" :for="selectId" class="common-field__label erp-field-label">{{ label }}</label>
 		<Select
+			:input-id="selectId"
 			:model-value="modelValue"
 			:options="normalizedOptions"
 			option-label="label"
@@ -21,7 +22,9 @@
 
 <script setup>
 import Select from "primevue/select"
-import { computed } from "vue"
+import { computed, useId } from "vue"
+
+const selectId = useId()
 
 const props = defineProps({
 	modelValue: { type: [String, Number], default: "" },

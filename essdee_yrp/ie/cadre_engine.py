@@ -413,8 +413,11 @@ def build_cadre_dataset(
 	wo_fields = ["name", "supplier", "lot", "item", "planned_quantity", "process_cost", "production_detail"]
 	if frappe.get_meta("YRP Work Order").has_field("sewing_sam"):
 		wo_fields.append("sewing_sam")
-	wos = frappe.get_all("YRP Work Order", filters={"process_name": "Stitching", "docstatus": 1}, fields=wo_fields)
-	pc_names = [w["process_cost"] for w in wos if w.get("process_cost")]
+	wo_query_filters: dict[str, Any] = {"process_name": "Stitching", "docstatus": 1}
+	if supplier:
+		wo_query_filters["supplier"] = supplier
+	wos = frappe.get_all("YRP Work Order", filters=wo_query_filters, fields=wo_fields)
+	pc_names = list({w["process_cost"] for w in wos if w.get("process_cost")})
 	pc_prices: dict[str, float] = {}
 	if pc_names:
 		for row in frappe.get_all(

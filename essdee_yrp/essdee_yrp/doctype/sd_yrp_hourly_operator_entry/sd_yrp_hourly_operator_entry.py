@@ -84,11 +84,27 @@ class SDYRPHourlyOperatorEntry(Document):
 			):
 				if op_row.operation_name and flt(op_row.sam) > 0:
 					ob_sam_map[op_row.operation_name] = flt(op_row.sam)
+		missing_ops = list(
+			{
+				r.operation_name
+				for r in (self.entries or [])
+				if r.operation_name and r.operation_name not in ob_sam_map and flt(r.sam) <= 0
+			}
+		)
+		op_cycle_map: dict[str, float] = {}
+		if missing_ops:
+			for rec in frappe.get_all(
+				"SD YRP Sewing Operation",
+				filters={"name": ["in", missing_ops]},
+				fields=["name", "default_cycle_time_seconds"],
+			):
+				op_cycle_map[rec["name"]] = flt(rec.get("default_cycle_time_seconds"))
+
 		for row in self.entries or []:
 			if row.operation_name in ob_sam_map:
 				row.sam = ob_sam_map[row.operation_name]
 			elif row.operation_name and flt(row.sam) <= 0:
-				cyc = flt(frappe.db.get_value("SD YRP Sewing Operation", row.operation_name, "default_cycle_time_seconds"))
+				cyc = op_cycle_map.get(row.operation_name, 0.0)
 				if cyc > 0:
 					row.sam = round(cyc / 60.0, 4)
 

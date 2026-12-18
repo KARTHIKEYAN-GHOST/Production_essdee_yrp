@@ -131,15 +131,15 @@
 							</div>
 							<div class="ie-field">
 								<label>Working Mins / Shift</label>
-								<input v-model.number="form.working_minutes_per_shift" type="number" step="30" class="ie-input" />
+								<input v-model.number="form.working_minutes_per_shift" type="number" step="30" min="1" class="ie-input" />
 							</div>
 							<div class="ie-field">
 								<label>Plan Efficiency (%)</label>
-								<input v-model.number="form.plan_efficiency_percent" type="number" step="1" class="ie-input" />
+								<input v-model.number="form.plan_efficiency_percent" type="number" step="1" min="1" max="150" class="ie-input" />
 							</div>
 							<div class="ie-field">
 								<label>Target CPM (₹/min)</label>
-								<input v-model.number="form.target_cpm" type="number" step="0.1" class="ie-input" />
+								<input v-model.number="form.target_cpm" type="number" step="0.1" min="0" class="ie-input" />
 							</div>
 						</div>
 
@@ -189,7 +189,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								<tr v-for="(row, idx) in form.operations" :key="idx">
+								<tr v-for="(row, idx) in form.operations" :key="row._uid">
 									<td>{{ idx + 1 }}</td>
 									<td>
 										<LinkField
@@ -255,44 +255,46 @@
 			</div>
 		</div>
 
-		<!-- Quick-Create Sewing Operation Master Modal -->
-		<div v-if="newOpModal.open" class="ie-modal-backdrop" @click.self="newOpModal.open = false">
-			<div class="ie-modal">
-				<div class="ie-modal__head">
-					<h3>New Sewing Operation Master</h3>
-					<button type="button" class="ie-btn ie-btn--sm" @click="newOpModal.open = false">Close</button>
+		<!-- Quick-Create Sewing Operation Master Dialog (PrimeVue Dialog) -->
+		<Dialog
+			v-model:visible="newOpModal.open"
+			modal
+			:draggable="false"
+			header="New Sewing Operation Master"
+			:style="{ width: 'min(480px, 95vw)' }"
+		>
+			<div style="display:flex;flex-direction:column;gap:12px;">
+				<div v-if="newOpModal.error" class="ie-alert ie-alert--danger">{{ newOpModal.error }}</div>
+				<div class="ie-field">
+					<label>Operation Name *</label>
+					<input v-model="newOpModal.operation_name" class="ie-input" placeholder="e.g. POUCH PANEL ATTACH" />
 				</div>
-				<div class="ie-modal__body">
-					<div class="ie-field">
-						<label>Operation Name *</label>
-						<input v-model="newOpModal.operation_name" class="ie-input" placeholder="e.g. POUCH PANEL ATTACH" />
-					</div>
-					<LinkField
-						v-model="newOpModal.default_machine_type"
-						doctype="SD YRP Sewing Machine Type"
-						label="Default Machine / Manual Type"
-						placeholder="Search Machine Type..."
-						:filters="{ active: 1 }"
-						:show-open-button="false"
-					/>
-					<div class="ie-field">
-						<label>Default Cycle Time (seconds)</label>
-						<input v-model.number="newOpModal.default_cycle_time_seconds" type="number" step="1" min="1" class="ie-input" />
-					</div>
-				</div>
-				<div class="ie-modal__foot">
-					<button type="button" class="ie-btn" @click="newOpModal.open = false">Cancel</button>
-					<button type="button" class="ie-btn ie-btn--primary" :disabled="!newOpModal.operation_name.trim()" @click="saveNewOpMaster">
-						Create Operation
-					</button>
+				<LinkField
+					v-model="newOpModal.default_machine_type"
+					doctype="SD YRP Sewing Machine Type"
+					label="Default Machine / Manual Type"
+					placeholder="Search Machine Type..."
+					:filters="{ active: 1 }"
+					:show-open-button="false"
+				/>
+				<div class="ie-field">
+					<label>Default Cycle Time (seconds)</label>
+					<input v-model.number="newOpModal.default_cycle_time_seconds" type="number" step="1" min="1" class="ie-input" />
 				</div>
 			</div>
-		</div>
+			<template #footer>
+				<button type="button" class="ie-btn" @click="newOpModal.open = false">Cancel</button>
+				<button type="button" class="ie-btn ie-btn--primary" :disabled="!newOpModal.operation_name.trim()" @click="saveNewOpMaster">
+					Create Operation
+				</button>
+			</template>
+		</Dialog>
 
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import Dialog from "primevue/dialog"
 import { useToast } from "primevue/usetoast"
 import { computed, onMounted, ref } from "vue"
 
@@ -320,11 +322,15 @@ const deleting = ref(false)
 const errorMsg = ref("")
 let selectSeq = 0
 
+let rowUidSeq = 0
+const nextRowUid = () => `ob-${++rowUidSeq}`
+
 const newOpModal = ref({
 	open: false,
 	operation_name: "",
 	default_machine_type: "4TH O/L",
 	default_cycle_time_seconds: 30,
+	error: "",
 })
 
 function isManualMachine(mtype) {
@@ -347,6 +353,7 @@ function blankForm() {
 		target_cpm: 1.9,
 		operations: [
 			{
+				_uid: nextRowUid(),
 				operation_name: "",
 				machine_type: "4TH O/L",
 				cycle_time_seconds: 30,
@@ -362,8 +369,8 @@ const form = ref(blankForm())
 const hasLastOp = computed(() => (form.value.operations || []).some((r) => Boolean(r.is_last_operation)))
 
 function calcPlannedSam(row) {
-	const sam = Number(row.sam || 0)
-	const eff = Number(form.value.plan_efficiency_percent || 65) / 100
+	const sam = Number(row.sam ?? 0)
+	const eff = Number(form.value.plan_efficiency_percent ?? 65) / 100
 	return sam > 0 && eff > 0 ? sam / eff : 0
 }
 
@@ -373,7 +380,7 @@ function calcPlanTargetHr(row) {
 }
 
 function calcRowBudget(row) {
-	return calcPlannedSam(row) * Number(form.value.target_cpm || 1.9)
+	return calcPlannedSam(row) * Number(form.value.target_cpm ?? 1.9)
 }
 
 const computedSummary = computed(() => {
@@ -387,9 +394,9 @@ const computedSummary = computed(() => {
 	const machineMap = {}
 
 	for (const r of form.value.operations || []) {
-		const sam = Number(r.sam || 0)
+		const sam = Number(r.sam ?? 0)
 		const isMan = isManualMachine(r.machine_type)
-		const mp = Number(r.operators_required || 0)
+		const mp = Number(r.operators_required ?? 0)
 		totalSam += sam
 		if (isMan) {
 			manualSam += sam
@@ -406,8 +413,8 @@ const computedSummary = computed(() => {
 		machineMap[mt].sam += sam
 	}
 	const totalManpower = ops + helpers
-	const workMins = Number(form.value.working_minutes_per_shift || 480)
-	const planEff = Number(form.value.plan_efficiency_percent || 65) / 100
+	const workMins = Number(form.value.working_minutes_per_shift ?? 480)
+	const planEff = Number(form.value.plan_efficiency_percent ?? 65) / 100
 	const shiftTarget = totalSam > 0 && totalManpower > 0 ? (totalManpower * workMins * planEff) / totalSam : 0
 	const hourlyTarget = workMins > 0 ? shiftTarget / (workMins / 60) : 0
 	const taktSec = shiftTarget > 0 ? (workMins * 60) / shiftTarget : 0
@@ -437,10 +444,11 @@ function onOperationPick(row) {
 }
 
 function openNewOpModal() {
-	newOpModal.value = { open: true, operation_name: "", default_machine_type: "4TH O/L", default_cycle_time_seconds: 30 }
+	newOpModal.value = { open: true, operation_name: "", default_machine_type: "4TH O/L", default_cycle_time_seconds: 30, error: "" }
 }
 
 async function saveNewOpMaster() {
+	newOpModal.value.error = ""
 	try {
 		const created = await createSewingOperation({
 			operation_name: newOpModal.value.operation_name.trim(),
@@ -452,7 +460,7 @@ async function saveNewOpMaster() {
 		newOpModal.value.open = false
 		showToast(`Operation "${created.operation_name}" added to master`)
 	} catch (e) {
-		errorMsg.value = e?.message || "Unable to create operation"
+		newOpModal.value.error = e?.message || "Unable to create operation"
 	}
 }
 
@@ -463,6 +471,7 @@ function startNewOb() {
 
 function addRow() {
 	form.value.operations.push({
+		_uid: nextRowUid(),
 		operation_name: "",
 		machine_type: "4TH O/L",
 		cycle_time_seconds: 24,
@@ -484,16 +493,17 @@ async function selectOb(name) {
 			item: doc.item || "",
 			style_category: doc.style_category || "",
 			is_active: doc.is_active ? 1 : 0,
-			working_minutes_per_shift: Number(doc.working_minutes_per_shift || 480),
-			plan_efficiency_percent: Number(doc.plan_efficiency_percent || 65),
-			target_cpm: Number(doc.target_cpm || 1.9),
+			working_minutes_per_shift: Number(doc.working_minutes_per_shift ?? 480),
+			plan_efficiency_percent: Number(doc.plan_efficiency_percent ?? 65),
+			target_cpm: Number(doc.target_cpm ?? 1.9),
 			operations: (doc.operations || []).map((o) => ({
+				_uid: o.name || nextRowUid(),
 				seq_no: o.seq_no,
 				operation_name: o.operation_name,
 				machine_type: o.machine_type || (o.operation_type === "Manual" ? "MANUAL" : "4TH O/L"),
-				cycle_time_seconds: Number(o.cycle_time_seconds || 0),
-				sam: Number(o.sam || 0),
-				operators_required: Number(o.operators_required || o.helpers_required || 1),
+				cycle_time_seconds: Number(o.cycle_time_seconds ?? 0),
+				sam: Number(o.sam ?? 0),
+				operators_required: Number(o.operators_required ?? o.helpers_required ?? 1),
 				is_last_operation: o.is_last_operation ? 1 : 0,
 				remarks: o.remarks || "",
 			})),

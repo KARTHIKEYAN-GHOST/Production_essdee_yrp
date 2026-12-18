@@ -141,7 +141,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							<tr v-for="(row, idx) in opForm.entries" :key="idx">
+							<tr v-for="(row, idx) in opForm.entries" :key="row._uid">
 								<td class="ie-col-operator">
 									<IeSearchSelect
 										v-model="row.employee"
@@ -222,7 +222,7 @@
 							<tr v-if="!opForm.helpers.length">
 								<td colspan="5" style="text-align:center;color:var(--erp-text-muted);">No line helpers added.</td>
 							</tr>
-							<tr v-for="(h, idx) in opForm.helpers" :key="idx">
+							<tr v-for="(h, idx) in opForm.helpers" :key="h._uid">
 								<td>
 									<IeSearchSelect
 										v-model="h.employee"
@@ -314,7 +314,7 @@
 							<tr v-if="!chkForm.entries.length">
 								<td colspan="14" class="ie-empty">No checker rows for this date &amp; unit yet. Click "+ Add Checker Row".</td>
 							</tr>
-							<tr v-for="(row, idx) in chkForm.entries" :key="idx">
+							<tr v-for="(row, idx) in chkForm.entries" :key="row._uid">
 								<td class="ie-col-checker">
 									<IeSearchSelect
 										v-model="row.checker"
@@ -384,11 +384,14 @@ import {
 import DateField from "../../components/common/DateField.vue"
 import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
+import { formatDisplayDate } from "../../utils/dateFormat.js"
 import { todayLocalIso } from "./ieHelpers.js"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
 
 const primeToast = useToast()
+let rowUidSeq = 0
+const nextRowUid = () => `hr-${++rowUidSeq}`
 
 const activeTab = ref("operator")
 const refs = ref({ workstations: [], suppliers: [], items: [], work_orders: [], lot_items: [], operations: [] })
@@ -440,9 +443,7 @@ const opForm = ref(blankOpForm())
 const chkForm = ref(blankChkForm())
 
 function fmtDate(v) {
-	if (!v) return "-"
-	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
-	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+	return formatDisplayDate(v, "-")
 }
 
 const hourlyEntryOptions = computed(() =>
@@ -648,6 +649,7 @@ function syncCheckerLot(row) {
 
 function addOpRow() {
 	opForm.value.entries.push({
+		_uid: nextRowUid(),
 		employee: "",
 		employee_name: "",
 		designation: "OPERATOR",
@@ -663,11 +665,12 @@ function addOpRow() {
 }
 
 function addHelperRow() {
-	opForm.value.helpers.push({ employee: "", employee_name: "", manpower_agent: "Direct", hours_worked: 8, remarks: "" })
+	opForm.value.helpers.push({ _uid: nextRowUid(), employee: "", employee_name: "", manpower_agent: "Direct", hours_worked: 8, remarks: "" })
 }
 
 function addCheckerRow() {
 	chkForm.value.entries.push({
+		_uid: nextRowUid(),
 		checker: "",
 		checker_name: "",
 		manpower_agent: "Direct",
@@ -705,8 +708,8 @@ async function prefillFromOb() {
 		opForm.value.supplier = res.supplier || opForm.value.supplier
 		opForm.value.operation_bulletin = res.operation_bulletin || ""
 		opForm.value.supervisor = res.supervisor || opForm.value.supervisor
-		opForm.value.entries = (res.entries || []).map((e) => ({ ...e, hourly: e.hourly || {} }))
-		opForm.value.helpers = (res.helpers || []).map((h) => ({ ...h }))
+		opForm.value.entries = (res.entries || []).map((e) => ({ _uid: nextRowUid(), ...e, hourly: e.hourly || {} }))
+		opForm.value.helpers = (res.helpers || []).map((h) => ({ _uid: nextRowUid(), ...h }))
 		showToast(`Loaded ${opForm.value.entries.length} OB operations & ${opForm.value.helpers.length} helpers`)
 	} catch (e) {
 		if (seq === prefillSeq) errorMsg.value = e?.message || "Prefill failed"
@@ -734,8 +737,8 @@ async function onSelectHourly() {
 			operation_bulletin: doc.operation_bulletin || "",
 			supervisor: doc.supervisor || "",
 			max_hours: Number(doc.max_hours || 10),
-			entries: (doc.entries || []).map((e) => ({ ...e, hourly: e.hourly || {} })),
-			helpers: (doc.helpers || []).map((h) => ({ ...h })),
+			entries: (doc.entries || []).map((e) => ({ _uid: e.name || nextRowUid(), ...e, hourly: e.hourly || {} })),
+			helpers: (doc.helpers || []).map((h) => ({ _uid: h.name || nextRowUid(), ...h })),
 		}
 		loadHrEmployeesForContext({ workStation: doc.work_station, supplier: doc.supplier })
 	} catch (e) {
@@ -811,7 +814,7 @@ async function onSelectChecker() {
 			entry_date: doc.entry_date,
 			supplier: doc.supplier,
 			work_station: doc.work_station || "",
-			entries: (doc.entries || []).map((e) => ({ ...e })),
+			entries: (doc.entries || []).map((e) => ({ _uid: e.name || nextRowUid(), ...e })),
 		}
 		loadHrEmployeesForContext({ supplier: doc.supplier })
 	} catch (e) {

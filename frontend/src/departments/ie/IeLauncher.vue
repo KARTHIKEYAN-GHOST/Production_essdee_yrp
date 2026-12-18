@@ -45,71 +45,70 @@
 			You do not have permission to open any Sewing IE workspaces. Contact your System Manager for IE User / IE Manager access.
 		</div>
 
-		<!-- Workstation HR Mapping Modal -->
-		<div v-if="wsModalOpen" class="ie-modal-backdrop" @click.self="wsModalOpen = false">
-			<div class="ie-modal ie-modal--lg">
-				<div class="ie-modal__head">
-					<div>
-						<h3>Workstation HR Mapping (Live HRMS Options)</h3>
-						<p style="margin:2px 0 0;font-size:12px;color:var(--erp-text-muted);">
-							Options fetched live from HRMS and stored into YRP Work Station Data fields.
-						</p>
-					</div>
-					<button type="button" class="ie-btn ie-btn--sm" @click="wsModalOpen = false">Close</button>
-				</div>
-				<div class="ie-modal__body">
-					<div v-if="wsError" class="ie-alert ie-alert--danger">{{ wsError }}</div>
-					<div v-if="wsLoading" class="ie-empty">Loading Stitching Work Stations &amp; HRMS options...</div>
-					<div v-else class="ie-table-scroll">
-						<table class="ie-table">
-							<thead>
-								<tr>
-									<th>Work Station</th>
-									<th>Sewing Unit</th>
-									<th style="min-width:165px;">HR Branch</th>
-									<th style="min-width:165px;">HR Department</th>
-									<th style="min-width:190px;">Supervisor (HRMS)</th>
-									<th class="num">Shift Hrs</th>
-									<th class="num">Plan Eff %</th>
-									<th></th>
-								</tr>
-							</thead>
-							<tbody>
-								<tr v-for="ws in wsRows" :key="ws.name">
-									<td><strong>{{ ws.name }}</strong></td>
-									<td>{{ ws.warehouse || '-' }}</td>
-									<td>
-										<IeSearchSelect v-model="ws.hr_branch" :options="hrOptions.branches" placeholder="Select branch" show-clear compact />
-									</td>
-									<td>
-										<IeSearchSelect v-model="ws.hr_department" :options="hrOptions.departments" placeholder="Select dept" show-clear compact />
-									</td>
-									<td>
-										<IeSearchSelect v-model="ws.supervisor" :options="supervisorOptions" placeholder="Select supervisor" show-clear compact />
-									</td>
-									<td class="num">
-										<input v-model.number="ws.standard_shift_hours" type="number" step="0.5" min="1" class="ie-cell-input ie-cell-input--num" />
-									</td>
-									<td class="num">
-										<input v-model.number="ws.default_plan_eff_percent" type="number" step="1" min="1" max="150" class="ie-cell-input ie-cell-input--num" />
-									</td>
-									<td>
-										<button type="button" class="ie-btn ie-btn--primary ie-btn--sm" :disabled="savingWs === ws.name" @click="saveWs(ws)">
-											{{ savingWs === ws.name ? 'Saving...' : 'Save' }}
-										</button>
-									</td>
-								</tr>
-							</tbody>
-						</table>
-					</div>
+		<!-- Workstation HR Mapping Modal (PrimeVue Dialog) -->
+		<Dialog
+			v-model:visible="wsModalOpen"
+			modal
+			:draggable="false"
+			header="Workstation HR Mapping (Live HRMS Options)"
+			:style="{ width: 'min(1060px, 96vw)' }"
+		>
+			<div style="display:flex;flex-direction:column;gap:12px;">
+				<p style="margin:0;font-size:12.5px;color:var(--erp-text-muted);">
+					Options fetched live from HRMS and stored into YRP Work Station Data fields.
+				</p>
+				<div v-if="wsError" class="ie-alert ie-alert--danger">{{ wsError }}</div>
+				<div v-if="wsLoading" class="ie-empty">Loading Stitching Work Stations &amp; HRMS options...</div>
+				<div v-else class="ie-table-scroll">
+					<table class="ie-table">
+						<thead>
+							<tr>
+								<th>Work Station</th>
+								<th>Sewing Unit</th>
+								<th style="min-width:165px;">HR Branch</th>
+								<th style="min-width:165px;">HR Department</th>
+								<th style="min-width:190px;">Supervisor (HRMS)</th>
+								<th class="num">Shift Hrs</th>
+								<th class="num">Plan Eff %</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="ws in wsRows" :key="ws.name">
+								<td><strong>{{ ws.name }}</strong></td>
+								<td>{{ ws.warehouse || '-' }}</td>
+								<td>
+									<IeSearchSelect v-model="ws.hr_branch" :options="hrOptions.branches" placeholder="Select branch" show-clear compact />
+								</td>
+								<td>
+									<IeSearchSelect v-model="ws.hr_department" :options="hrOptions.departments" placeholder="Select dept" show-clear compact />
+								</td>
+								<td>
+									<IeSearchSelect v-model="ws.supervisor" :options="supervisorOptions" placeholder="Select supervisor" show-clear compact />
+								</td>
+								<td class="num">
+									<input v-model.number="ws.standard_shift_hours" type="number" step="0.5" min="1" class="ie-cell-input ie-cell-input--num" />
+								</td>
+								<td class="num">
+									<input v-model.number="ws.default_plan_eff_percent" type="number" step="1" min="1" max="150" class="ie-cell-input ie-cell-input--num" />
+								</td>
+								<td>
+									<button type="button" class="ie-btn ie-btn--primary ie-btn--sm" :disabled="savingWs === ws.name" @click="saveWs(ws)">
+										{{ savingWs === ws.name ? 'Saving...' : 'Save' }}
+									</button>
+								</td>
+							</tr>
+						</tbody>
+					</table>
 				</div>
 			</div>
-		</div>
+		</Dialog>
 
 	</IeWorkspaceShell>
 </template>
 
 <script setup>
+import Dialog from "primevue/dialog"
 import { useToast } from "primevue/usetoast"
 import { computed, inject, ref } from "vue"
 import { RouterLink } from "vue-router"

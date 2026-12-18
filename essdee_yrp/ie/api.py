@@ -11,7 +11,6 @@ from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
 from essdee_yrp.ie.hr_client import HrClientError, fetch_hr_employees, sanitize_hr_employee_for_ui
-from essdee_yrp.ie.npt_seed import ensure_default_npt_issues
 
 IE_OPERATIONAL_DOCTYPES = (
 	"SD YRP Operation Bulletin",
@@ -171,9 +170,6 @@ def get_ie_reference_options() -> dict[str, Any]:
 	if not any(frappe.has_permission(dt, "read") for dt in IE_OPERATIONAL_DOCTYPES):
 		frappe.throw(_("Not permitted to access Sewing IE reference options."), frappe.PermissionError)
 
-	if frappe.has_permission("SD YRP NPT Issue", "create") and not frappe.db.count("SD YRP NPT Issue"):
-		ensure_default_npt_issues()
-
 	ws_fields = ["name", "warehouse", "process_name", "minutes_available"]
 	ws_meta = frappe.get_meta("YRP Work Station")
 	for cf in ("hr_branch", "hr_department", "supervisor", "standard_shift_hours", "default_plan_eff_percent"):
@@ -301,6 +297,7 @@ def _ensure_machine_type(machine_type: str | None) -> str:
 	if not mt:
 		return ""
 	if not frappe.db.exists("SD YRP Sewing Machine Type", mt):
+		frappe.has_permission("SD YRP Sewing Machine Type", "create", throw=True)
 		frappe.get_doc(
 			{
 				"doctype": "SD YRP Sewing Machine Type",
@@ -308,7 +305,7 @@ def _ensure_machine_type(machine_type: str | None) -> str:
 				"is_manual": 1 if mt.upper().startswith("MANUAL") else 0,
 				"active": 1,
 			}
-		).insert(ignore_permissions=True)
+		).insert()
 	return mt
 
 
@@ -417,6 +414,7 @@ def list_operation_bulletins() -> list[dict[str, Any]]:
 def get_operation_bulletin(name: str) -> dict[str, Any]:
 	frappe.has_permission("SD YRP Operation Bulletin", "read", throw=True)
 	doc = frappe.get_doc("SD YRP Operation Bulletin", name)
+	doc.check_permission("read")
 	data = doc.as_dict()
 	try:
 		data["machine_summary"] = json.loads(doc.machine_summary_json or "{}")
@@ -456,8 +454,9 @@ def save_operation_bulletin(payload) -> dict[str, Any]:
 		if not op_name:
 			continue
 		mt = _ensure_machine_type(row.get("machine_type"))
-		# Auto-create master if typed inline and missing so IE is never blocked
+		# Auto-create master if typed inline and missing (respecting create permission)
 		if not frappe.db.exists("SD YRP Sewing Operation", op_name):
+			frappe.has_permission("SD YRP Sewing Operation", "create", throw=True)
 			frappe.get_doc(
 				{
 					"doctype": "SD YRP Sewing Operation",
@@ -466,7 +465,7 @@ def save_operation_bulletin(payload) -> dict[str, Any]:
 					"default_cycle_time_seconds": flt(row.get("cycle_time_seconds")) or 30.0,
 					"active": 1,
 				}
-			).insert(ignore_permissions=True)
+			).insert()
 		doc.append(
 			"operations",
 			{
@@ -630,7 +629,26 @@ def save_line_allocation_board(
 		)
 
 	doc.save()
-	return get_line_allocation_board(allocation_date=alloc_date, supplier=supplier)
+	return {
+		"name": doc.name,
+		"allocation_date": str(doc.allocation_date),
+		"supplier": doc.supplier,
+		"hr_branch": doc.hr_branch or "",
+		"hr_department": doc.hr_department or "",
+		"allocations": [
+			{
+				"name": r.name,
+				"employee": r.employee,
+				"employee_name": r.employee_name,
+				"designation": r.designation,
+				"manpower_agent": r.manpower_agent,
+				"work_station": r.work_station,
+				"from_time": _format_hhmm(r.from_time),
+				"remarks": r.remarks or "",
+			}
+			for r in doc.allocations
+		],
+	}
 
 
 @frappe.whitelist()
@@ -733,6 +751,7 @@ def list_hourly_entries(
 def get_hourly_entry(name: str) -> dict[str, Any]:
 	frappe.has_permission("SD YRP Hourly Operator Entry", "read", throw=True)
 	doc = frappe.get_doc("SD YRP Hourly Operator Entry", name)
+	doc.check_permission("read")
 	data = doc.as_dict()
 	for row in data.get("entries") or []:
 		try:
@@ -924,6 +943,7 @@ def save_hourly_entry(payload) -> dict[str, Any]:
 			continue
 		mt = _ensure_machine_type(r.get("machine_type") or "")
 		if not frappe.db.exists("SD YRP Sewing Operation", op_name):
+			frappe.has_permission("SD YRP Sewing Operation", "create", throw=True)
 			frappe.get_doc(
 				{
 					"doctype": "SD YRP Sewing Operation",
@@ -932,7 +952,7 @@ def save_hourly_entry(payload) -> dict[str, Any]:
 					"default_cycle_time_seconds": round(flt(r.get("sam")) * 60.0, 2) or 30.0,
 					"active": 1,
 				}
-			).insert(ignore_permissions=True)
+			).insert()
 		hourly = r.get("hourly") if "hourly" in r else r.get("hourly_json")
 		doc.append(
 			"entries",
@@ -1021,7 +1041,9 @@ def list_checker_entries(
 @frappe.whitelist()
 def get_checker_entry(name: str) -> dict[str, Any]:
 	frappe.has_permission("SD YRP Checker Performance Entry", "read", throw=True)
-	return frappe.get_doc("SD YRP Checker Performance Entry", name).as_dict()
+	doc = frappe.get_doc("SD YRP Checker Performance Entry", name)
+	doc.check_permission("read")
+	return doc.as_dict()
 
 
 @frappe.whitelist()

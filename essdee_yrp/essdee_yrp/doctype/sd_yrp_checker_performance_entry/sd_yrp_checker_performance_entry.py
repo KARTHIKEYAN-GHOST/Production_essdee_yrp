@@ -33,39 +33,76 @@ class SDYRPCheckerPerformanceEntry(Document):
 			)
 
 	def _populate_links(self):
-		for row in self.entries or []:
-			row_supplier = (
-				(frappe.db.get_value("YRP Work Station", row.work_station, "warehouse") or "")
-				if row.work_station
-				else ""
-			) or (self.supplier or "")
+		rows = self.entries or []
+		if not rows:
+			return
+		ws_names = list({r.work_station for r in rows if r.work_station})
+		ws_wh_map = (
+			{
+				w["name"]: w.get("warehouse") or ""
+				for w in frappe.get_all(
+					"YRP Work Station", filters={"name": ["in", ws_names]}, fields=["name", "warehouse"]
+				)
+			}
+			if ws_names
+			else {}
+		)
+		lot_names = list({r.lot for r in rows if r.lot})
+		lot_item_map = (
+			{
+				l["name"]: l.get("item") or ""
+				for l in frappe.get_all(
+					"SD YRP Lot", filters={"name": ["in", lot_names]}, fields=["name", "item"]
+				)
+			}
+			if lot_names
+			else {}
+		)
+		wo_by_lot_sup: dict[tuple[str, str], str] = {}
+		wo_by_lot: dict[str, str] = {}
+		if lot_names:
+			for w in frappe.get_all(
+				"YRP Work Order",
+				filters={"lot": ["in", lot_names], "process_name": "Stitching", "docstatus": 1},
+				fields=["name", "lot", "supplier"],
+				order_by="modified desc",
+			):
+				if w.get("lot"):
+					wo_by_lot_sup.setdefault((w["lot"], w.get("supplier") or ""), w["name"])
+					wo_by_lot.setdefault(w["lot"], w["name"])
+
+		direct_wos = list({r.work_order for r in rows if not r.lot and r.work_order})
+		direct_wo_map = (
+			{
+				w["name"]: w
+				for w in frappe.get_all(
+					"YRP Work Order",
+					filters={"name": ["in", direct_wos]},
+					fields=["name", "lot", "item"],
+				)
+			}
+			if direct_wos
+			else {}
+		)
+
+		for row in rows:
+			row_supplier = (ws_wh_map.get(row.work_station) or "") or (self.supplier or "")
 			if row.lot:
-				if not row.item and frappe.db.exists("SD YRP Lot", row.lot):
-					row.item = frappe.db.get_value("SD YRP Lot", row.lot, "item") or ""
+				if not row.item and row.lot in lot_item_map:
+					row.item = lot_item_map[row.lot]
 				if not row.work_order:
-					wo_filters = {"lot": row.lot, "process_name": "Stitching", "docstatus": 1}
-					if row_supplier:
-						row.work_order = (
-							frappe.db.get_value(
-								"YRP Work Order",
-								{**wo_filters, "supplier": row_supplier},
-								"name",
-								order_by="modified desc",
-							)
-							or ""
-						)
-					if not row.work_order:
-						row.work_order = (
-							frappe.db.get_value("YRP Work Order", wo_filters, "name", order_by="modified desc")
-							or ""
-						)
+					row.work_order = (
+						(wo_by_lot_sup.get((row.lot, row_supplier)) if row_supplier else None)
+						or wo_by_lot.get(row.lot)
+						or ""
+					)
 			elif row.work_order:
-				wo = frappe.db.get_value("YRP Work Order", row.work_order, ["lot", "item"], as_dict=True)
+				wo = direct_wo_map.get(row.work_order)
 				if wo:
-					if not row.lot and wo.lot:
-						row.lot = wo.lot
-					if not row.item and wo.item:
-						row.item = wo.item
+					if not row.lot and wo.get("lot"):
+						row.lot = wo["lot"]
+					if not row.item and wo.get("item"):
+						row.item = wo["item"]
 
 	def compute_metrics(self):
 		for row in self.entries or []:

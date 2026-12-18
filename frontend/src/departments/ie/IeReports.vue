@@ -212,7 +212,11 @@
 				<div class="ie-kpi" :class="costKpiCls(data.summary.cost_per_pc_with_oh, data.summary.avg_budget_per_pc)">
 					<div class="ie-kpi__head">
 						<div class="ie-kpi__label">Cost/Pc (w/o · w/ OH)</div>
-						<span class="ie-badge" :class="costBadgeCls(data.summary.cost_per_pc_with_oh, data.summary.avg_budget_per_pc)">
+						<span
+							v-if="Number(data.summary.cost_per_pc_with_oh) > 0 && Number(data.summary.avg_budget_per_pc) > 0"
+							class="ie-badge"
+							:class="costBadgeCls(data.summary.cost_per_pc_with_oh, data.summary.avg_budget_per_pc)"
+						>
 							{{ Number(data.summary.cost_per_pc_with_oh) <= Number(data.summary.avg_budget_per_pc) ? 'Under Budget' : 'Over Budget' }}
 						</span>
 					</div>
@@ -269,6 +273,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!filteredDailyRows.length">
+								<td colspan="15" class="ie-empty">No Daily Cadre rows match the current filters.</td>
+							</tr>
 							<tr v-for="(r, i) in filteredDailyRows" :key="i" :class="cadreRowCls(r)">
 								<td style="white-space:nowrap;">{{ fmtDate(r.date) }}</td>
 								<td><strong>{{ r.work_station }}</strong></td>
@@ -424,6 +431,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.by_line.length">
+								<td colspan="11" class="ie-empty">No Weekly line data in this date range.</td>
+							</tr>
 							<tr v-for="r in data.by_line" :key="r.label" :class="effRowCls(r.curr_eff, r.curr_pnl)">
 								<td><strong>{{ r.label }}</strong></td>
 								<td class="num">{{ fmtInt(r.prev_output) }}</td>
@@ -472,6 +482,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.by_style.length">
+								<td colspan="9" class="ie-empty">No Weekly style data in this date range.</td>
+							</tr>
 							<tr v-for="r in data.by_style" :key="r.label" :class="effRowCls(r.curr_eff, r.curr_pnl)">
 								<td><strong>{{ r.label }}</strong></td>
 								<td class="num">{{ fmtInt(r.prev_output) }}</td>
@@ -525,6 +538,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.rows.length">
+								<td colspan="13" class="ie-empty">No Stitching Work Orders match the current filters.</td>
+							</tr>
 							<tr v-for="r in data.rows" :key="r.work_order" :class="r.actual_output > 0 ? effRowCls(r.gross_eff, r.pnl) : ''">
 								<td><strong>{{ r.work_order }}</strong></td>
 								<td>{{ r.supplier }}</td>
@@ -564,6 +580,9 @@
 							<tr><th>Month</th><th class="num">Days</th><th class="num">Output</th><th class="num">Mandays</th><th class="num">Gross Eff%</th><th class="num">Net Eff%</th><th class="num">NPT %</th><th class="num">Total Cost</th><th class="num">Cost/Pc</th><th class="num">Budget/Pc</th><th class="num">P&amp;L</th></tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.overall.length">
+								<td colspan="11" class="ie-empty">No monthly Sewing summary data in this range.</td>
+							</tr>
 							<tr v-for="r in data.overall" :key="r.month" :class="effRowCls(r.gross_eff, r.pnl)">
 								<td><strong>{{ fmtMonth(r.month) }}</strong></td>
 								<td class="num">{{ r.days }}</td>
@@ -596,6 +615,9 @@
 							<tr><th>Month</th><th>Unit</th><th>Line</th><th class="num">Output</th><th class="num">Mandays</th><th class="num">Gross Eff%</th><th class="num">Cost/Pc</th><th class="num">P&amp;L</th></tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.by_line.length">
+								<td colspan="8" class="ie-empty">No monthly workstation data in this range.</td>
+							</tr>
 							<tr v-for="(r, i) in data.by_line" :key="i" :class="effRowCls(r.gross_eff, r.pnl)">
 								<td>{{ fmtMonth(r.month) }}</td>
 								<td>{{ r.supplier }}</td>
@@ -629,6 +651,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.rows.length">
+								<td colspan="12" class="ie-empty">No article cost data in this range.</td>
+							</tr>
 							<tr v-for="(r, i) in data.rows" :key="i" :class="r.pnl < 0 ? 'ie-row--bad' : 'ie-row--good'">
 								<td><strong>{{ r.item }}</strong></td>
 								<td>{{ fmtMonth(r.month) }}</td>
@@ -693,6 +718,9 @@
 						<table class="ie-table">
 							<thead><tr><th>Issue</th><th class="num">Incidents</th><th class="num">Lost Mins</th><th class="num">Share %</th><th class="num">Lost ₹</th></tr></thead>
 							<tbody>
+								<tr v-if="!data.by_issue.length">
+									<td colspan="5" class="ie-empty">No NPT incidents logged in this range.</td>
+								</tr>
 								<tr v-for="(r, idx) in data.by_issue" :key="r.label" :class="idx === 0 && r.share_pct >= 25 ? 'ie-row--bad' : ''">
 									<td><strong>{{ r.label }}</strong></td>
 									<td class="num"><span class="ie-badge" :class="r.incidents >= 3 ? 'ie-badge--danger' : 'ie-badge--warn'">{{ r.incidents }}</span></td>
@@ -715,6 +743,9 @@
 						<table class="ie-table">
 							<thead><tr><th>Department</th><th class="num">Incidents</th><th class="num">Lost Mins</th><th class="num">Avg Resp</th><th class="num">Lost ₹</th></tr></thead>
 							<tbody>
+								<tr v-if="!data.by_department.length">
+									<td colspan="5" class="ie-empty">No department downtime logged in this range.</td>
+								</tr>
 								<tr v-for="r in data.by_department" :key="r.label">
 									<td><span class="ie-badge" :class="deptBadgeCls(r.label)">{{ r.label }}</span></td>
 									<td class="num">{{ r.incidents }}</td>
@@ -735,6 +766,9 @@
 						<table class="ie-table">
 							<thead><tr><th>Line</th><th class="num">Incidents</th><th class="num">Lost Mins</th><th class="num">Lost Pcs</th><th class="num">Lost ₹</th></tr></thead>
 							<tbody>
+								<tr v-if="!data.by_line.length">
+									<td colspan="5" class="ie-empty">No line downtime logged in this range.</td>
+								</tr>
 								<tr v-for="r in data.by_line" :key="r.label" :class="r.lost_minutes >= 200 ? 'ie-row--bad' : (r.lost_minutes >= 90 ? 'ie-row--warn' : '')">
 									<td><strong>{{ r.label }}</strong></td>
 									<td class="num">{{ r.incidents }}</td>
@@ -752,6 +786,9 @@
 						<table class="ie-table">
 							<thead><tr><th>Machine No</th><th>Type</th><th>Line</th><th class="num">Breaks</th><th class="num">Resp (m)</th><th class="num">Repair (m)</th><th class="num">Lost ₹</th></tr></thead>
 							<tbody>
+								<tr v-if="!data.repeat_machines.length">
+									<td colspan="7" class="ie-empty">No machine breakdown records in this range.</td>
+								</tr>
 								<tr v-for="m in data.repeat_machines" :key="m.machine_no" :class="m.breakdowns >= 3 ? 'ie-row--bad' : (m.breakdowns >= 2 ? 'ie-row--warn' : '')">
 									<td><strong>{{ m.machine_no }}</strong></td>
 									<td>{{ m.machine_type }}</td>
@@ -795,6 +832,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.rows.length">
+								<td :colspan="data.max_hours + 7" class="ie-empty">No Hourly Production entries in this range.</td>
+							</tr>
 							<tr v-for="r in data.rows" :key="r.name" :class="effRowCls(r.eff_percent, 1)">
 								<td style="white-space:nowrap;">{{ fmtDate(r.date) }}</td>
 								<td><strong>{{ r.work_station }}</strong></td>
@@ -845,6 +885,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.by_employee.length">
+								<td colspan="10" class="ie-empty">No operator performance records in this range.</td>
+							</tr>
 							<tr v-for="r in data.by_employee" :key="r.employee" :class="effRowCls(r.efficiency_percent, 1)">
 								<td>
 									<strong>{{ r.employee_name }}</strong>
@@ -879,6 +922,9 @@
 							<tr><th>Operation</th><th>Machine</th><th class="num">SAM</th><th class="num">Operators</th><th class="num">Hours</th><th class="num">Total Pcs</th><th class="num">Pcs/Hr</th><th class="num">Avg Eff %</th></tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.by_operation.length">
+								<td colspan="8" class="ie-empty">No operation performance records in this range.</td>
+							</tr>
 							<tr v-for="r in data.by_operation" :key="r.operation_name" :class="effRowCls(r.efficiency_percent, 1)">
 								<td>
 									<strong>{{ r.operation_name }}</strong>
@@ -937,6 +983,9 @@
 							</tr>
 						</thead>
 						<tbody>
+							<tr v-if="!data.by_checker.length">
+								<td colspan="12" class="ie-empty">No checker performance records in this range.</td>
+							</tr>
 							<tr v-for="r in data.by_checker" :key="r.checker" :class="r.quality_performance_percent < 90 ? 'ie-row--bad' : (r.quality_performance_percent < 95 ? 'ie-row--warn' : 'ie-row--good')">
 								<td><strong>{{ r.checker_name }}</strong><br /><small style="color:var(--erp-text-muted);">{{ r.checker }}</small></td>
 								<td>{{ r.manpower_agent }}</td>
@@ -972,6 +1021,9 @@
 						<table class="ie-table">
 							<thead><tr><th>Sewing Unit</th><th class="num">Output</th><th class="num">Mandays</th><th class="num">Gross Eff%</th><th class="num">Cost/Pc</th><th class="num">P&amp;L</th></tr></thead>
 							<tbody>
+								<tr v-if="!data.by_unit.length">
+									<td colspan="6" class="ie-empty">No unit summary data in this range.</td>
+								</tr>
 								<tr v-for="r in data.by_unit" :key="r.label" :class="effRowCls(r.gross_eff, r.pnl)">
 									<td><strong>{{ r.label }}</strong></td>
 									<td class="num"><strong>{{ fmtInt(r.output) }}</strong></td>
@@ -992,6 +1044,9 @@
 						<table class="ie-table">
 							<thead><tr><th>Workstation</th><th>Supervisor</th><th class="num">Output</th><th class="num">Gross / Net %</th><th class="num">NPT (m)</th><th class="num">P&amp;L</th></tr></thead>
 							<tbody>
+								<tr v-if="!data.by_workstation.length">
+									<td colspan="6" class="ie-empty">No workstation summary data in this range.</td>
+								</tr>
 								<tr v-for="r in data.by_workstation" :key="r.label" :class="effRowCls(r.gross_eff, r.pnl)">
 									<td><strong>{{ r.label }}</strong></td>
 									<td>{{ r.supervisor || '-' }}</td>
@@ -1062,6 +1117,7 @@ import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
 import ReportWorkspace from "../../components/reports/ReportWorkspace.vue"
 import { chooseReport, readRememberedReport } from "../../components/reports/reportWorkspace.js"
+import { formatDisplayDate } from "../../utils/dateFormat.js"
 import { monthStartLocalIso, shiftLocalIsoDate, todayLocalIso } from "./ieHelpers.js"
 import IeReportVisuals from "./IeReportVisuals.vue"
 import IeSearchSelect from "./IeSearchSelect.vue"
@@ -1237,16 +1293,13 @@ const filters = ref({
 
 const currentTabMeta = computed(() => REPORT_TABS.find((t) => t.value === activeKey.value) || REPORT_TABS[0])
 const showSourceFilter = computed(() =>
-	["daily_cadre", "weekly_dashboard", "wo_target_vs_actual", "monthly_summary", "article_cost_analysis", "workstation_unit_audit"].includes(activeKey.value)
+	["daily_cadre", "weekly_dashboard", "wo_target_vs_actual", "monthly_summary", "article_cost_analysis", "npt_analytics", "workstation_unit_audit"].includes(activeKey.value)
 )
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 function fmtDate(v) {
-	if (!v) return "-"
-	const s = String(v).trim()
-	const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
-	return m ? `${m[3]}-${m[2]}-${m[1]}` : s
+	return formatDisplayDate(v, "-")
 }
 function fmtDateRange(v) {
 	if (!v) return ""

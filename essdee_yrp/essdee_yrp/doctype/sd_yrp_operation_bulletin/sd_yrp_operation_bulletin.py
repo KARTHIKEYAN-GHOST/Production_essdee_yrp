@@ -7,12 +7,14 @@ from frappe.model.document import Document
 from frappe.utils import flt
 
 
-def _is_manual_machine(machine_type: str | None) -> bool:
+def _is_manual_machine(machine_type: str | None, manual_map: dict[str, bool] | None = None) -> bool:
 	mt = (machine_type or "").strip()
 	if not mt:
 		return False
 	if mt.upper() == "MANUAL" or mt.upper().startswith("MANUAL"):
 		return True
+	if manual_map is not None:
+		return bool(manual_map.get(mt, False))
 	if frappe.db.exists("SD YRP Sewing Machine Type", mt):
 		return bool(frappe.db.get_value("SD YRP Sewing Machine Type", mt, "is_manual"))
 	return False
@@ -50,24 +52,56 @@ class SDYRPOperationBulletin(Document):
 		total_budget = 0.0
 		machine_summary: dict[str, dict[str, float]] = {}
 
-		for idx, row in enumerate(self.operations or [], start=1):
+		# Batch-prefetch Sewing Operation defaults & Machine Type manual flags (zero N+1 queries)
+		op_rows = self.operations or []
+		op_names = list({r.operation_name for r in op_rows if r.operation_name})
+		op_meta_map: dict[str, dict] = {}
+		if op_names:
+			for rec in frappe.get_all(
+				"SD YRP Sewing Operation",
+				filters={"name": ["in", op_names]},
+				fields=["name", "default_machine_type", "default_cycle_time_seconds"],
+			):
+				op_meta_map[rec["name"]] = rec
+
+		mtype_names = list(
+			{
+				(r.machine_type or "").strip()
+				for r in op_rows
+				if (r.machine_type or "").strip()
+			}
+			| {
+				(m.get("default_machine_type") or "").strip()
+				for m in op_meta_map.values()
+				if (m.get("default_machine_type") or "").strip()
+			}
+		)
+		manual_map: dict[str, bool] = {}
+		if mtype_names:
+			for rec in frappe.get_all(
+				"SD YRP Sewing Machine Type",
+				filters={"name": ["in", mtype_names]},
+				fields=["name", "is_manual"],
+			):
+				manual_map[rec["name"]] = bool(rec.get("is_manual"))
+
+		for idx, row in enumerate(op_rows, start=1):
 			row.seq_no = row.seq_no or idx
 
 			# Auto-fill default machine type / cycle from SD YRP Sewing Operation master if blank
 			if row.operation_name and (not row.machine_type or (flt(row.cycle_time_seconds) <= 0 and flt(row.sam) <= 0)):
-				op_meta = frappe.db.get_value(
-					"SD YRP Sewing Operation",
-					row.operation_name,
-					["default_machine_type", "default_cycle_time_seconds"],
-					as_dict=True,
-				)
+				op_meta = op_meta_map.get(row.operation_name)
 				if op_meta:
-					if not row.machine_type and op_meta.default_machine_type:
-						row.machine_type = op_meta.default_machine_type
-					if flt(row.cycle_time_seconds) <= 0 and flt(row.sam) <= 0 and flt(op_meta.default_cycle_time_seconds) > 0:
-						row.cycle_time_seconds = flt(op_meta.default_cycle_time_seconds)
+					if not row.machine_type and op_meta.get("default_machine_type"):
+						row.machine_type = op_meta["default_machine_type"]
+					if (
+						flt(row.cycle_time_seconds) <= 0
+						and flt(row.sam) <= 0
+						and flt(op_meta.get("default_cycle_time_seconds")) > 0
+					):
+						row.cycle_time_seconds = flt(op_meta["default_cycle_time_seconds"])
 
-			is_manual = _is_manual_machine(row.machine_type)
+			is_manual = _is_manual_machine(row.machine_type, manual_map)
 			row.operation_type = "Manual" if is_manual else "Machine"
 
 			cycle = flt(row.cycle_time_seconds)

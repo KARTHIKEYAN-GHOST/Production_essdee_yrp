@@ -10,7 +10,8 @@
    "label": "Date",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "supplier",
@@ -19,7 +20,8 @@
    "label": "Sewing Unit",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "work_station",
@@ -28,7 +30,8 @@
    "label": "Sewing Line",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "work_order",
@@ -40,14 +43,16 @@
    "fieldname": "lot",
    "fieldtype": "Link",
    "options": "SD YRP Lot",
-   "label": "Lot"
+   "label": "Lot",
+   "search_index": 1
   },
   {
    "fieldname": "item",
    "fieldtype": "Link",
    "options": "Item",
    "label": "Item / Style",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "cb_1",
@@ -60,13 +65,15 @@
    "label": "NPT Issue",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "responsible_department",
    "fieldtype": "Data",
    "label": "Responsible Dept",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "machine_no",

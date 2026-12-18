@@ -173,14 +173,31 @@ def _fetch_resource(
 	return all_rows
 
 
-def fetch_hr_branches() -> list[str]:
+HR_MASTER_CACHE_TTL = 60
+
+
+def fetch_hr_branches(use_cache: bool = True) -> list[str]:
+	cache_key = "ie_hr_branches"
+	if use_cache:
+		cached = frappe.cache.get_value(cache_key)
+		if isinstance(cached, list):
+			return cached
 	rows = _fetch_resource("Branch", ["name"], order_by="name asc", page_size=500)
-	return [r["name"] for r in rows if r.get("name")]
+	result = [r["name"] for r in rows if r.get("name")]
+	frappe.cache.set_value(cache_key, result, expires_in_sec=HR_MASTER_CACHE_TTL)
+	return result
 
 
-def fetch_hr_departments() -> list[str]:
+def fetch_hr_departments(use_cache: bool = True) -> list[str]:
+	cache_key = "ie_hr_departments"
+	if use_cache:
+		cached = frappe.cache.get_value(cache_key)
+		if isinstance(cached, list):
+			return cached
 	rows = _fetch_resource("Department", ["name"], order_by="name asc", page_size=500)
-	return [r["name"] for r in rows if r.get("name") and r["name"] != "All Departments"]
+	result = [r["name"] for r in rows if r.get("name") and r["name"] != "All Departments"]
+	frappe.cache.set_value(cache_key, result, expires_in_sec=HR_MASTER_CACHE_TTL)
+	return result
 
 
 def fetch_hr_employees(

@@ -10,7 +10,8 @@
    "label": "Date",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "supplier",
@@ -19,7 +20,8 @@
    "label": "Sewing Unit",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "work_station",
@@ -28,14 +30,16 @@
    "label": "Sewing Line",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "work_order",
    "fieldtype": "Link",
    "options": "YRP Work Order",
    "label": "Stitching Work Order",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "cb_1",
@@ -46,14 +50,16 @@
    "fieldtype": "Link",
    "options": "SD YRP Lot",
    "label": "Lot",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "item",
    "fieldtype": "Link",
    "options": "Item",
    "label": "Item / Style",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "operation_bulletin",

@@ -10,7 +10,8 @@
    "label": "Date",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "supplier",
@@ -19,14 +20,16 @@
    "label": "Sewing Unit",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "work_station",
    "fieldtype": "Link",
    "options": "YRP Work Station",
    "label": "Sewing Line",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "sec_entries",
