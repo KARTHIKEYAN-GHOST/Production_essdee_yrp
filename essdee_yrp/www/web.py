@@ -73,6 +73,15 @@ WEB_DOCTYPES = (
 	"SD YRP Cutting Bulk Lay Sheets",
 	"SD YRP Cutting Laysheet Planner",
 	"SD YRP Essdee Quality Inspection",
+	"SD YRP Operation Bulletin",
+	"SD YRP Sewing Operation",
+	"SD YRP Sewing Machine Type",
+	"SD YRP Sewing Machine",
+	"SD YRP Daily Sewing Allocation",
+	"SD YRP NPT Issue",
+	"SD YRP Sewing NPT Log",
+	"SD YRP Hourly Operator Entry",
+	"SD YRP Checker Performance Entry",
 )
 
 # boot.user key -> has_permission ptype used by the SPA's usePermissions composable.

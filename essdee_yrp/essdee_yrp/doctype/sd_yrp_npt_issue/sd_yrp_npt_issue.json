@@ -1,0 +1,80 @@
+{
+ "name": "SD YRP NPT Issue",
+ "autoname": "field:issue_name",
+ "naming_rule": "By fieldname",
+ "fields": [
+  {
+   "fieldname": "issue_name",
+   "fieldtype": "Data",
+   "label": "Issue Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "responsible_department",
+   "fieldtype": "Select",
+   "options": "MECHANIC\nCUTTING\nPRODUCTION\nIE\nQUALITY\nSTORES\nMAINTENANCE\nMANAGEMENT\nELECTRICAL\nOTHER",
+   "label": "Responsible Department",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_machine_issue",
+   "fieldtype": "Check",
+   "label": "Machine Breakdown Issue",
+   "default": "0",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "issue_name",
+  "responsible_department",
+  "is_machine_issue",
+  "active"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "All",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "track_changes": 1
+}

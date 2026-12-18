@@ -1,6 +1,6 @@
 import { accountsLauncherItems } from "./accounts/accountsViews.js"
 import { ACCESSORY_STORE_WORKSPACE_KEYS, FABRIC_STORE_WORKSPACE_KEYS, storeWorkspaces } from "./fabric-store/storeWorkspaces.js"
-import { CUT_PANEL_STORE_WORKSPACES, CUTTING_WORKSPACES, FINISHING_WORKSPACES, HR_WORKSPACES, SALES_WORKSPACES, SEWING_WORKSPACES } from "./launcherCards.js"
+import { CUT_PANEL_STORE_WORKSPACES, CUTTING_WORKSPACES, FINISHING_WORKSPACES, HR_WORKSPACES, IE_WORKSPACES, SALES_WORKSPACES, SEWING_WORKSPACES } from "./launcherCards.js"
 import { merchPdLauncherItems } from "./merch-pd/merchPdViews.js"
 import { merchPurchaseLauncherItems } from "./merch-purchase/merchPurchaseViews.js"
 import { merchLauncherItems } from "./merch/merchViews.js"
@@ -19,6 +19,7 @@ const DEPARTMENT_CARDS = {
 	"cut-panel-store": CUT_PANEL_STORE_WORKSPACES,
 	"accessory-store": storeCards("/accessory-store", ACCESSORY_STORE_WORKSPACE_KEYS),
 	sewing: SEWING_WORKSPACES,
+	ie: IE_WORKSPACES,
 	finishing: FINISHING_WORKSPACES,
 	quality: qualityLauncherItems(),
 	merch: merchLauncherItems(),

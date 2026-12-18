@@ -1,0 +1,93 @@
+{
+ "name": "SD YRP Checker Performance Entry",
+ "autoname": "CHK-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)",
+ "search_fields": "entry_date,supplier,work_station",
+ "fields": [
+  {
+   "fieldname": "entry_date",
+   "fieldtype": "Date",
+   "label": "Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "options": "Supplier",
+   "label": "Sewing Unit",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "work_station",
+   "fieldtype": "Link",
+   "options": "YRP Work Station",
+   "label": "Sewing Line",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sec_entries",
+   "fieldtype": "Section Break",
+   "label": "Checker & AQL Audit Entries"
+  },
+  {
+   "fieldname": "entries",
+   "fieldtype": "Table",
+   "options": "SD YRP Checker Performance Item",
+   "label": "Entries"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "entry_date",
+  "supplier",
+  "work_station",
+  "sec_entries",
+  "entries",
+  "remarks"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "All",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "track_changes": 1
+}

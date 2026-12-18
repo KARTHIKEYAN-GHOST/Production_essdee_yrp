@@ -46,6 +46,14 @@ export const SEWING_WORKSPACES = [
 	{ key: "attendance", label: "Attendance Report", description: "Review worker strength across all Sewing Units.", icon: "pi pi-users", to: "/sewing/attendance" },
 ]
 
+export const IE_WORKSPACES = [
+	{ key: "ob", label: "OB Detail", description: "Operation Bulletin details, SAM, machine breakdown, takt time & budget costing.", icon: "pi pi-list-check", to: "/ie/ob" },
+	{ key: "line_allocation", label: "Line Allocation", description: "Daily floor roster for Operators, Helpers & Checkers with 1-click line transfers.", icon: "pi pi-users", to: "/ie/line-allocation" },
+	{ key: "hourly", label: "IE Hourly Entry", description: "Operator hourly output (dynamic 4h–15h+) & Checker AQL performance.", icon: "pi pi-clock", to: "/ie/hourly" },
+	{ key: "npt", label: "NPT Entry", description: "Fast downtime logging with mechanic response SLA and lost value costing.", icon: "pi pi-exclamation-triangle", to: "/ie/npt" },
+	{ key: "reports", label: "Reports", description: "Daily Cadre, Weekly WoW, WO Target, Monthly, Cost, NPT, Operator, Checker & Audit.", icon: "pi pi-chart-bar", to: "/ie/reports" },
+]
+
 export const SALES_WORKSPACES = [
 	{ key: "production_orders", label: "Production Orders", description: "Plan quantities, prices, delivery dates and approvals in one compact workflow.", icon: "pi pi-file-edit", to: "/sales/production-orders" },
 	{ key: "item_prices", label: "Sales Item Price", description: "Update MRP, Distributor and Retail rates per piece for each Item size.", icon: "pi pi-tag", to: "/sales/item-prices" },

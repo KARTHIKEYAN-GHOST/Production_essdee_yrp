@@ -1,0 +1,268 @@
+{
+ "name": "SD YRP Sewing NPT Log",
+ "autoname": "NPT-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)",
+ "search_fields": "npt_date,work_station,issue,responsible_department,machine_no",
+ "fields": [
+  {
+   "fieldname": "npt_date",
+   "fieldtype": "Date",
+   "label": "Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "options": "Supplier",
+   "label": "Sewing Unit",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "work_station",
+   "fieldtype": "Link",
+   "options": "YRP Work Station",
+   "label": "Sewing Line",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "work_order",
+   "fieldtype": "Link",
+   "options": "YRP Work Order",
+   "label": "Stitching Work Order"
+  },
+  {
+   "fieldname": "lot",
+   "fieldtype": "Link",
+   "options": "SD YRP Lot",
+   "label": "Lot"
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Item / Style",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cb_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "issue",
+   "fieldtype": "Link",
+   "options": "SD YRP NPT Issue",
+   "label": "NPT Issue",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "responsible_department",
+   "fieldtype": "Data",
+   "label": "Responsible Dept",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "machine_no",
+   "fieldtype": "Link",
+   "label": "Machine No",
+   "options": "SD YRP Sewing Machine"
+  },
+  {
+   "fieldname": "machine_type",
+   "fieldtype": "Link",
+   "label": "Machine Type",
+   "options": "SD YRP Sewing Machine Type"
+  },
+  {
+   "fieldname": "operation_name",
+   "fieldtype": "Link",
+   "label": "Operation",
+   "options": "SD YRP Sewing Operation"
+  },
+  {
+   "fieldname": "operators_affected",
+   "fieldtype": "Int",
+   "label": "Operators Affected",
+   "default": "1",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sec_time",
+   "fieldtype": "Section Break",
+   "label": "Downtime Timestamps & Costing"
+  },
+  {
+   "fieldname": "breakdown_time",
+   "fieldtype": "Time",
+   "label": "Breakdown Time",
+   "reqd": 1
+  },
+  {
+   "fieldname": "attend_time",
+   "fieldtype": "Time",
+   "label": "Mechanic Attend Time"
+  },
+  {
+   "fieldname": "solved_time",
+   "fieldtype": "Time",
+   "label": "Solved Time",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cb_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "Style SAM (mins)"
+  },
+  {
+   "fieldname": "plan_eff_percent",
+   "fieldtype": "Percent",
+   "label": "Plan Efficiency (%)",
+   "default": "65"
+  },
+  {
+   "fieldname": "budget_cost",
+   "fieldtype": "Currency",
+   "label": "Budget Cost / Pc"
+  },
+  {
+   "fieldname": "sec_calc",
+   "fieldtype": "Section Break",
+   "label": "Computed Loss"
+  },
+  {
+   "fieldname": "duration_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Duration (mins)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lost_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Lost Mins (Dur x Ops)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "response_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Response Time (mins)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "repair_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Repair Time (mins)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lost_pieces",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Lost Pieces",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "lost_value",
+   "fieldtype": "Currency",
+   "label": "Lost Value (Rs)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "npt_date",
+  "supplier",
+  "work_station",
+  "work_order",
+  "lot",
+  "item",
+  "cb_1",
+  "issue",
+  "responsible_department",
+  "machine_no",
+  "machine_type",
+  "operation_name",
+  "operators_affected",
+  "sec_time",
+  "breakdown_time",
+  "attend_time",
+  "solved_time",
+  "cb_2",
+  "sam",
+  "plan_eff_percent",
+  "budget_cost",
+  "sec_calc",
+  "duration_minutes",
+  "lost_minutes",
+  "response_minutes",
+  "cb_3",
+  "repair_minutes",
+  "lost_pieces",
+  "lost_value",
+  "remarks"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "All",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "track_changes": 1
+}

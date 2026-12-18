@@ -1,0 +1,80 @@
+{
+ "name": "SD YRP Daily Sewing Allocation Item",
+ "istable": 1,
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Data",
+   "label": "Employee ID",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Employee Name",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "designation",
+   "fieldtype": "Data",
+   "label": "Designation",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "manpower_agent",
+   "fieldtype": "Data",
+   "label": "Contractor / Agent",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "work_station",
+   "fieldtype": "Link",
+   "options": "YRP Work Station",
+   "label": "Sewing Line",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "from_time",
+   "fieldtype": "Time",
+   "label": "Transfer From Time",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Data",
+   "label": "Remarks",
+   "columns": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "employee",
+  "employee_name",
+  "designation",
+  "manpower_agent",
+  "work_station",
+  "from_time",
+  "remarks"
+ ],
+ "permissions": [],
+ "editable_grid": 1
+}

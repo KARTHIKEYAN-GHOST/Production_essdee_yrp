@@ -1,0 +1,59 @@
+{
+ "name": "SD YRP Hourly Helper Item",
+ "istable": 1,
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Data",
+   "label": "Employee ID",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Helper Name",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "manpower_agent",
+   "fieldtype": "Data",
+   "label": "Agent",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "hours_worked",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Hours Worked",
+   "default": "8",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Data",
+   "label": "Remarks"
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "employee",
+  "employee_name",
+  "manpower_agent",
+  "hours_worked",
+  "remarks"
+ ],
+ "permissions": [],
+ "editable_grid": 1
+}

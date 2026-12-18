@@ -43,6 +43,11 @@ const BoxStickerPrintPage = () => import("../departments/cut-panel-store/BoxStic
 const SewingPlans = () => import("../departments/sewing/SewingPlans.vue")
 const SewingReports = () => import("../departments/sewing/SewingReports.vue")
 const SewingAttendance = () => import("../departments/sewing/SewingAttendance.vue")
+const IeOperationBulletin = () => import("../departments/ie/IeOperationBulletin.vue")
+const IeLineAllocation = () => import("../departments/ie/IeLineAllocation.vue")
+const IeHourlyEntry = () => import("../departments/ie/IeHourlyEntry.vue")
+const IeNptEntry = () => import("../departments/ie/IeNptEntry.vue")
+const IeReports = () => import("../departments/ie/IeReports.vue")
 const FinishingPlans = () => import("../departments/finishing/FinishingPlans.vue")
 const FinishingPlan = () => import("../departments/finishing/FinishingPlan.vue")
 const FinishingReports = () => import("../departments/finishing/FinishingReports.vue")
@@ -330,6 +335,11 @@ const routes = [
 	...departmentDocumentRoutes("sewing", "Sewing", ["/sewing/delivery-challans", "/sewing/goods-received-notes"], { pages: false }),
 	{ path: "/sewing/reports", name: "sewing-reports", component: SewingReports },
 	{ path: "/sewing/attendance", name: "sewing-attendance", component: SewingAttendance },
+	{ path: "/ie/ob", name: "ie-ob", component: IeOperationBulletin },
+	{ path: "/ie/line-allocation", name: "ie-line-allocation", component: IeLineAllocation },
+	{ path: "/ie/hourly", name: "ie-hourly", component: IeHourlyEntry },
+	{ path: "/ie/npt", name: "ie-npt", component: IeNptEntry },
+	{ path: "/ie/reports", name: "ie-reports", component: IeReports },
 	{
 		path: "/sewing/finishing-plans", name: "sewing-finishing-plans", component: FinishingPlans,
 		props: { backTo: "/sewing", backLabel: "Sewing", viewRouteName: "sewing-finishing-plan" },

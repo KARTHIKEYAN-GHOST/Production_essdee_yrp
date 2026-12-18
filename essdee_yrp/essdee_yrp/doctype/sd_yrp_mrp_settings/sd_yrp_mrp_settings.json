@@ -83,6 +83,13 @@
   "sewing_input_qty_type",
   "partial_received_percentage",
   "partially_dispatched_percentage",
+  "sewing_ie_cadre_section",
+  "default_overhead_per_manday",
+  "default_target_cpm",
+  "ie_cadre_cb",
+  "default_target_npt_percent",
+  "ie_cadre_rates_sec",
+  "sewing_cadre_cost_rates",
   "cutting_plan_section",
   "cloth_allowance_percentage",
   "printer_list",
@@ -682,6 +689,44 @@
    "fieldtype": "Table MultiSelect",
    "label": "Web Access Roles",
    "options": "SD YRP Navigation Access Role"
+  },
+  {
+   "fieldname": "sewing_ie_cadre_section",
+   "fieldtype": "Section Break",
+   "label": "Sewing IE & Cadre Costing"
+  },
+  {
+   "fieldname": "default_overhead_per_manday",
+   "fieldtype": "Currency",
+   "label": "Default Overhead / Manday",
+   "default": "98.343"
+  },
+  {
+   "fieldname": "default_target_cpm",
+   "fieldtype": "Currency",
+   "label": "Default Target CPM",
+   "default": "1.9"
+  },
+  {
+   "fieldname": "ie_cadre_cb",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_target_npt_percent",
+   "fieldtype": "Percent",
+   "label": "Default Target NPT (%)",
+   "default": "1"
+  },
+  {
+   "fieldname": "ie_cadre_rates_sec",
+   "fieldtype": "Section Break",
+   "label": "Unit-wise Cadre Cost Rates"
+  },
+  {
+   "fieldname": "sewing_cadre_cost_rates",
+   "fieldtype": "Table",
+   "label": "Sewing Cadre Cost Rates",
+   "options": "SD YRP Sewing Cadre Cost Rate"
   }
  ],
  "issingle": 1,

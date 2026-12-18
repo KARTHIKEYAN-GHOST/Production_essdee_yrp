@@ -1,0 +1,71 @@
+{
+ "name": "SD YRP Sewing Cadre Cost Rate",
+ "istable": 1,
+ "fields": [
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "options": "Supplier",
+   "label": "Sewing Unit (Supplier)",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Date",
+   "label": "Effective From",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "overhead_per_manday",
+   "fieldtype": "Currency",
+   "label": "Overhead / Manday",
+   "default": "98.343",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "target_cpm",
+   "fieldtype": "Currency",
+   "label": "Target CPM",
+   "default": "1.9",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "budget_source",
+   "fieldtype": "Select",
+   "options": "Work Order Process Cost\nOB Budget Cost",
+   "default": "Work Order Process Cost",
+   "label": "Budget Source",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "target_npt_percent",
+   "fieldtype": "Percent",
+   "label": "Target NPT (%)",
+   "default": "1",
+   "in_list_view": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "supplier",
+  "effective_from",
+  "overhead_per_manday",
+  "target_cpm",
+  "budget_source",
+  "target_npt_percent"
+ ],
+ "permissions": [],
+ "editable_grid": 1
+}
