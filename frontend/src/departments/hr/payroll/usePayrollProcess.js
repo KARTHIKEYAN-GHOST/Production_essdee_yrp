@@ -81,8 +81,15 @@ export function usePayrollProcess(processId) {
 		if (!discard && isDirty.value) return false
 		const next = await getPayrollProcess(toValue(processId))
 		if (disposed || (!discard && isDirty.value)) return false
+		const before = employeeKey(doc.value)
 		setDoc(next, { clearEdits: discard })
+		// Refetch or another user's change can bring new employees; their UAN, ESIC and Min wages come from the profiles.
+		if (employeeKey(next) !== before) await loadProfiles(next)
 		return true
+	}
+
+	function employeeKey(value) {
+		return [...new Set((value?.employees || []).map((row) => row.employee))].sort().join(",")
 	}
 
 	function setDoc(next, { clearEdits = false } = {}) {
@@ -136,12 +143,15 @@ export function usePayrollProcess(processId) {
 	}
 
 	/** Saves pending edits one request at a time; resolves true when nothing is left to save. */
+	/** Saves until no edits are left; edits typed during a save go in the next round. False only when a save fails. */
 	async function flush() {
 		clearTimeout(saveTimer)
-		while (saveRunning) await saveRunning
-		if (!localEdits.value.size || !doc.value) return !localEdits.value.size
-		saveRunning = saveSnapshot().finally(() => { saveRunning = null })
-		return saveRunning
+		for (;;) {
+			while (saveRunning) await saveRunning
+			if (!localEdits.value.size || !doc.value) return !localEdits.value.size
+			saveRunning = saveSnapshot().finally(() => { saveRunning = null })
+			if (!(await saveRunning)) return false
+		}
 	}
 
 	async function saveSnapshot() {
@@ -154,7 +164,7 @@ export function usePayrollProcess(processId) {
 			if (disposed) return false
 			doc.value = saved
 			dropSavedEdits(snapshot)
-			return !localEdits.value.size
+			return true
 		} catch (reason) {
 			if (!live.handleSaveError(reason)) saveError.value = reason?.message || "Unable to save the payroll changes."
 			return false
@@ -227,6 +237,10 @@ export function usePayrollProcess(processId) {
 			await command(doc.value.name)
 			await reload({ discard: true })
 			return true
+		} catch (reason) {
+			// The server may have changed the doc before failing; reload so a retry does not hit "modified".
+			await reload({ discard: false }).catch(() => {})
+			throw reason
 		} finally {
 			acting.value = ""
 		}
@@ -257,6 +271,9 @@ export function usePayrollProcess(processId) {
 		discardEdits()
 		editedNames.value = new Set()
 		undoStack.value = []
+		// Never show the previous process while the next one loads.
+		doc.value = null
+		profiles.value = new Map()
 		load()
 	}, { immediate: true })
 	loadAccess()

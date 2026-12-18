@@ -30,7 +30,7 @@
 			<template v-else>
 				<div v-if="lockedNote" class="payroll-alert payroll-alert--warn"><i class="pi pi-lock" aria-hidden="true" /><span>{{ lockedNote }}</span></div>
 				<PayrollPfPanel v-if="activeStep === 'pf'" :status="status" :is-approver="Boolean(p.access.value.isApprover)" :approved-by="doc.pf_approved_by || ''" :approved-on="doc.pf_approved_on || ''" :acting="p.acting.value" @request="requestPf" @approve="approve" @reject="rejectVisible = true" />
-				<PayrollReview v-if="activeStep === 'review'" :doc="doc" :rows="rows" :totals="totals" :can-fix="!['Submitted', 'Cancelled'].includes(status)" :edited-count="p.editedNames.value.size" @fix="fixRow" />
+				<PayrollReview v-if="activeStep === 'review'" :doc="doc" :rows="rows" :can-fix="!['Submitted', 'Cancelled'].includes(status)" :edited-count="p.editedNames.value.size" @fix="fixRow" />
 				<template v-else>
 					<PayrollKpis :step="activeStep" :totals="totals" @select="view = $event" />
 					<PayrollTable
@@ -51,7 +51,6 @@
 						:profiles="p.profiles.value"
 						:edited-names="p.editedNames.value"
 						:selected="selected"
-						:extra-labels="extraLabels"
 						:delete-count="canDeleteRows ? selectedRows.length : 0"
 						@delete="confirmDeleteRows"
 						@edit="editRow"
@@ -76,9 +75,9 @@
 			</footer>
 		</div>
 
-		<PayrollEmployeeDialog v-model:visible="employeeVisible" :row="employeeRow" :status="status" :edit-context="p.editContext.value" :profiles="p.profiles.value" :branch="doc?.branch || ''" :saving="p.saving.value || p.acting.value === 'update_employee_details'" :issue="employeeIssue" :issue-position="issuePosition" :has-next-issue="Boolean(employeeIssue && nextIssueRow())" @save="saveEmployee" />
+		<PayrollEmployeeDialog v-model:visible="employeeVisible" :row="employeeRow" :status="status" :edit-context="p.editContext.value" :profiles="p.profiles.value" :branch="doc?.branch || ''" :saving="p.saving.value || p.acting.value === 'update_employee_details'" :issue="employeeIssue" :issue-position="issuePosition" :has-next-issue="Boolean(employeeIssue && nextIssueRow())" :error="employeeError" @save="saveEmployee" />
 		<PayrollRejectDialog v-model:visible="rejectVisible" :busy="p.acting.value === 'reject_pf'" @confirm="reject" />
-		<PayrollSubmitDialog v-model:visible="submitVisible" :busy="submitting" :employees="slipRows.length" :issue-count="rows.length - slipRows.length" :net="slipNet" :initial-draft="Boolean(Number(doc?.slips_as_draft))" @confirm="submit" />
+		<PayrollSubmitDialog v-model:visible="submitVisible" :busy="p.acting.value === 'submit'" :employees="slipRows.length" :issue-count="rows.length - slipRows.length" :net="slipNet" :initial-draft="Boolean(Number(doc?.slips_as_draft))" @confirm="submit" />
 		<DocumentConfirmationDialog v-model:visible="confirmVisible" :title="confirmation.title" :message="confirmation.message" :confirm-label="confirmation.label" :confirm-icon="confirmation.icon" :severity="confirmation.severity" cancel-label="Cancel" :busy="busy" @confirm="runConfirmation" />
 		<DocumentErrorDialog :message="actionError" title="Payroll action could not be completed" @dismiss="actionError = ''" />
 		<Toast group="payroll" position="bottom-right">
@@ -95,7 +94,7 @@ import Skeleton from "primevue/skeleton"
 import Toast from "primevue/toast"
 import { useToast } from "primevue/usetoast"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router"
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router"
 
 import { messageSegments } from "../../../api/messageLinks.js"
 import DocumentNameCopy from "../../../components/common/DocumentNameCopy.vue"
@@ -117,7 +116,7 @@ import PayrollStepper from "./components/PayrollStepper.vue"
 import PayrollSubmitDialog from "./components/PayrollSubmitDialog.vue"
 import PayrollTable from "./components/PayrollTable.vue"
 import { approvePf, backToEdit, openReview, processDeskUrl, refetchProcess, rejectPf, requestPfApproval, submitPayrollProcess } from "./payrollApi.js"
-import { BULK_LABELS, bulkActionsFor, filterRows, formatMoney, getTotals, hasIssueType, issueInfo, keepShownSelection, parseExtraLabels, reachableSteps, statusTone, stepForStatus } from "./payrollRules.js"
+import { BULK_LABELS, bulkActionsFor, filterRows, formatMoney, getTotals, hasIssueType, issueInfo, keepShownSelection, reachableSteps, statusTone, stepForStatus } from "./payrollRules.js"
 import { usePayrollProcess } from "./usePayrollProcess.js"
 import "./payroll.css"
 
@@ -141,22 +140,21 @@ const employeeName = ref("")
 const employeeIssue = ref("")
 const rejectVisible = ref(false)
 const submitVisible = ref(false)
-const submitting = ref(false)
 const confirmVisible = ref(false)
 const confirmation = ref({})
 const actionError = ref("")
+const employeeError = ref("")
 let stepInitialised = false
 
 const doc = computed(() => p.doc.value)
 const rows = computed(() => p.rows.value)
 const status = computed(() => p.status.value)
 const reachable = computed(() => reachableSteps(status.value))
-const busy = computed(() => Boolean(p.acting.value) || submitting.value)
+const busy = computed(() => Boolean(p.acting.value))
 const canDeleteRows = computed(() => activeStep.value === "wages" && status.value === "Draft" && tableEditable.value)
 const totals = computed(() => getTotals(rows.value))
 const slipRows = computed(() => rows.value.filter((row) => !row.issueList.length))
 const slipNet = computed(() => slipRows.value.reduce((sum, row) => sum + Number(row.net_amount || 0), 0))
-const extraLabels = computed(() => parseExtraLabels(doc.value))
 const lockedNote = computed(() => {
 	if (activeStep.value !== "wages" || status.value === "Draft") return ""
 	return ["Submitted", "Cancelled"].includes(status.value) ? `Read only: this payroll is ${status.value.toLowerCase()}.` : "Wages are locked: PF approval was already requested."
@@ -208,7 +206,22 @@ watch(status, (next) => {
 	}
 	if (statusStep === "done" || (activeStep.value !== "done" && !reachable.value.includes(activeStep.value))) activeStep.value = statusStep
 })
-watch(() => props.processId, () => { stepInitialised = false })
+watch(() => props.processId, () => {
+	// A different process starts clean: no filters, selection, dialogs or errors from the last one.
+	stepInitialised = false
+	stepFilters.clear()
+	view.value = FILTER_DEFAULTS.view
+	search.value = FILTER_DEFAULTS.search
+	department.value = FILTER_DEFAULTS.department
+	employmentType.value = FILTER_DEFAULTS.employmentType
+	issueType.value = FILTER_DEFAULTS.issueType
+	clearSelection()
+	employeeVisible.value = false
+	rejectVisible.value = false
+	submitVisible.value = false
+	actionError.value = ""
+	employeeError.value = ""
+})
 watch(visibleRows, (shown) => { selected.value = keepShownSelection(selected.value, shown) })
 
 /** Each step keeps its own chip, search and filters, so coming back finds them as left. */
@@ -278,6 +291,7 @@ async function undo(message) {
 }
 
 function openEmployee(name, issue = "") {
+	employeeError.value = ""
 	employeeName.value = name
 	employeeIssue.value = issue
 	employeeVisible.value = true
@@ -293,12 +307,13 @@ function nextIssueRow() {
 async function saveEmployee(name, values, employeeValues, next) {
 	const row = rows.value.find((item) => item.name === name)
 	const employeeChanges = Object.keys(employeeValues || {}).length ? { [row.employee]: employeeValues } : null
+	employeeError.value = ""
+	const failed = (reason) => { employeeError.value = reason?.message || p.saveError.value || "Unable to save the employee." }
 	try {
-		if (employeeChanges && !(await p.updateEmployees(employeeChanges))) return
-		if (Object.keys(values).length && !(await p.applyChanges(new Map([[name, values]]), "employee"))) return
+		if (employeeChanges && !(await p.updateEmployees(employeeChanges))) return failed()
+		if (Object.keys(values).length && !(await p.applyChanges(new Map([[name, values]]), "employee"))) return failed()
 	} catch (reason) {
-		actionError.value = reason?.message || "Unable to save the employee."
-		return
+		return failed(reason)
 	}
 	if (employeeChanges || Object.keys(values).length) {
 		toast.add({ group: "payroll", severity: "success", summary: `${row?.employee_name || name} updated${employeeChanges ? " · saved to Employee" : ""}`, undo: !employeeChanges && Object.keys(values).length > 0, life: 7000 })
@@ -379,17 +394,7 @@ function goBack() {
 }
 
 async function submit({ slipsAsDraft, skipIssues }) {
-	submitting.value = true
-	try {
-		await submitPayrollProcess(doc.value, { slipsAsDraft, skipIssues })
-		await p.reload({ discard: true })
-		submitVisible.value = false
-		goToStep("done")
-	} catch (reason) {
-		actionError.value = reason?.message || "Unable to submit this payroll."
-	} finally {
-		submitting.value = false
-	}
+	if (await runAction("submit", (name) => submitPayrollProcess(name, { slipsAsDraft, skipIssues }), { nextStep: "done" })) submitVisible.value = false
 }
 
 function startAnother() {
@@ -421,10 +426,13 @@ function beforeUnload(event) {
 	event.returnValue = ""
 }
 
-onBeforeRouteLeave(async () => {
+async function canLeave() {
 	if (!p.isDirty.value || (await p.flush())) return true
 	return window.confirm("Some payroll edits could not be saved. Leave and lose them?")
-})
+}
+onBeforeRouteLeave(canLeave)
+// Opening another process reuses this page, so it needs the same unsaved-edits guard.
+onBeforeRouteUpdate((to, from) => (to.params.processId !== from.params.processId ? canLeave() : true))
 onMounted(() => {
 	window.addEventListener("keydown", onKeydown)
 	window.addEventListener("beforeunload", beforeUnload)

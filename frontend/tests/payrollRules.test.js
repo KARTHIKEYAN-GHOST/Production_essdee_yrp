@@ -43,7 +43,6 @@ test("editable fields follow the server EDITABLE_FIELDS, with hostel open in Dra
 	assert.ok(!rules.canEdit("PF Approved", "shift_count"))
 	for (const status of ["Review", "Submitted", "Cancelled"]) assert.deepEqual(rules.editableFields(status, { isApprover: true }), [])
 	assert.ok(rules.canEdit("Draft", "hostel_amount"))
-	assert.ok(!rules.canEdit("Draft", "extra_1"))
 })
 
 test("status maps to step and reachable steps", () => {
@@ -62,7 +61,7 @@ test("status maps to step and reachable steps", () => {
 test("previewIssues uses the server wording", () => {
 	assert.deepEqual(rules.previewIssues(rules.calculateRow(baseRow())), [])
 	const overAdvance = rules.calculateRow(baseRow({ advance: 4000, advance_balance: 5000 }))
-	assert.deepEqual(rules.previewIssues(overAdvance), [])
+	assert.deepEqual(rules.previewIssues(overAdvance), ["Net amount is 0 or less"])
 	const overBalance = rules.calculateRow(baseRow({ advance: 500, advance_balance: 100 }))
 	assert.deepEqual(rules.previewIssues(overBalance), ["Advance deduction more than balance 100"])
 	const both = rules.calculateRow(baseRow({ canteen: 1, canteen_amount: 100, hostel_amount: 200 }))
@@ -70,8 +69,9 @@ test("previewIssues uses the server wording", () => {
 	const bank = rules.calculateRow(baseRow({ salary_mode: "Bank", bank_account_status: "Pending" }))
 	assert.ok(rules.previewIssues(bank).includes("Bank account not approved"))
 	const zero = rules.calculateRow(baseRow({ salary_amount: 220 }))
-	assert.deepEqual(rules.previewIssues(zero), [])
-	assert.deepEqual(rules.previewIssues(rules.calculateRow(baseRow({ salary_amount: 220, pay_later: 1 }))), [])
+	assert.deepEqual(rules.previewIssues(zero), ["Net amount is 0 or less"])
+	assert.deepEqual(rules.previewIssues(rules.calculateRow(baseRow({ salary_amount: 220, pay_later: 1 }))), ["Net amount is 0 or less"])
+	assert.deepEqual(rules.previewIssues(rules.calculateRow(baseRow({ salary_amount: 221 }))), [])
 })
 
 test("rowIssues keeps server-only issues while a row has edits", () => {
@@ -148,9 +148,12 @@ test("totals add up and slip creation settles", () => {
 	assert.equal(totals.hostel, 300)
 	assert.ok(!rules.isSlipCreationSettled({ employees: [{ salary_slip: "SS-1" }, { issues: "" }] }))
 	assert.ok(rules.isSlipCreationSettled({ employees: [{ salary_slip: "SS-1" }, { issues: "Skipped: already has salary slip SS-2" }] }))
+	const draft = { salary_slip: "SS-3", issues: "Salary slip SS-3 left in Draft: Bank Account was not Approved" }
+	assert.ok(rules.isSlipLeftInDraft(draft))
+	assert.ok(!rules.isSlipFailed(draft))
+	assert.ok(!rules.isSlipLeftInDraft({ salary_slip: "SS-1" }))
+	assert.ok(rules.isSlipCreationSettled({ employees: [{ salary_slip: "SS-1" }, draft] }))
 	assert.ok(!rules.isSlipCreationSettled({ employees: [{ salary_slip: "SS-1" }, { issues: "Bank account not approved" }] }))
-	assert.deepEqual(rules.parseExtraLabels({ extra_labels: "[\"Bonus\"]" }), ["Bonus"])
-	assert.deepEqual(rules.parseExtraLabels({ extra_labels: "oops" }), [])
 })
 
 test("issue rows skipped at submit count as done, not as failed", () => {
@@ -174,7 +177,7 @@ test("money keeps paise with a leading minus sign; issue amounts are whole rupee
 	assert.equal(rules.formatMoney(-2000), "−₹2,000")
 	assert.equal(rules.formatMoney(150000), "₹1,50,000")
 	assert.equal(rules.formatAmount(0), "0")
-	assert.deepEqual(rules.previewIssues(baseRow({ advance: 10, advance_balance: 0 })), ["Advance deduction more than balance 0"])
+	assert.deepEqual(rules.previewIssues(rules.calculateRow(baseRow({ advance: 10, advance_balance: 0 }))), ["Advance deduction more than balance 0"])
 })
 
 test("deductions show a minus sign except when zero", () => {
@@ -190,8 +193,8 @@ test("columns follow the step and the chip", () => {
 	assert.ok(wages.mode && wages.issueColumn && !wages.focused)
 	assert.ok(keys(rules.columnsFor("wages", "all", { rows: [baseRow({ welfare_fund: 20 })] })).includes("welfare_fund"))
 	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "hostel_amount", "net_amount"])
-	const deductions = keys(rules.columnsFor("deductions", "all", { extraLabels: ["Bonus"] }))
-	assert.ok(deductions.includes("pf") && deductions.includes("esi") && deductions.includes("extra_1"))
+	const deductions = keys(rules.columnsFor("deductions", "all"))
+	assert.ok(deductions.includes("pf") && deductions.includes("esi"))
 	assert.equal(deductions.at(-1), "net_amount")
 	const shift = rules.columnsFor("wages", "shift")
 	assert.deepEqual(keys(shift), ["shift_rate", "shift_count", "salary_amount", "net_amount"])
@@ -217,7 +220,7 @@ test("PF and ESI lock when UAN or ESIC is missing", () => {
 	assert.equal(rules.pfLockReason({ sd_uan: "1", sd_esic: "2" }), "")
 	assert.equal(rules.pfLockReason(undefined), "")
 	assert.equal(rules.pfLockReason({ sd_uan: "1", sd_esic: "" }), "ESIC not set on the Employee, so no PF or ESI")
-	assert.equal(rules.pfLockReason({}), "UAN and ESIC not set on the Employee, so no PF or ESI")
+	assert.equal(rules.pfLockReason({ sd_uan: "", sd_esic: null }), "UAN and ESIC not set on the Employee, so no PF or ESI")
 })
 
 test("issues come from server wording and say which fields fix them", () => {
@@ -230,6 +233,16 @@ test("issues come from server wording and say which fields fix them", () => {
 	const rows = [{ issueList: ["Bank account not approved", "Advance deduction more than balance 10"] }, { issueList: ["Bank account not approved"] }]
 	assert.deepEqual(rules.issueGroups(rows), [["Bank account not approved", 2], ["Advance deduction more than balance", 1]])
 	assert.ok(rules.hasIssueType(rows[1], "Bank account not approved"))
+})
+
+test("net 0 or less is a row issue fixed by the deductions", () => {
+	const info = rules.issueInfo("Net amount is 0 or less")
+	assert.equal(info.target, "row")
+	assert.deepEqual(rules.issueFields("Net amount is 0 or less"), ["advance", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"])
+	const negative = rules.calculateRow(baseRow({ other_deductions: 3000, issues: "Net amount is 0 or less" }))
+	assert.deepEqual(rules.rowIssues(negative, false), ["Net amount is 0 or less"])
+	assert.deepEqual(rules.rowIssues({ ...negative, other_deductions: 0, net_amount: 2780 }, true), [])
+	assert.deepEqual(rules.issueGroups([withIssues(negative)]), [["Net amount is 0 or less", 1]])
 })
 
 test("field checks match the server rules", () => {
@@ -271,4 +284,24 @@ test("only HR Manager can submit when the server gives no capability", async () 
 	assert.equal(getPayrollAccess(null, boot(["HR User"])).canSubmit, false)
 	assert.equal(getPayrollAccess(null, boot(["HR Manager"])).canSubmit, true)
 	assert.equal(getPayrollAccess({ can_submit: false }, boot(["HR Manager"])).canSubmit, false)
+})
+
+test("PF lock needs the UAN and ESIC fields to have loaded", () => {
+	assert.equal(rules.pfLockReason({ name: "E1", employee_name: "A" }), "")
+	assert.equal(rules.pfLockReason(undefined), "")
+	assert.match(rules.pfLockReason({ sd_uan: "", sd_esic: "123" }), /UAN not set/)
+	assert.equal(rules.pfLockReason({ sd_uan: "1", sd_esic: "2" }), "")
+})
+
+test("review totals count only rows that have or will get a slip", () => {
+	const rows = [
+		{ salary_amount: 1000, net_amount: 900, salary_mode: "Bank", total_deductions: 100, issueList: [] },
+		{ salary_amount: 500, net_amount: 500, salary_mode: "Cash", pay_later: 1, total_deductions: 0, issueList: [] },
+		{ salary_amount: 700, net_amount: 700, salary_mode: "Cash", total_deductions: 0, issueList: ["Bank account not approved"] },
+		{ salary_amount: 300, net_amount: 300, salary_mode: "Cash", total_deductions: 0, salary_slip: "SS-1", issueList: ["Salary slip SS-1 left in Draft: x"] },
+	]
+	const totals = rules.reviewTotals(rows)
+	assert.deepEqual([totals.employees, totals.skipped, totals.salary, totals.net], [3, 1, 1800, 1700])
+	assert.deepEqual([totals.bank, totals.cash, totals.payLater], [900, 300, 500])
+	assert.equal(totals.bank + totals.cash + totals.payLater, totals.net)
 })

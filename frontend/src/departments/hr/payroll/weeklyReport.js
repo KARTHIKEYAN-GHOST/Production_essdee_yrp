@@ -33,7 +33,7 @@ export function addDays(isoDate, days) {
 }
 
 export function defaultReportFilters(today = todayIso()) {
-	const filters = { from_date: addDays(today, -7), to_date: today, company: "", select: SUMMARIZED, status: "Active" }
+	const filters = { from_date: addDays(today, -6), to_date: today, company: "", select: SUMMARIZED, status: "Active" }
 	for (const field of LINK_FILTERS) filters[field.fieldname] = ""
 	for (const check of DAY_WISE_CHECKS) filters[check.fieldname] = check.default
 	return filters

@@ -6,7 +6,7 @@
 		</div>
 		<div v-else class="payroll-alert payroll-alert--ok">
 			<i class="pi pi-check-circle" aria-hidden="true" />
-			<span><b>All clear.</b> No problems found in {{ totals.employees }} employees.</span>
+			<span><b>All clear.</b> No problems found in {{ rows.length }} employees.</span>
 		</div>
 		<div class="payroll-review-split">
 			<section class="payroll-card payroll-panel">
@@ -19,17 +19,18 @@
 				</div>
 			</section>
 			<section class="payroll-card payroll-panel payroll-summary-card">
-				<h3 class="payroll-summary-card__head">Summary<span class="payroll-employee-count" title="Employees"><i class="pi pi-users" aria-hidden="true" /><b class="payroll-num">{{ doc.total_employees ?? totals.employees }}</b></span></h3>
-				<div class="payroll-summary-line"><span>Total salary</span><b class="payroll-num">{{ formatMoney(doc.total_salary) }}</b></div>
-				<div class="payroll-summary-line payroll-summary-line--minus"><span>Total deductions</span><b class="payroll-num">{{ formatDeduction(doc.total_deductions) }}</b></div>
+				<h3 class="payroll-summary-card__head">Summary<span class="payroll-employee-count" title="Employees"><i class="pi pi-users" aria-hidden="true" /><b class="payroll-num">{{ totals.employees }}</b></span></h3>
+				<div v-if="totals.skipped" class="payroll-hint">{{ totals.skipped }} employee(s) with issues are skipped and not counted here.</div>
+				<div class="payroll-summary-line"><span>Total salary</span><b class="payroll-num">{{ formatMoney(totals.salary) }}</b></div>
+				<div class="payroll-summary-line payroll-summary-line--minus"><span>Total deductions</span><b class="payroll-num">{{ formatDeduction(totals.deductions) }}</b></div>
 				<div v-if="toNumber(totals.additions)" class="payroll-summary-line"><span>Additions</span><b class="payroll-num">+ {{ formatMoney(totals.additions) }}</b></div>
-				<div class="payroll-summary-line payroll-summary-line--net"><span>Net pay</span><b class="payroll-num">{{ formatMoney(doc.total_net) }}</b></div>
+				<div class="payroll-summary-line payroll-summary-line--net"><span>Net pay</span><b class="payroll-num">{{ formatMoney(totals.net) }}</b></div>
 			</section>
 		</div>
 		<div class="payroll-review-grid">
 			<section class="payroll-card payroll-panel">
 				<div class="payroll-hint">Net pay to employees</div>
-				<div class="payroll-big-net">{{ formatMoney(doc.total_net) }}</div>
+				<div class="payroll-big-net">{{ formatMoney(totals.net) }}</div>
 				<div class="payroll-split" aria-hidden="true">
 					<div v-for="mode in modes" :key="mode.label" :style="{ width: `${mode.percent}%`, background: mode.color }" />
 				</div>
@@ -69,41 +70,41 @@
 import Button from "primevue/button"
 import { computed } from "vue"
 
-import { formatDeduction, formatMoney, issueFields, issueInfo, toNumber } from "../payrollRules.js"
+import { formatDeduction, formatMoney, issueFields, issueInfo, reviewTotals, toNumber } from "../payrollRules.js"
 
 const props = defineProps({
 	doc: { type: Object, required: true },
 	rows: { type: Array, required: true },
-	totals: { type: Object, required: true },
 	canFix: { type: Boolean, default: false },
 	editedCount: { type: Number, default: 0 },
 })
 const emit = defineEmits(["fix"])
 const CHECKS = [
-	"Bank accounts approved", "Bank details complete", "Advance within salary and balance",
-	"Every net pay at least ₹1", "Salary slip method set", "Staff salary set", "No existing salary slip in the period",
+	"Bank accounts approved", "Bank details complete", "Advance within balance", "Pay later within balance",
+	"Every net pay above ₹0", "Salary slip method set", "Staff salary set", "No existing salary slip in the period",
 ]
 
 const issueRows = computed(() => props.rows.filter((row) => row.issueList.length))
+const totals = computed(() => reviewTotals(props.rows))
 const stats = computed(() => {
-	const totals = props.totals
+	const t = totals.value
 	const deduction = (label, value) => ({ label, value: formatDeduction(value), tone: "deduction", amount: value })
 	const optional = [
-		deduction("Welfare fund", totals.welfare), deduction("Leave", totals.leave), deduction("Add to pay later", totals.payLaterAdd),
+		deduction("Welfare fund", t.welfare), deduction("Leave", t.leave), deduction("Add to pay later", t.payLaterAdd),
 	].filter((stat) => toNumber(stat.amount) !== 0)
 	return [
-		deduction("PF", totals.pf), deduction("ESI", totals.esi), deduction("Canteen", totals.canteen), deduction("Hostel", totals.hostel),
-		deduction("Advance", totals.advance), deduction("Via cash", totals.viaCash), deduction("Other", totals.other),
+		deduction("PF", t.pf), deduction("ESI", t.esi), deduction("Canteen", t.canteen), deduction("Hostel", t.hostel),
+		deduction("Advance", t.advance), deduction("Via cash", t.viaCash), deduction("Other", t.other),
 		...optional,
 	]
 })
 const modes = computed(() => {
-	const net = toNumber(props.doc.total_net)
+	const net = toNumber(totals.value.net)
 	const percent = (value) => (net > 0 ? Number((toNumber(value) / net * 100).toFixed(1)) : 0)
 	return [
-		{ label: "Bank", value: props.doc.bank_amount, color: "var(--erp-info)" },
-		{ label: "Cash", value: props.doc.cash_amount, color: "var(--erp-success)" },
-		{ label: "Pay later", value: props.doc.pay_later_amount, color: "var(--erp-warning)" },
+		{ label: "Bank", value: totals.value.bank, color: "var(--erp-info)" },
+		{ label: "Cash", value: totals.value.cash, color: "var(--erp-success)" },
+		{ label: "Pay later", value: totals.value.payLater, color: "var(--erp-warning)" },
 	].map((mode) => ({ ...mode, percent: percent(mode.value) }))
 })
 </script>

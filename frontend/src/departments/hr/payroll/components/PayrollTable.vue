@@ -40,7 +40,7 @@
 					<tr v-for="row in rows" :key="row.name" :class="{ 'payroll-row--selected': selected.has(row.name), 'payroll-row--issue': row.issueList.length }">
 						<td class="payroll-select-cell"><input type="checkbox" :checked="selected.has(row.name)" :aria-label="`Select ${row.employee_name}`" @change="emit('toggle', row.name, $event.target.checked)"></td>
 						<td><div class="payroll-employee"><button type="button" title="Open employee" @click="emit('open', row.name)">{{ row.employee_name || row.employee }}</button><span>{{ row.employee }} · {{ row.employment_type || "—" }}</span></div></td>
-						<td class="payroll-col-dept"><span class="payroll-muted payroll-dept" :title="row.department">{{ branch || "All units" }} · {{ row.department || "—" }}</span><span v-if="isMigrant(row)" class="payroll-tag payroll-tag--inline">Migrant</span></td>
+						<td class="payroll-col-dept"><span class="payroll-muted payroll-dept" :title="row.department">{{ profiles.get(row.employee)?.branch || branch || "All units" }} · {{ row.department || "—" }}</span><span v-if="isMigrant(row)" class="payroll-tag payroll-tag--inline">Migrant</span></td>
 						<td v-if="layout.mode" class="payroll-col-mode"><span class="payroll-tag" :class="modeTone(row)">{{ modeLabel(row) }}</span></td>
 						<td v-for="item in layout.columns" :key="item.key" class="payroll-right payroll-num" :class="{ 'payroll-muted': item.muted, 'payroll-net': item.kind === 'net', 'payroll-net--negative': item.kind === 'net' && row.net_amount < 0 }">
 							<template v-if="item.kind === 'check' && (item.locked || !isEditable(item))"><span v-if="Number(row[item.key])" :title="item.title">✓</span><span v-else class="payroll-muted" :title="item.title">—</span></template>
@@ -64,7 +64,6 @@
 							<template v-else-if="item.kind === 'yes-no'"><span v-if="columnValue(row, item, profiles)">✓</span><span v-else class="payroll-muted">—</span></template>
 							<span v-else-if="item.blankZero && !toNumber(columnValue(row, item, profiles))" class="payroll-muted">—</span>
 							<template v-else-if="item.kind === 'number'">{{ toNumber(columnValue(row, item, profiles)) }}</template>
-							<template v-else-if="item.kind === 'text'">{{ row[item.key] || "—" }}</template>
 							<template v-else>{{ formatMoney(columnValue(row, item, profiles)) }}</template>
 						</td>
 						<td v-if="layout.issueColumn || layout.issueText">
@@ -112,7 +111,6 @@ const props = defineProps({
 	profiles: { type: Map, default: () => new Map() },
 	editedNames: { type: Set, default: () => new Set() },
 	selected: { type: Set, default: () => new Set() },
-	extraLabels: { type: Array, default: () => [] },
 	search: { type: String, default: "" },
 	department: { type: String, default: "" },
 	employmentType: { type: String, default: "" },
@@ -125,7 +123,7 @@ const emit = defineEmits(["update:search", "update:department", "update:employme
 const searchField = ref(null)
 const tableWrap = ref(null)
 
-const layout = computed(() => columnsFor(props.step, props.view, { rows: props.allRows, extraLabels: props.extraLabels }))
+const layout = computed(() => columnsFor(props.step, props.view, { rows: props.allRows }))
 const context = computed(() => ({ profiles: props.profiles, editedNames: props.editedNames }))
 const chips = computed(() => chipsFor(props.step, props.poolRows, context.value))
 const departments = computed(() => departmentOptions(props.allRows))
@@ -165,7 +163,10 @@ function changeCell(row, item, input) {
 		emit("invalid", `${row.employee_name || row.employee}: ${item.label} ${error.charAt(0).toLowerCase()}${error.slice(1)}`)
 		return
 	}
-	emit("edit", row.name, { [item.key]: Math.max(item.step ? toNumber(input.value) : toPaise(input.value), 0) })
+	const value = Math.max(item.step ? toNumber(input.value) : toPaise(input.value), 0)
+	// A negative becomes 0; when the row was already 0 nothing re-renders, so put 0 in the cell here.
+	input.value = value
+	emit("edit", row.name, { [item.key]: value })
 }
 
 /** Enter saves the cell and moves to the same column on the next row; Shift+Enter goes up. */

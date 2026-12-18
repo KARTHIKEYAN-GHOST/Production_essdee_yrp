@@ -1,4 +1,4 @@
-import { callMethod, callRead, getCount, getDoc, getList, submitDoc, updateDoc } from "../../../api/frappe.js"
+import { callMethod, callRead, getCount, getDoc, getList, updateDoc } from "../../../api/frappe.js"
 
 export const PAYROLL_DOCTYPE = "SD Payroll Process"
 export const PAYROLL_ROW_DOCTYPE = "SD Payroll Process Employee"
@@ -14,7 +14,7 @@ export const PROFILE_FIELDS = [
 	"sd_minimum_wages", "sd_shift_rate", "salary_mode", "sd_bank_account_status", "sd_staff_salary", "sd_pay_later", "sd_via_cash",
 	"bank_name", "bank_ac_no", "sd_bank_account_name", "ifsc_code",
 ]
-export const PROCESS_ACTIONS = ["request_pf_approval", "approve_pf", "reject_pf", "open_review", "back_to_edit", "refetch", "update_employee_details"]
+export const PROCESS_ACTIONS = ["request_pf_approval", "approve_pf", "reject_pf", "open_review", "back_to_edit", "refetch", "update_employee_details", "submit_with_options"]
 
 /** Runs the desk report; `{ columns, rows }` exactly as Frappe returns them. */
 export async function runWeeklyEmployeeReport(filters) {
@@ -45,7 +45,6 @@ export async function findExistingProcess({ company, branch, fromDate, toDate })
 export function createPayrollProcess({ company, branch, fromDate, toDate }) {
 	return callMethod(`${PROCESS}.create_from_report`, {
 		filters: { from_date: fromDate, to_date: toDate, company, branch: branch || null },
-		added_columns: [],
 	})
 }
 
@@ -81,14 +80,9 @@ export function rejectPf(name, reason) {
 	return runProcessAction(name, "reject_pf", { reason })
 }
 
-/** Saves the submit options when they changed, then submits; slips are created on the long queue. */
-export async function submitPayrollProcess(doc, { slipsAsDraft, skipIssues = false }) {
-	let current = doc
-	const options = { slips_as_draft: slipsAsDraft ? 1 : 0, skip_issue_rows: skipIssues ? 1 : 0 }
-	if (Object.entries(options).some(([field, value]) => Number(doc[field] || 0) !== value)) {
-		current = await updateDoc(PAYROLL_DOCTYPE, doc.name, { modified: doc.modified, ...options })
-	}
-	return submitDoc(PAYROLL_DOCTYPE, doc.name, current.modified)
+/** Sets the submit options and submits in one server request; slips are created on the long queue. */
+export function submitPayrollProcess(name, { slipsAsDraft, skipIssues = false }) {
+	return runProcessAction(name, "submit_with_options", { slips_as_draft: slipsAsDraft ? 1 : 0, skip_issue_rows: skipIssues ? 1 : 0 })
 }
 
 async function fetchProfiles(ids, fields) {

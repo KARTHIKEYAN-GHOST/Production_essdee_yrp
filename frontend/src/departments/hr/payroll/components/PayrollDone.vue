@@ -4,7 +4,7 @@
 		<h2>{{ cancelled ? "Payroll cancelled" : "Payroll submitted" }}</h2>
 		<p>{{ intro }}</p>
 		<div v-if="!cancelled" class="payroll-done__progress" aria-live="polite">
-			<span>{{ settled ? "Salary slips" : "Creating salary slips…" }} {{ withSlip }} / {{ total }}<template v-if="slipCount !== null"> · {{ slipCount }} in the Salary Slip list</template><template v-if="failed"> · {{ failed }} not created</template><template v-if="skipped"> · {{ skipped }} skipped (issues)</template></span>
+			<span>{{ settled ? "Salary slips" : "Creating salary slips…" }} {{ withSlip }} / {{ total }}<template v-if="slipCount !== null"> · {{ slipCount }} in the Salary Slip list</template><template v-if="leftInDraft"> · {{ leftInDraft }} left in Draft</template><template v-if="failed"> · {{ failed }} not created</template><template v-if="skipped"> · {{ skipped }} skipped (issues)</template></span>
 			<ProgressBar class="payroll-done__bar" :value="percent" :show-value="false" />
 			<span v-if="timedOut" class="payroll-muted">Still running in the background. Reload later to see the rest.</span>
 		</div>
@@ -29,7 +29,7 @@ import ProgressBar from "primevue/progressbar"
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 
 import { getPayrollProcess, getSalarySlipCount, salarySlipsDeskUrl } from "../payrollApi.js"
-import { formatMoney, isSkippedAtSubmit, isSlipCreationSettled, isSlipFailed } from "../payrollRules.js"
+import { formatMoney, isSkippedAtSubmit, isSlipCreationSettled, isSlipFailed, isSlipLeftInDraft } from "../payrollRules.js"
 
 const POLL_MS = 3000
 const POLL_LIMIT_MS = 180_000
@@ -47,16 +47,18 @@ const cancelled = computed(() => current.value.status === "Cancelled" || current
 const rows = computed(() => current.value.employees || [])
 const skipped = computed(() => rows.value.filter((row) => isSkippedAtSubmit(current.value, row)).length)
 const total = computed(() => rows.value.length - skipped.value)
-const withSlip = computed(() => rows.value.filter((row) => row.salary_slip).length)
+const leftInDraft = computed(() => rows.value.filter(isSlipLeftInDraft).length)
+const withSlip = computed(() => rows.value.filter((row) => row.salary_slip).length - leftInDraft.value)
 const failed = computed(() => rows.value.filter(isSlipFailed).length)
 const settled = computed(() => isSlipCreationSettled(current.value))
-const percent = computed(() => (total.value ? Math.round((withSlip.value + failed.value) / total.value * 100) : 100))
+const percent = computed(() => (total.value ? Math.round((withSlip.value + leftInDraft.value + failed.value) / total.value * 100) : 100))
 const intro = computed(() => {
 	if (cancelled.value) return "This payroll process is cancelled. Its salary slips were cancelled or deleted."
 	const done = settled.value ? "created" : "being created"
-	return current.value.slips_as_draft
-		? `${total.value} salary slips ${done} as Draft. Submit them from the Salary Slip list.`
-		: `${total.value} salary slips ${done} and submitted.`
+	if (current.value.slips_as_draft) return `${total.value} salary slips ${done} as Draft. Submit them from the Salary Slip list.`
+	if (!settled.value) return `${total.value} salary slips being created and submitted.`
+	const draft = leftInDraft.value ? ` ${leftInDraft.value} could not be submitted and are left in Draft; open them to see why.` : ""
+	return `${withSlip.value} salary slips created and submitted.${draft}`
 })
 
 async function poll() {

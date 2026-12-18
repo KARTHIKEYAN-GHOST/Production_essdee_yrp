@@ -142,7 +142,7 @@ def _apply_accurate_web_perms(user):
 	authoritative has_permission() verdict for the current session user, so the UI
 	never shows a DocType the user cannot actually access. Administrator/System
 	Manager naturally pass has_permission for all, so they keep full visibility."""
-	existing = {dt for dt in WEB_DOCTYPES if frappe.db.exists("DocType", dt)}
+	existing = set(frappe.get_all("DocType", filters={"name": ["in", WEB_DOCTYPES]}, pluck="name"))
 	for key, ptype in _PTYPE_KEYS.items():
 		allowed = set(user.get(key) or [])
 		for dt in WEB_DOCTYPES:

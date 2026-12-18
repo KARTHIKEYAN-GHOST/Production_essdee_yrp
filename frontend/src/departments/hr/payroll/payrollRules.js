@@ -77,7 +77,7 @@ export function mergeRow(serverRow, edits = {}) {
 	return calculateRow(row)
 }
 
-const RECOMPUTED_ISSUE_PREFIXES = ["Bank account not approved", "Advance deduction", "Net pay below", "From Pay Later more than"]
+const RECOMPUTED_ISSUE_PREFIXES = ["Bank account not approved", "Advance deduction", "Net pay below", "Net amount is 0 or less", "From Pay Later more than"]
 
 /** Issues the client can recompute from the row alone; wording matches the server. */
 export function previewIssues(row) {
@@ -87,6 +87,7 @@ export function previewIssues(row) {
 	if (advance > toNumber(row.advance_balance)) issues.push(`Advance deduction more than balance ${formatAmount(row.advance_balance)}`)
 	if (toNumber(row.from_pay_later) > toNumber(row.pay_later_balance)) issues.push(`From Pay Later more than balance ${formatAmount(row.pay_later_balance)}`)
 	if (!row.method) issues.push("Default Salary Slip Method not set on the Employee")
+	if (toNumber(row.net_amount) <= 0) issues.push("Net amount is 0 or less")
 	return issues
 }
 
@@ -126,6 +127,19 @@ export function getTotals(rows) {
 		net: sumBy(rows, (row) => row.net_amount),
 		issues: rows.filter((row) => row.issueList?.length).length,
 		withPf: rows.filter((row) => toNumber(row.pf) > 0).length,
+	}
+}
+
+/** Review figures from one row set: rows that have or will get a slip; issue rows without a slip are skipped. */
+export function reviewTotals(rows) {
+	const included = rows.filter((row) => row.salary_slip || !row.issueList?.length)
+	const paidNow = included.filter((row) => !Number(row.pay_later))
+	return {
+		...getTotals(included),
+		skipped: rows.length - included.length,
+		bank: sumBy(paidNow.filter((row) => row.salary_mode === "Bank"), (row) => row.net_amount),
+		cash: sumBy(paidNow.filter((row) => row.salary_mode !== "Bank"), (row) => row.net_amount),
+		payLater: sumBy(included.filter((row) => Number(row.pay_later)), (row) => row.net_amount),
 	}
 }
 
@@ -251,21 +265,17 @@ export function bulkActionsFor(step, view, status, { isApprover = false, issueTy
 	return { actions: [], hint: "" }
 }
 
-export function parseExtraLabels(doc) {
-	try {
-		const labels = JSON.parse(doc?.extra_labels || "[]")
-		return Array.isArray(labels) ? labels.slice(0, 6) : []
-	} catch {
-		return []
-	}
-}
-
 const SLIP_SETTLED_PREFIXES = ["Skipped", "Salary slip not created"]
 
 /** True when slip creation tried this row and gave up. */
 export function isSlipFailed(row) {
 	const issues = String(row.issues || "")
-	return !row.salary_slip && (SLIP_SETTLED_PREFIXES.some((prefix) => issues.startsWith(prefix)) || issues.includes("left in Draft"))
+	return !row.salary_slip && SLIP_SETTLED_PREFIXES.some((prefix) => issues.startsWith(prefix))
+}
+
+/** True when the slip was made but its submit failed, so it stays as Draft. */
+export function isSlipLeftInDraft(row) {
+	return Boolean(row.salary_slip) && String(row.issues || "").includes("left in Draft")
 }
 
 /** True for an issue row the submit skipped on purpose. */
@@ -353,11 +363,10 @@ const VIEW_COLUMNS = {
 const ALL_COLUMNS = Object.values(STEP_COLUMNS).flat()
 
 /** Table layout for a step and chip: `{ columns, focused, mode, issueColumn }`. */
-export function columnsFor(step, view, { rows = [], extraLabels = [] } = {}) {
+export function columnsFor(step, view, { rows = [] } = {}) {
 	const base = (STEP_COLUMNS[step] || STEP_COLUMNS.wages).filter((item) => !Object.values(OPTIONAL).includes(item) || rows.some((row) => toNumber(row[item.key]) > 0))
-	const extras = step === "deductions" ? extraLabels.map((label, index) => column(`extra_${index + 1}`, label, { kind: "text" })) : []
 	const layout = VIEW_COLUMNS[view]
-	if (!layout) return { columns: [...base.slice(0, -1), ...extras, NET], focused: false, mode: true, issueColumn: true }
+	if (!layout) return { columns: base, focused: false, mode: true, issueColumn: true }
 	const find = (key) => base.find((item) => item.key === key) || ALL_COLUMNS.find((item) => item.key === key)
 	return { columns: layout.keys.map(find), focused: true, mode: Boolean(layout.mode), issueColumn: false, issueText: Boolean(layout.issues) }
 }
@@ -374,9 +383,9 @@ export function columnValue(row, item, profiles) {
 	return row[item.key]
 }
 
-/** PF and ESI need both UAN and ESIC on the Employee; an unloaded profile is not locked. */
+/** PF and ESI need both UAN and ESIC on the Employee; a profile loaded without those fields is not locked. */
 export function pfLockReason(profile) {
-	if (!profile || (profile.sd_uan && profile.sd_esic)) return ""
+	if (!profile || !("sd_uan" in profile) || !("sd_esic" in profile) || (profile.sd_uan && profile.sd_esic)) return ""
 	const missing = [!profile.sd_uan && "UAN", !profile.sd_esic && "ESIC"].filter(Boolean).join(" and ")
 	return `${missing} not set on the Employee, so no PF or ESI`
 }
@@ -394,6 +403,7 @@ export const ISSUE_TYPES = [
 	{ type: "Advance deduction more than balance", why: "The advance cut is more than what the employee still owes.", fields: ["advance"], target: "row" },
 	{ type: "From Pay Later more than balance", why: "The amount taken from pay later is more than the pay later balance.", fields: ["from_pay_later"], target: "row" },
 	{ type: "Default Salary Slip Method not set", why: "Every salary slip needs a method. Choose it for this payroll.", fields: ["method"], target: "row" },
+	{ type: "Net amount is 0 or less", why: "Deductions are more than the wages, so there is nothing to pay. Reduce a deduction or skip this employee.", fields: ["advance", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"], target: "row" },
 	{ type: "Already has salary slip", why: "This employee is already paid for these dates. Skip them at submit, so nobody is paid twice." },
 ]
 const BANK_LABELS = { "Bank Name": "bank_name", "Bank Account No": "bank_ac_no", "Bank Account Name": "sd_bank_account_name", "IFSC Code": "ifsc_code" }

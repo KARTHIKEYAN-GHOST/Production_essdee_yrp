@@ -84,7 +84,7 @@
 			</div>
 		</div>
 		<template #footer>
-			<span class="payroll-hint payroll-employee-dialog__message">{{ message }}</span>
+			<span class="payroll-hint payroll-employee-dialog__message" :class="{ 'payroll-employee-dialog__message--error': error }" :role="error ? 'alert' : undefined">{{ message }}</span>
 			<Button label="Cancel" severity="secondary" text :disabled="saving" @click="setVisible(false)" />
 			<Button label="Save" :severity="hasNextIssue ? 'secondary' : undefined" :outlined="hasNextIssue" icon="pi pi-check" :loading="saving && !savingNext" :disabled="!canSave || saving" @click="save(false)" />
 			<Button v-if="hasNextIssue" :label="canFix ? 'Save & next issue' : 'Next issue'" icon="pi pi-arrow-right" icon-pos="right" :loading="saving && savingNext" :disabled="saving" @click="save(true)" />
@@ -114,13 +114,16 @@ const props = defineProps({
 	/** "2 of 5" when stepping through issues. */
 	issuePosition: { type: String, default: "" },
 	hasNextIssue: { type: Boolean, default: false },
+	/** Why the last save failed; shown here because the page banner sits behind this dialog. */
+	error: { type: String, default: "" },
 })
 const emit = defineEmits(["update:visible", "save"])
 const OVERLAY_ROOM = 250
-const FIX_LABELS = { bank_name: "Bank name", bank_ac_no: "Account number", sd_bank_account_name: "Account holder name", ifsc_code: "IFSC", sd_staff_salary: "Staff salary per month", advance: "Advance", from_pay_later: "From pay later", method: "Salary slip method" }
+const FIX_LABELS = { bank_name: "Bank name", bank_ac_no: "Account number", sd_bank_account_name: "Account holder name", ifsc_code: "IFSC", sd_staff_salary: "Staff salary per month", advance: "Advance", from_pay_later: "From pay later", method: "Salary slip method",
+	canteen_amount: "Canteen", hostel_amount: "Hostel", other_deductions: "Other deductions", pf: "PF", esi: "ESI" }
 const PLACEHOLDERS = { bank_ac_no: "9 to 18 digits", ifsc_code: "e.g. SBIN0001234" }
 const MAX_LENGTH = { bank_ac_no: 18, ifsc_code: 11 }
-const MONEY_FIELDS = new Set(["sd_staff_salary", "advance", "from_pay_later"])
+const MONEY_FIELDS = new Set(["sd_staff_salary", "advance", "from_pay_later", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"])
 const EMPLOYEE_FIELDS = new Set(["bank_name", "bank_ac_no", "sd_bank_account_name", "ifsc_code", "sd_staff_salary", "sd_bank_account_status"])
 const CLOSED = ["Submitted", "Cancelled"]
 const selects = {}
@@ -164,12 +167,14 @@ const otherIssues = computed(() => (props.row?.issueList || []).filter((issue) =
 const rowFixValues = computed(() => Object.fromEntries(fixFields.value.filter((field) => !EMPLOYEE_FIELDS.has(field) && isFieldOpen(field)).map((field) => [field, fixDraft[field]])))
 const preview = computed(() => calculateRow({ ...(props.row || {}), ...draft, ...numbers(rowFixValues.value) }))
 const previewIssueList = computed(() => rowIssues(preview.value, true))
+/** Advance / From pay later checks read the Fix panel value when it shows that field, like `preview`. */
 const payErrors = computed(() => {
 	const row = props.row || {}
-	const before = calculateRow({ ...row, ...draft, advance: 0 })
+	const values = { ...draft, ...numbers(rowFixValues.value) }
+	const before = calculateRow({ ...row, ...values, advance: 0 })
 	return {
-		advance: isOpen("advance") ? fieldError("advance", draft.advance, { ...row, advance: 0, net_amount: before.net_amount }) : "",
-		from_pay_later: isOpen("from_pay_later") ? fieldError("from_pay_later", draft.from_pay_later, row) : "",
+		advance: isOpen("advance") ? fieldError("advance", values.advance, { ...row, advance: 0, net_amount: before.net_amount }) : "",
+		from_pay_later: isOpen("from_pay_later") ? fieldError("from_pay_later", values.from_pay_later, row) : "",
 	}
 })
 const errors = computed(() => Object.fromEntries(fixFields.value
@@ -184,6 +189,7 @@ const fixLockedNote = computed(() => {
 const canFix = computed(() => fixFields.value.some(isFieldOpen))
 const canSave = computed(() => (hasEditable.value || canFix.value) && !Object.values(payErrors.value).some(Boolean))
 const message = computed(() => {
+	if (props.error) return `Not saved: ${props.error}`
 	if (!hasEditable.value && !canFix.value) return `Read only · status is ${props.status}`
 	const error = Object.entries(payErrors.value).find(([, text]) => text)
 	return error ? `${error[0] === "advance" ? "Advance" : "From pay later"}: ${error[1]}` : ""
@@ -195,7 +201,7 @@ const migrantLabel = computed(() => {
 })
 const headerTags = computed(() => {
 	const row = props.row
-	const tags = [row.employment_type, props.branch || "All units", row.department].filter(Boolean).map((label) => ({ label }))
+	const tags = [row.employment_type, profile.value.branch || props.branch || "All units", row.department].filter(Boolean).map((label) => ({ label }))
 	tags.push(Number(row.pay_later) ? { label: "Pay later", tone: "later" } : { label: row.salary_mode || "No mode", tone: row.salary_mode === "Bank" ? "bank" : "cash" })
 	if (toNumber(row.hostel_amount) > 0 || Number(profile.value.hostel)) tags.push({ label: "Hostel", tone: "accent" })
 	if (Number(row.canteen) || Number(profile.value.canteen)) tags.push({ label: "Canteen", tone: "accent" })
@@ -211,8 +217,8 @@ const profileSections = computed(() => {
 		["Bank account", ...bankStatus(row)],
 		["Advance balance", formatMoney(row.advance_balance), toNumber(row.advance_balance) ? "" : "dim"],
 		["Pay later balance", formatMoney(row.pay_later_balance), toNumber(row.pay_later_balance) ? "" : "dim"],
-		["UAN", value(profile.value.sd_uan, "No"), profile.value.sd_uan ? "" : "dim"],
-		["ESIC", value(profile.value.sd_esic, "No"), profile.value.sd_esic ? "" : "dim"],
+		["UAN", value(profile.value.sd_uan, "sd_uan" in profile.value ? "No" : "—"), profile.value.sd_uan ? "" : "dim"],
+		["ESIC", value(profile.value.sd_esic, "sd_esic" in profile.value ? "No" : "—"), profile.value.sd_esic ? "" : "dim"],
 		["Minimum wages", profile.value.sd_minimum_wages ? `${formatMoney(profile.value.sd_minimum_wages)} / day` : "—", profile.value.sd_minimum_wages ? "" : "dim"],
 		["Shift rate", formatMoney(row.shift_rate)],
 		["Salary slip method", value(row.method, "Not set"), row.method ? "" : "bad"],
@@ -221,7 +227,7 @@ const profileSections = computed(() => {
 	return [
 		{ title: "Employment", items: [
 			["Employee ID", row.employee], ["Name", value(row.employee_name)], ["Department", value(row.department)],
-			["Designation", value(profile.value.designation)], ["Employment type", value(row.employment_type)], ["Unit", props.branch || "All units"],
+			["Designation", value(profile.value.designation)], ["Employment type", value(row.employment_type)], ["Unit", profile.value.branch || props.branch || "All units"],
 			["Date of joining", formatDisplayDate(profile.value.date_of_joining)], ["Mobile", value(profile.value.cell_number)], ["Worker", migrantLabel.value],
 		] },
 		{ title: "Pay & statutory", items: pay },
@@ -235,7 +241,7 @@ const profileSections = computed(() => {
 const attendance = computed(() => {
 	const row = props.row
 	return [
-		["General", toNumber(row.payable_days)], ["Other shifts", Number((toNumber(row.shift_count) - toNumber(row.payable_days)).toFixed(2))],
+		["General", toNumber(row.payable_days)], ["OT shifts", Number((toNumber(row.shift_count) - toNumber(row.payable_days)).toFixed(2))],
 		["Total shifts", toNumber(row.shift_count)], ["Rate", formatMoney(row.shift_rate)], ["Shift amount", formatMoney(row.shift_amount)],
 		["Piece amount", formatMoney(row.piece_amount)], ["Salary", formatMoney(row.salary_amount)],
 	]
@@ -252,6 +258,8 @@ function bankStatus(row) {
 
 function isOpen(field) {
 	if (field === "via_cash" && !hasViaCash(props.row || {})) return false
+	// Same rule as the table: no canteen is cut unless Canteen is ticked, so the amount stays closed.
+	if (field === "canteen_amount" && !Number(draft.canteen ?? props.row?.canteen)) return false
 	if ((field === "pf" || field === "esi") && pfLockReason(props.profiles.get(props.row?.employee))) return false
 	return canEdit(props.status, field, props.editContext)
 }
@@ -342,7 +350,7 @@ function resetFixDraft() {
 	Object.keys(touched).forEach((key) => delete touched[key])
 	showAllErrors.value = false
 	for (const field of EMPLOYEE_FIELDS) fixDraft[field] = savedEmployeeValue(field) ?? ""
-	for (const field of ["advance", "from_pay_later", "method"]) fixDraft[field] = props.row[field] ?? ""
+	for (const field of ["advance", "from_pay_later", "method", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"]) fixDraft[field] = props.row[field] ?? ""
 	if (fixDraft.sd_bank_account_status !== "Approved") fixDraft.sd_bank_account_status = "Pending Approval"
 }
 
@@ -360,4 +368,5 @@ watch(activeIssue, () => { showAllErrors.value = false })
 
 <style scoped>
 .payroll-employee-dialog__message { margin-right: auto; }
+.payroll-employee-dialog__message--error { color: var(--erp-danger); font-weight: 600; }
 </style>

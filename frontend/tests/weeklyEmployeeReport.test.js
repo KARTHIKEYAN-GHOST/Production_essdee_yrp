@@ -5,9 +5,9 @@ import {
 	reportRequestFilters, startFormFromFilters, validatePeriod, validateReportFilters,
 } from "../src/departments/hr/payroll/weeklyReport.js"
 
-test("default filters cover the last week in the Summarized view for active employees", () => {
+test("default filters cover the last 7 days in the Summarized view for active employees", () => {
 	const filters = defaultReportFilters("2026-12-03")
-	assert.equal(filters.from_date, "2026-11-26")
+	assert.equal(filters.from_date, "2026-11-27")
 	assert.equal(filters.to_date, "2026-12-03")
 	assert.equal(filters.select, "Summarized Report")
 	assert.equal(filters.status, "Active")
@@ -19,7 +19,7 @@ test("default filters cover the last week in the Summarized view for active empl
 test("request filters drop empty values and keep Day Wise checks only for Day Wise", () => {
 	const filters = { ...defaultReportFilters("2026-12-10"), company: "Essdee", status: "" }
 	const summarized = reportRequestFilters(filters)
-	assert.deepEqual(summarized, { from_date: "2026-12-03", to_date: "2026-12-10", company: "Essdee", select: "Summarized Report" })
+	assert.deepEqual(summarized, { from_date: "2026-12-04", to_date: "2026-12-10", company: "Essdee", select: "Summarized Report" })
 	const dayWise = reportRequestFilters({ ...filters, select: "Day Wise Report" })
 	assert.equal(dayWise.show_in_out, 1)
 	assert.equal(dayWise.show_time_logs, 0)

@@ -46,7 +46,7 @@ test("createPayrollProcess sends report filters and returns the new name", async
 	await withFetch(() => ({ payload: { message: "SD-PP-2026-00019" } }), async (requests) => {
 		assert.equal(await createPayrollProcess({ company: "Essdee", branch: "", fromDate: "f", toDate: "t" }), "SD-PP-2026-00019")
 		assert.equal(requests[0].url, `/api/method/${PROCESS}.create_from_report`)
-		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null }, added_columns: [] })
+		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null } })
 	})
 })
 
@@ -73,16 +73,11 @@ test("process actions go through run_doc_method and reject unknown methods", asy
 	})
 })
 
-test("submitPayrollProcess saves the submit options only when they changed", async () => {
-	await withFetch(({ method }) => ({ payload: method === "PUT" ? { data: { name: "P", modified: "m2" } } : { message: { name: "P", docstatus: 1 } } }), async (requests) => {
-		await submitPayrollProcess({ name: "P", modified: "m1", slips_as_draft: 1 }, { slipsAsDraft: true })
+test("submitPayrollProcess sets the options and submits in one request", async () => {
+	await withFetch(() => ({ payload: { message: null } }), async (requests) => {
+		await submitPayrollProcess("P", { slipsAsDraft: true, skipIssues: true })
 		assert.equal(requests.length, 1)
-		assert.deepEqual(requests[0].body, { doctype: "SD Payroll Process", name: "P", modified: "m1" })
-		await submitPayrollProcess({ name: "P", modified: "m1", slips_as_draft: 1 }, { slipsAsDraft: false })
-		assert.deepEqual(requests[1].body, { modified: "m1", slips_as_draft: 0, skip_issue_rows: 0 })
-		assert.deepEqual(requests[2].body, { doctype: "SD Payroll Process", name: "P", modified: "m2" })
-		await submitPayrollProcess({ name: "P", modified: "m1" }, { slipsAsDraft: false, skipIssues: true })
-		assert.deepEqual(requests[3].body, { modified: "m1", slips_as_draft: 0, skip_issue_rows: 1 })
+		assert.deepEqual(requests[0].body, { dt: "SD Payroll Process", dn: "P", method: "submit_with_options", args: { slips_as_draft: 1, skip_issue_rows: 1 } })
 	})
 })
 

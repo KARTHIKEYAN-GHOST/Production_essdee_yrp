@@ -19,7 +19,7 @@
 						<RouterLink v-for="process in recent" :key="process.name" class="payroll-report__recent-item" :to="{ name: 'hr-payroll-process-doc', params: { processId: process.name } }">
 							<span class="payroll-report__recent-name"><strong>{{ process.name }}</strong><Tag :value="process.status" :severity="STATUS_SEVERITY[process.status] || 'secondary'" /></span>
 							<span>{{ formatDate(process.from_date) }} → {{ formatDate(process.to_date) }} · {{ process.branch || "All units" }}</span>
-							<span class="payroll-report__muted">{{ process.total_employees || 0 }} employees · ₹{{ number(process.total_net) }}</span>
+							<span class="payroll-report__muted">{{ process.total_employees || 0 }} employees · {{ formatMoney(process.total_net) }}</span>
 						</RouterLink>
 					</div>
 				</section>
@@ -72,7 +72,8 @@ import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vu
 import InlinePageNavigation from "../../../components/navigation/InlinePageNavigation.vue"
 import ReportFilterRow from "../../../components/reports/ReportFilterRow.vue"
 import ReportShell from "../../../components/reports/ReportShell.vue"
-import { formatDate, number } from "../../../components/reports/reportUtils.js"
+import { formatDate } from "../../../components/reports/reportUtils.js"
+import { formatMoney } from "./payrollRules.js"
 import { cellAlign, cellTypeClass } from "../../../composables/reportColumns.js"
 import { useIncrementalRows } from "../../../composables/useIncrementalRows.js"
 import { useInlineFilters } from "../../../composables/useInlineFilters.js"
@@ -200,5 +201,9 @@ function openCalendarBelow(event) {
 .payroll-report__table td.report-cell--text { white-space: pre-line; }
 @media (max-width: 640px) {
 	.payroll-report__header { align-items: stretch; flex-direction: column; }
+}
+/* Half a phone row is too narrow for DD-MM-YYYY next to the calendar button. */
+@media (max-width: 480px) {
+	.payroll-report :deep(.report-filter-grid > .erp-date-time-field) { grid-column: 1 / -1; }
 }
 </style>
