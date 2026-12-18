@@ -12,6 +12,7 @@
 			<template #actions>
 				<Button v-if="permissions.can_write" :label="`Close Selected (${selectedNames.length})`" icon="pi pi-lock" :disabled="!selectedNames.length || loading || busy" @click="openCloseDialog(selectedNames)" />
 			</template>
+			<Message v-if="backgroundNotice" severity="info" closable class="bulk-close-notice" @close="backgroundNotice = ''">{{ backgroundNotice }}</Message>
 			<div class="finishing-scroll bulk-close-scroll" role="region" aria-label="Open Work Orders" tabindex="0">
 				<table class="finishing-table report-table">
 					<thead><tr>
@@ -50,7 +51,7 @@
 		</Dialog>
 		<Dialog v-model:visible="closeVisible" modal header="Close Selected Work Orders" :breakpoints="{ '640px': '95vw' }" class="erp-dialog--sm" :closable="!busy" :dismissable-mask="false">
 			<div class="bulk-close-details">
-				<p>{{ closeNames.join(', ') }}</p>
+				<p>{{ closeSelectionPreview }}</p>
 				<label class="common-field"><span class="erp-field-label">Close Reason</span><Select v-model="closeValues.close_reason" :options="CLOSE_REASONS" aria-label="Close Reason" :disabled="busy" fluid /></label>
 				<label v-if="closeValues.close_reason === 'Others'" class="common-field"><span class="erp-field-label">Other Reason *</span><InputText v-model="closeValues.close_other_reason" aria-label="Other Reason" required :disabled="busy" /></label>
 				<label class="common-field"><span class="erp-field-label">Remarks</span><Textarea v-model="closeValues.close_remarks" aria-label="Remarks" :disabled="busy" rows="3" /></label>
@@ -58,7 +59,7 @@
 			</div>
 			<template #footer><Button label="Cancel" text severity="secondary" :disabled="busy" @click="closeVisible = false" /><Button label="Review and confirm" :disabled="Boolean(reasonHint) || busy" @click="requestConfirmation" /></template>
 		</Dialog>
-		<DocumentConfirmationDialog v-model:visible="confirmVisible" title="Confirm Work Order close" :message="`Close ${closeNames.join(', ')} now? Leftover stock is written off; no Close Request is created.`" confirm-label="Close Selected" cancel-label="Keep reviewing" :busy="busy" @confirm="confirmClose" />
+		<DocumentConfirmationDialog v-model:visible="confirmVisible" title="Confirm Work Order close" :message="`Close ${closeNames.length === 1 ? closeNames[0] : `${closeNames.length} Work Orders`} in the background? Leftover stock is written off; no Close Request is created.`" confirm-label="Close Selected" cancel-label="Keep reviewing" :busy="busy" @confirm="confirmClose" />
 		<DocumentErrorDialog :message="actionError" @dismiss="actionError = ''" />
 		<Dialog v-model:visible="outcomeVisible" modal header="Bulk Close Result" :breakpoints="{ '640px': '95vw' }" class="erp-dialog--md">
 			<div v-if="outcome" class="bulk-close-details" role="alert">
@@ -72,7 +73,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { RouterLink } from "vue-router"
 import Button from "primevue/button"
 import Dialog from "primevue/dialog"
@@ -83,6 +84,7 @@ import Skeleton from "primevue/skeleton"
 import Textarea from "primevue/textarea"
 import { useToast } from "primevue/usetoast"
 import { getOpenWorkOrders, getWorkOrderCloseDetails, closeWorkOrders } from "../../../api/planning.js"
+import { onRealtime } from "../../../api/realtime.js"
 import DateField from "../../../components/common/DateField.vue"
 import LinkField from "../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
@@ -94,7 +96,7 @@ import { useInlineFilters } from "../../../composables/useInlineFilters.js"
 import { formatDatesInText, formatDisplayDate } from "../../../utils/dateFormat.js"
 import AsyncLinkMultiSelect from "../../cutting/reports/AsyncLinkMultiSelect.vue"
 import WorkOrderItemMatrix from "../../fabric-store/WorkOrderItemMatrix.vue"
-import { CLOSE_REASONS, bulkCloseFilterHint, bulkCloseOutcome, closeReasonHint, pendingSummary, sortedWorkOrders } from "./workOrderBulkClose.js"
+import { BULK_CLOSE_DONE_EVENT, CLOSE_REASONS, bulkCloseFilterHint, bulkCloseJobOutcome, bulkCloseOutcome, closeReasonHint, pendingSummary, sortedWorkOrders } from "./workOrderBulkClose.js"
 
 const props = defineProps({ permissions: { type: Object, default: () => ({}) } })
 const toast = useToast()
@@ -124,6 +126,7 @@ const generated = ref(false)
 const loadError = ref("")
 const busy = ref(false)
 const actionError = ref("")
+const backgroundNotice = ref("")
 const outcome = ref(null)
 const outcomeVisible = ref(false)
 const detailsVisible = ref(false)
@@ -135,10 +138,15 @@ const pendingGroups = computed(() => pendingSummary(details.value?.summary?.item
 const closeVisible = ref(false)
 const confirmVisible = ref(false)
 const closeNames = ref([])
+const closeSelectionPreview = computed(() => {
+	if (closeNames.value.length <= 10) return closeNames.value.join(", ")
+	return `${closeNames.value.slice(0, 10).join(", ")} and ${closeNames.value.length - 10} more`
+})
 const closeValues = reactive({ close_reason: "", close_other_reason: "", close_remarks: "" })
 const reasonHint = computed(() => closeReasonHint(closeValues))
 let listRequest = 0
 let detailRequest = 0
+let stopRealtime = null
 
 watch(filters, () => {
 	++listRequest
@@ -211,12 +219,18 @@ async function confirmClose() {
 	actionError.value = ""
 	try {
 		const response = await closeWorkOrders([...closeNames.value], { ...closeValues, close_other_reason: closeValues.close_reason === "Others" ? closeValues.close_other_reason.trim() : "" })
-		const result = bulkCloseOutcome(response.results || [], response.failed || [])
-		if (result.failed.length) {
-			outcome.value = result
-			outcomeVisible.value = true
+		if (response?.queued) {
+			const message = response.message || `Closing ${closeNames.value.length} Work Orders in the background.`
+			backgroundNotice.value = message
+			toast.add({ severity: "info", summary: "Bulk Close", detail: message, life: 8000 })
 		} else {
-			toast.add({ severity: "success", summary: "Bulk Close", detail: result.summary, life: 8000 })
+			const result = bulkCloseOutcome(response.results || [], response.failed || [])
+			if (result.failed.length) {
+				outcome.value = result
+				outcomeVisible.value = true
+			} else {
+				toast.add({ severity: "success", summary: "Bulk Close", detail: result.summary, life: 8000 })
+			}
 		}
 		closeVisible.value = false
 		confirmVisible.value = false
@@ -231,11 +245,26 @@ async function confirmClose() {
 	await loadWorkOrders()
 }
 
-onBeforeUnmount(() => { ++listRequest; ++detailRequest })
+function handleBulkCloseDone(payload) {
+	if (payload?.action && payload.action !== "close") return
+	backgroundNotice.value = ""
+	const result = bulkCloseJobOutcome(payload)
+	if (result.failed.length) {
+		outcome.value = result
+		outcomeVisible.value = true
+	} else {
+		toast.add({ severity: "success", summary: "Bulk Close", detail: result.summary, life: 8000 })
+	}
+	if (filters.supplier && !filterHint.value && !busy.value) loadWorkOrders()
+}
+
+onMounted(() => { stopRealtime = onRealtime(BULK_CLOSE_DONE_EVENT, handleBulkCloseDone) })
+onBeforeUnmount(() => { ++listRequest; ++detailRequest; stopRealtime?.(); stopRealtime = null })
 </script>
 
 <style scoped>
 .bulk-close-scroll { max-height: 70vh; }
+.bulk-close-notice { margin-bottom: var(--erp-space-3); }
 .finishing-table td.bulk-close-id { white-space: nowrap; }
 .bulk-close-details { display: grid; min-width: 0; gap: var(--erp-space-3); }
 .bulk-close-details :is(h3, h4, p) { margin: 0; }
