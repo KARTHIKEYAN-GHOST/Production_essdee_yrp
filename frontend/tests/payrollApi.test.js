@@ -30,15 +30,17 @@ test("runWeeklyEmployeeReport posts the report run and normalises columns and re
 	})
 })
 
-test("findExistingProcess mirrors validate_duplicate filters", async () => {
-	await withFetch(() => ({ payload: { data: [{ name: "SD-PP-1", status: "Draft", docstatus: 0 }] } }), async (requests) => {
-		const found = await findExistingProcess({ company: "Essdee", fromDate: "2026-12-04", toDate: "2026-12-10" })
-		assert.equal(found.name, "SD-PP-1")
+test("findExistingProcess finds overlapping processes of the same unit or all units", async () => {
+	const data = [{ name: "SD-PP-U2", branch: "Unit - 2" }, { name: "SD-PP-U1", branch: "Unit - 1" }]
+	await withFetch(() => ({ payload: { data } }), async (requests) => {
+		assert.equal((await findExistingProcess({ company: "Essdee", branch: "Unit - 1", fromDate: "2026-12-04", toDate: "2026-12-10" })).name, "SD-PP-U1")
 		const filters = JSON.parse(new URL(requests[0].url, "http://x").searchParams.get("filters"))
-		assert.deepEqual(filters.at(-1), ["branch", "is", "not set"])
-		assert.deepEqual(filters[3], ["docstatus", "<", 2])
-		await findExistingProcess({ company: "Essdee", branch: "Unit - 1", fromDate: "a", toDate: "b" })
-		assert.deepEqual(JSON.parse(new URL(requests[1].url, "http://x").searchParams.get("filters")).at(-1), ["branch", "=", "Unit - 1"])
+		assert.deepEqual(filters.slice(1), [["from_date", "<=", "2026-12-10"], ["to_date", ">=", "2026-12-04"], ["docstatus", "<", 2]])
+		assert.equal((await findExistingProcess({ company: "Essdee", fromDate: "a", toDate: "b" })).name, "SD-PP-U2", "all units clashes with any unit")
+		assert.equal(await findExistingProcess({ company: "Essdee", branch: "Unit - 3", fromDate: "a", toDate: "b" }), null)
+	})
+	await withFetch(() => ({ payload: { data: [{ name: "SD-PP-ALL", branch: null }] } }), async () => {
+		assert.equal((await findExistingProcess({ company: "Essdee", branch: "Unit - 3", fromDate: "a", toDate: "b" })).name, "SD-PP-ALL")
 	})
 })
 

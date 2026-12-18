@@ -21,7 +21,7 @@
 			<small v-if="form.employmentType" class="payroll-start-dialog__note">A Payroll Process covers every employment type of the unit (same as Desk). It uses company, branch, employment status and dates.</small>
 			<Message v-if="validationError" severity="error" :closable="false">{{ validationError }}</Message>
 			<Message v-if="existing" severity="warn" :closable="false">
-				<span>Payroll Process {{ existing.name }} already exists ({{ existing.status }}).</span>
+				<span>Payroll Process {{ existing.name }} ({{ existing.branch || "all units" }}, {{ formatDate(existing.from_date) }} → {{ formatDate(existing.to_date) }}, {{ existing.status }}) already covers these dates.</span>
 				<Button label="Open" icon="pi pi-external-link" size="small" text @click="openProcess(existing.name)" />
 			</Message>
 			<Message v-if="serverError" severity="error" :closable="false">

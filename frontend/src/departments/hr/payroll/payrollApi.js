@@ -26,20 +26,19 @@ export async function runWeeklyEmployeeReport(filters) {
 	return { columns: message?.columns || [], rows: message?.result || [] }
 }
 
-/** Mirrors the server's validate_duplicate. */
+/** Mirrors the server's validate_duplicate: any open or submitted process sharing a day, same unit or all units. */
 export async function findExistingProcess({ company, branch, fromDate, toDate }) {
 	const rows = await getList(PAYROLL_DOCTYPE, {
-		fields: ["name", "status", "docstatus"],
+		fields: ["name", "status", "docstatus", "branch", "from_date", "to_date"],
 		filters: [
 			["company", "=", company],
-			["from_date", "=", fromDate],
-			["to_date", "=", toDate],
+			["from_date", "<=", toDate],
+			["to_date", ">=", fromDate],
 			["docstatus", "<", 2],
-			branch ? ["branch", "=", branch] : ["branch", "is", "not set"],
 		],
-		pageLength: 1,
+		pageLength: 0,
 	})
-	return rows[0] || null
+	return rows.find((row) => !branch || !row.branch || row.branch === branch) || null
 }
 
 export function createPayrollProcess({ company, branch, fromDate, toDate, employeeStatus = "" }) {
