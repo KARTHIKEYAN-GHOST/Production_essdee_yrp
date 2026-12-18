@@ -279,11 +279,11 @@
 				</div>
 				<div class="ie-modal__body">
 					<p style="margin:0;font-size:13.5px;color:var(--erp-text-secondary);line-height:1.5;">
-						This will copy the previous day's Sewing Line assignments for <strong>{{ selectedSupplier }}</strong> onto <strong>{{ selectedDate }}</strong>.
+						This will copy the previous day's Sewing Line assignments for <strong>{{ selectedSupplier }}</strong> onto <strong>{{ fmtDate(selectedDate) }}</strong>.
 					</p>
 					<div v-if="allocatedUniqueCount > 0" class="ie-alert ie-alert--warn">
 						<span>
-							<strong>Warning:</strong> {{ allocatedUniqueCount }} worker(s)<span v-if="transfers.length"> and {{ transfers.length }} mid-day transfer(s)</span> are already allocated on {{ selectedDate }}. Continuing will overwrite them.
+							<strong>Warning:</strong> {{ allocatedUniqueCount }} worker(s)<span v-if="transfers.length"> and {{ transfers.length }} mid-day transfer(s)</span> are already allocated on {{ fmtDate(selectedDate) }}. Continuing will overwrite them.
 						</span>
 					</div>
 				</div>
@@ -438,6 +438,12 @@ function groupByRole(rows) {
 	return order.filter((g) => buckets[g.role].length).map((g) => ({ ...g, rows: buckets[g.role] }))
 }
 
+function fmtDate(v) {
+	if (!v) return "-"
+	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
+	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+}
+
 function showToast(msg) {
 	toast.value = msg
 	setTimeout(() => {
@@ -557,7 +563,7 @@ async function saveBoard() {
 		board.value = res
 		segments.value = (res?.allocations || []).map((a) => ({ ...a }))
 		dirty.value = false
-		showToast(`Saved allocation for ${selectedDate.value}`)
+		showToast(`Saved allocation for ${fmtDate(selectedDate.value)}`)
 	} catch (e) {
 		errorMsg.value = e?.message || "Save failed"
 	} finally {

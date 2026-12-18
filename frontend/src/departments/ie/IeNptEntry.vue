@@ -139,7 +139,7 @@
 							<td colspan="14" class="ie-empty">No NPT logs found for current filter.</td>
 						</tr>
 						<tr v-for="l in filteredLogs" :key="l.name">
-							<td>{{ l.npt_date }}</td>
+							<td style="white-space:nowrap;">{{ fmtDate(l.npt_date) }}</td>
 							<td><strong>{{ l.work_station }}</strong></td>
 							<td>{{ l.lot || '-' }}</td>
 							<td>{{ l.issue }}</td>
@@ -247,6 +247,12 @@ const filteredLogs = computed(() =>
 	})
 )
 const totalLostValue = computed(() => filteredLogs.value.reduce((s, l) => s + Number(l.lost_value || 0), 0))
+
+function fmtDate(v) {
+	if (!v) return "-"
+	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
+	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+}
 
 function showToast(msg) {
 	toast.value = msg

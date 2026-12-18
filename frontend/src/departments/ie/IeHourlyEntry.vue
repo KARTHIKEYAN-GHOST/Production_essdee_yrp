@@ -416,10 +416,16 @@ function blankChkForm() {
 const opForm = ref(blankOpForm())
 const chkForm = ref(blankChkForm())
 
+function fmtDate(v) {
+	if (!v) return "-"
+	const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)
+	return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v)
+}
+
 const hourlyEntryOptions = computed(() =>
 	hourlyList.value.map((h) => ({
 		value: h.name,
-		label: `${h.entry_date} · ${h.work_station} · ${h.lot || h.item || h.name}`,
+		label: `${fmtDate(h.entry_date)} · ${h.work_station} · ${h.lot || h.item || h.name}`,
 	}))
 )
 
