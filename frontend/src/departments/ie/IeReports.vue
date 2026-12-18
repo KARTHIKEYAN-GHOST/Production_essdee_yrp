@@ -30,10 +30,10 @@
 				<!-- Filter Bar (Standard DateField, LinkField & Searchable Select) -->
 		<div class="ie-toolbar">
 			<div class="ie-field" style="min-width:165px;">
-				<DateField v-model="filters.from_date" label="From Date" @update:model-value="loadReport" />
+				<DateField v-model="filters.from_date" label="From Date" @update:model-value="activePreset = ''; loadReport()" />
 			</div>
 			<div class="ie-field" style="min-width:165px;">
-				<DateField v-model="filters.to_date" label="To Date" @update:model-value="loadReport" />
+				<DateField v-model="filters.to_date" label="To Date" @update:model-value="activePreset = ''; loadReport()" />
 			</div>
 			<div class="ie-field" style="min-width:205px;">
 				<LinkField
@@ -112,7 +112,30 @@
 		<div v-if="errorMsg" class="ie-alert ie-alert--danger">{{ errorMsg }}</div>
 		<div v-if="loading" class="ie-empty">Computing {{ currentTabMeta.label }}...</div>
 
-		<!-- Traffic-Light Color Legend (At-a-Glance Status Guide) -->
+		<!-- Quick Date Presets + Traffic-Light Legend -->
+		<div class="ie-preset-bar">
+			<div class="ie-preset-group">
+				<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--erp-text-muted);margin-right:2px;">Period:</span>
+				<button
+					v-for="p in DATE_PRESETS"
+					:key="p.key"
+					type="button"
+					class="ie-preset-btn"
+					:class="{ 'ie-preset-btn--active': activePreset === p.key }"
+					@click="applyDatePreset(p.key)"
+				>
+					{{ p.label }}
+				</button>
+			</div>
+			<div v-if="!loading && data && activeKey === 'daily_cadre'" class="ie-preset-group">
+				<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--erp-text-muted);margin-right:2px;">Status:</span>
+				<button type="button" class="ie-preset-btn" :class="{ 'ie-preset-btn--active': statusFilter === 'all' }" @click="statusFilter = 'all'">All ({{ data.rows.length }})</button>
+				<button type="button" class="ie-preset-btn ie-preset-btn--good" :class="{ 'ie-preset-btn--active': statusFilter === 'good' }" @click="statusFilter = 'good'">On Target ({{ dailyStatusCounts.good }})</button>
+				<button type="button" class="ie-preset-btn ie-preset-btn--warn" :class="{ 'ie-preset-btn--active': statusFilter === 'warn' }" @click="statusFilter = 'warn'">Watch ({{ dailyStatusCounts.warn }})</button>
+				<button type="button" class="ie-preset-btn ie-preset-btn--bad" :class="{ 'ie-preset-btn--active': statusFilter === 'bad' }" @click="statusFilter = 'bad'">Action ({{ dailyStatusCounts.bad }})</button>
+			</div>
+		</div>
+
 		<div v-if="!loading && data" class="ie-legend">
 			<span class="ie-legend__item"><span class="ie-dot ie-dot--good"></span> On Target / Profit (Eff &ge; 65% · NPT &le; 1% · AQL &ge; 95%)</span>
 			<span class="ie-legend__item"><span class="ie-dot ie-dot--warn"></span> Watch (Eff 50–64% · NPT 1–2.5% · AQL 90–94%)</span>
@@ -168,6 +191,9 @@
 				</div>
 			</div>
 
+			<!-- Visual Trend & Health Charts -->
+			<IeReportVisuals report-key="daily_cadre" :data="data" />
+
 			<!-- HR Action Alert Strip -->
 			<div v-if="data.zero_rate_exceptions.length || data.absent_exceptions.length" class="ie-alert ie-alert--warn">
 				<div>
@@ -179,7 +205,7 @@
 
 			<div class="ie-panel">
 				<div class="ie-panel__head">
-					<h2>Daily Sewing Cadre Breakdown ({{ data.rows.length }} rows)</h2>
+					<h2>Daily Sewing Cadre Breakdown ({{ filteredDailyRows.length }} rows)</h2>
 				</div>
 				<div class="ie-table-scroll">
 					<table class="ie-table">
@@ -203,7 +229,7 @@
 							</tr>
 						</thead>
 						<tbody>
-							<tr v-for="(r, i) in data.rows" :key="i" :class="cadreRowCls(r)">
+							<tr v-for="(r, i) in filteredDailyRows" :key="i" :class="cadreRowCls(r)">
 								<td style="white-space:nowrap;">{{ fmtDate(r.date) }}</td>
 								<td><strong>{{ r.work_station }}</strong></td>
 								<td>{{ r.supervisor || '-' }}</td>
@@ -230,6 +256,25 @@
 								</td>
 							</tr>
 						</tbody>
+						<tfoot v-if="filteredDailyRows.length">
+							<tr>
+								<td colspan="5">Grand Total ({{ filteredDailyRows.length }} rows)</td>
+								<td class="num">{{ data.summary.rated_mandays }} / {{ data.summary.zero_rate_mandays }}</td>
+								<td class="num">{{ fmtInt(data.summary.total_output) }}</td>
+								<td class="num">-</td>
+								<td class="num">{{ data.summary.gross_eff_percent }}%</td>
+								<td class="num">{{ data.summary.npt_percent }}%</td>
+								<td class="num">{{ data.summary.net_eff_percent }}%</td>
+								<td class="num">{{ fmtCur(data.summary.total_wages) }}</td>
+								<td class="num">₹{{ data.summary.cost_per_pc_with_oh }}</td>
+								<td class="num">₹{{ data.summary.avg_budget_per_pc }}</td>
+								<td class="num">
+									<span class="ie-pnl-chip" :class="data.summary.total_pnl >= 0 ? 'ie-pnl-chip--pos' : 'ie-pnl-chip--neg'">
+										{{ fmtSignedCur(data.summary.total_pnl) }}
+									</span>
+								</td>
+							</tr>
+						</tfoot>
 					</table>
 				</div>
 			</div>
@@ -322,6 +367,8 @@
 					<div class="ie-kpi__sub">Prev Week {{ fmtSignedCur(data.prev_summary.pnl) }}</div>
 				</div>
 			</div>
+
+			<IeReportVisuals report-key="weekly_dashboard" :data="data" />
 
 			<div class="ie-panel">
 				<div class="ie-panel__head"><h2>Week-over-Week by Sewing Line</h2></div>
@@ -425,6 +472,7 @@
 					<div class="ie-kpi__value">{{ fmtSignedCur(data.summary.total_pnl) }}</div>
 				</div>
 			</div>
+			<IeReportVisuals report-key="wo_target_vs_actual" :data="data" />
 			<div class="ie-panel">
 				<div class="ie-panel__head"><h2>Stitching Work Order Target vs Actual</h2></div>
 				<div class="ie-table-scroll">
@@ -528,6 +576,7 @@
 
 		<!-- ==================== 5. ARTICLE & MONTH COST ANALYSIS ==================== -->
 		<template v-else-if="!loading && data && activeKey === 'article_cost_analysis'">
+			<IeReportVisuals report-key="article_cost_analysis" :data="data" />
 			<div class="ie-panel">
 				<div class="ie-panel__head"><h2>Article × Month Cost Analysis (Wages, OH &amp; Budget Variance)</h2></div>
 				<div class="ie-table-scroll">
@@ -594,6 +643,8 @@
 					<div class="ie-kpi__sub">Avg Repair Time: {{ data.summary.mechanic_avg_repair }} min</div>
 				</div>
 			</div>
+
+			<IeReportVisuals report-key="npt_analytics" :data="data" />
 
 			<div class="ie-two-col">
 				<div class="ie-panel">
@@ -691,6 +742,7 @@
 				</div>
 				<div class="ie-kpi"><div class="ie-kpi__label">Earned / Avail Mins</div><div class="ie-kpi__value">{{ fmtInt(data.summary.total_earned_mins) }} / {{ fmtInt(data.summary.total_avail_mins) }}</div></div>
 			</div>
+			<IeReportVisuals report-key="hourly_production" :data="data" />
 			<div class="ie-panel">
 				<div class="ie-panel__head"><h2>Hourly Line Production (H1 – H{{ data.max_hours }})</h2></div>
 				<div class="ie-table-scroll">
@@ -738,6 +790,8 @@
 					<div class="ie-kpi__value">{{ data.summary.avg_eff }}%</div>
 				</div>
 			</div>
+
+			<IeReportVisuals report-key="operator_performance" :data="data" />
 
 			<div class="ie-panel">
 				<div class="ie-panel__head"><h2>Employee-Wise Operator Efficiency Ranking</h2></div>
@@ -830,6 +884,7 @@
 					<div class="ie-kpi__value">{{ data.summary.avg_aql_quality }}%</div>
 				</div>
 			</div>
+			<IeReportVisuals report-key="checker_performance" :data="data" />
 			<div class="ie-panel">
 				<div class="ie-panel__head"><h2>Checker-Wise Efficiency &amp; AQL Audit Performance</h2></div>
 				<div class="ie-table-scroll">
@@ -869,6 +924,7 @@
 
 		<!-- ==================== 10. WORKSTATION / UNIT SUMMARY & HR-VS-IE AUDIT ==================== -->
 		<template v-else-if="!loading && data && activeKey === 'workstation_unit_audit'">
+			<IeReportVisuals report-key="workstation_unit_audit" :data="data" />
 			<div class="ie-two-col">
 				<div class="ie-panel">
 					<div class="ie-panel__head"><h2>Unit-Wise Sewing Rollup</h2></div>
@@ -966,8 +1022,17 @@ import LinkField from "../../components/common/LinkField.vue"
 import InlinePageNavigation from "../../components/navigation/InlinePageNavigation.vue"
 import ReportWorkspace from "../../components/reports/ReportWorkspace.vue"
 import { chooseReport, readRememberedReport } from "../../components/reports/reportWorkspace.js"
+import IeReportVisuals from "./IeReportVisuals.vue"
 import IeSearchSelect from "./IeSearchSelect.vue"
 import IeWorkspaceShell from "./IeWorkspaceShell.vue"
+
+const DATE_PRESETS = [
+	{ key: "today", label: "Today" },
+	{ key: "7d", label: "Last 7 Days" },
+	{ key: "14d", label: "Last 14 Days" },
+	{ key: "month", label: "This Month" },
+	{ key: "30d", label: "Last 30 Days" },
+]
 
 const SOURCE_OPTIONS = [
 	{ value: "auto", label: "Auto (IE → HR)" },
@@ -995,9 +1060,53 @@ const refs = ref({ suppliers: [], workstations: [], items: [] })
 const loading = ref(false)
 const errorMsg = ref("")
 const data = ref(null)
+const activePreset = ref("30d")
+const statusFilter = ref("all")
 
 const today = new Date()
 const thirtyAgo = new Date(today.getTime() - 30 * 86400000)
+
+function toIsoDate(d) {
+	return d.toISOString().slice(0, 10)
+}
+
+function applyDatePreset(key) {
+	activePreset.value = key
+	const now = new Date()
+	let from = new Date(now)
+	if (key === "today") {
+		from = new Date(now)
+	} else if (key === "7d") {
+		from = new Date(now.getTime() - 6 * 86400000)
+	} else if (key === "14d") {
+		from = new Date(now.getTime() - 13 * 86400000)
+	} else if (key === "month") {
+		from = new Date(now.getFullYear(), now.getMonth(), 1)
+	} else {
+		from = new Date(now.getTime() - 30 * 86400000)
+	}
+	filters.value.from_date = toIsoDate(from)
+	filters.value.to_date = toIsoDate(now)
+	loadReport()
+}
+
+const dailyStatusCounts = computed(() => {
+	const rows = data.value?.rows || []
+	let good = 0, warn = 0, bad = 0
+	for (const r of rows) {
+		const cls = cadreRowCls(r)
+		if (cls === "ie-row--bad") bad++
+		else if (cls === "ie-row--warn") warn++
+		else good++
+	}
+	return { good, warn, bad }
+})
+
+const filteredDailyRows = computed(() => {
+	const rows = data.value?.rows || []
+	if (statusFilter.value === "all") return rows
+	return rows.filter((r) => cadreRowCls(r) === `ie-row--${statusFilter.value}`)
+})
 
 const filters = ref({
 	from_date: thirtyAgo.toISOString().slice(0, 10),
@@ -1164,6 +1273,7 @@ function hourlyHeatCls(val, row) {
 watch(activeKey, (nextKey, prevKey) => {
 	if (nextKey && nextKey !== prevKey) {
 		remembered.value = nextKey
+		statusFilter.value = "all"
 		loadReport()
 	}
 })
