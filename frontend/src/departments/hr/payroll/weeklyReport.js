@@ -81,5 +81,6 @@ export function startFormFromFilters(filters) {
 		company: filters.company || "",
 		branch: filters.branch || "",
 		employmentType: filters.employment_type || "",
+		employeeStatus: filters.status || "",
 	}
 }

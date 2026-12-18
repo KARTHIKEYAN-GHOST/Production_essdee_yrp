@@ -46,7 +46,14 @@ test("createPayrollProcess sends report filters and returns the new name", async
 	await withFetch(() => ({ payload: { message: "SD-PP-2026-00019" } }), async (requests) => {
 		assert.equal(await createPayrollProcess({ company: "Essdee", branch: "", fromDate: "f", toDate: "t" }), "SD-PP-2026-00019")
 		assert.equal(requests[0].url, `/api/method/${PROCESS}.create_from_report`)
-		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null } })
+		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null, status: "" } })
+	})
+})
+
+test("createPayrollProcess sends the employment status so Active means only Active employees", async () => {
+	await withFetch(() => ({ payload: { message: "SD-PP-2026-00020" } }), async (requests) => {
+		await createPayrollProcess({ company: "Essdee", branch: "", fromDate: "f", toDate: "t", employeeStatus: "Active" })
+		assert.equal(requests[0].body.filters.status, "Active")
 	})
 })
 

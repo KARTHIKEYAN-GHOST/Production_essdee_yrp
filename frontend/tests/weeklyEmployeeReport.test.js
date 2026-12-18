@@ -49,5 +49,5 @@ test("report result is normalised and HTML line breaks become plain newlines", (
 })
 
 test("Start form comes from report filters", () => {
-	assert.deepEqual(startFormFromFilters({ from_date: "a", to_date: "b", company: "Essdee", employment_type: "Shift" }), { fromDate: "a", toDate: "b", company: "Essdee", branch: "", employmentType: "Shift" })
+	assert.deepEqual(startFormFromFilters({ from_date: "a", to_date: "b", company: "Essdee", employment_type: "Shift", status: "Active" }), { fromDate: "a", toDate: "b", company: "Essdee", branch: "", employmentType: "Shift", employeeStatus: "Active" })
 })

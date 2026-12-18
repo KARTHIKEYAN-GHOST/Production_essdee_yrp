@@ -42,9 +42,9 @@ export async function findExistingProcess({ company, branch, fromDate, toDate })
 	return rows[0] || null
 }
 
-export function createPayrollProcess({ company, branch, fromDate, toDate }) {
+export function createPayrollProcess({ company, branch, fromDate, toDate, employeeStatus = "" }) {
 	return callMethod(`${PROCESS}.create_from_report`, {
-		filters: { from_date: fromDate, to_date: toDate, company, branch: branch || null },
+		filters: { from_date: fromDate, to_date: toDate, company, branch: branch || null, status: employeeStatus },
 	})
 }
 

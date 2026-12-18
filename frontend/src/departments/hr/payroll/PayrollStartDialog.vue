@@ -15,9 +15,10 @@
 				<dt>Company</dt><dd>{{ form.company || "—" }}</dd>
 				<dt>Branch (Unit)</dt><dd>{{ form.branch || "All units" }}</dd>
 				<dt>Employment Type</dt><dd>{{ form.employmentType || "All" }}</dd>
+				<dt>Employment Status</dt><dd>{{ STATUS_LABELS[form.employeeStatus] || "All employees" }}</dd>
 				<dt>Employees in report</dt><dd>{{ employeeCount }}</dd>
 			</dl>
-			<small v-if="form.employmentType" class="payroll-start-dialog__note">A Payroll Process covers every employment type of the unit (same as Desk). It uses only company, branch and dates.</small>
+			<small v-if="form.employmentType" class="payroll-start-dialog__note">A Payroll Process covers every employment type of the unit (same as Desk). It uses company, branch, employment status and dates.</small>
 			<Message v-if="validationError" severity="error" :closable="false">{{ validationError }}</Message>
 			<Message v-if="existing" severity="warn" :closable="false">
 				<span>Payroll Process {{ existing.name }} already exists ({{ existing.status }}).</span>
@@ -49,14 +50,15 @@ import { validatePeriod } from "./weeklyReport.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
-	/** `{ fromDate, toDate, company, branch, employmentType }` from the report filters. */
+	/** `{ fromDate, toDate, company, branch, employmentType, employeeStatus }` from the report filters. */
 	initial: { type: Object, default: () => ({}) },
 	employeeCount: { type: Number, default: 0 },
 })
 const emit = defineEmits(["update:visible"])
 const router = useRouter()
 const toast = useToast()
-const form = reactive({ fromDate: "", toDate: "", company: "", branch: "", employmentType: "" })
+const STATUS_LABELS = { Active: "Active only", Inactive: "Inactive / Left only" }
+const form = reactive({ fromDate: "", toDate: "", company: "", branch: "", employmentType: "", employeeStatus: "" })
 const busy = ref(false)
 const busyLabel = ref("")
 const validationError = ref("")
@@ -71,7 +73,7 @@ function clearMessages() {
 
 watch(() => props.visible, (visible) => {
 	if (!visible) return
-	Object.assign(form, { fromDate: "", toDate: "", company: "", branch: "", employmentType: "" }, props.initial)
+	Object.assign(form, { fromDate: "", toDate: "", company: "", branch: "", employmentType: "", employeeStatus: "" }, props.initial)
 	clearMessages()
 })
 
@@ -99,7 +101,7 @@ async function start() {
 	try {
 		if (await hasBlockingProcess(period)) return
 		busyLabel.value = "Fetching wages…"
-		const name = await createPayrollProcess(period)
+		const name = await createPayrollProcess({ ...period, employeeStatus: form.employeeStatus })
 		toast.add({ severity: "success", summary: `Created ${name}`, life: 4000 })
 		busy.value = false
 		openProcess(name)
