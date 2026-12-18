@@ -43,3 +43,22 @@ class TestWebListPermissions(TestCase):
 		with patch.object(frappe, "has_permission", return_value=True):
 			_apply_accurate_web_perms(user)
 		self.assertTrue(list_route_doctypes() <= set(user["can_read"]))
+
+	def test_boot_drops_catalogued_doctypes_missing_on_this_site(self):
+		missing = "SD Payroll Process"
+		self.assertIn(missing, WEB_DOCTYPES)
+		user = {"can_read": [missing]}
+		checked = []
+
+		def has_permission(doctype, ptype):
+			checked.append(doctype)
+			return True
+
+		with (
+			patch.object(frappe.db, "exists", side_effect=lambda doctype, name: name != missing),
+			patch.object(frappe, "has_permission", side_effect=has_permission),
+		):
+			_apply_accurate_web_perms(user)
+		self.assertNotIn(missing, user["can_read"])
+		self.assertNotIn(missing, checked)
+		self.assertIn("YRP Delivery Challan", user["can_read"])

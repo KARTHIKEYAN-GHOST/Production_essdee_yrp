@@ -33,6 +33,7 @@ export const FINISHING_WORKSPACES = [
 
 export const HR_WORKSPACES = [
 	{ key: "bill_tracking", label: "Bill Tracking", description: "Track vendor bills from receipt to invoice.", icon: "pi pi-inbox", to: "/hr/bill-tracking" },
+	{ key: "payroll_process", label: "Payroll Process", description: "Weekly wages, PF approval, deductions and salary slips.", icon: "pi pi-wallet", to: "/hr/payroll-process" },
 	{ key: "reports", label: "Reports", description: "Attendance strength.", icon: "pi pi-chart-bar", to: "/hr/reports" },
 ]
 

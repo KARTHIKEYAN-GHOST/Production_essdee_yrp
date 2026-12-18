@@ -39,6 +39,8 @@ no_cache = 1
 # Merchandiser) still appear in can_read and leak into the UI. We recompute the
 # permission lists for exactly these candidates using the authoritative
 # frappe.has_permission() so every SPA gate hides what the user truly can't access.
+# A catalogued DocType may belong to an optional app (SD Payroll Process comes from
+# essdee_attendance), so DocTypes missing on this site are skipped and dropped.
 WEB_DOCTYPES = (
 	"SD YRP Cutting Plan",
 	"SD YRP Sewing Plan",
@@ -73,6 +75,7 @@ WEB_DOCTYPES = (
 	"SD YRP Cutting Bulk Lay Sheets",
 	"SD YRP Cutting Laysheet Planner",
 	"SD YRP Essdee Quality Inspection",
+	"SD Payroll Process",
 )
 
 # boot.user key -> has_permission ptype used by the SPA's usePermissions composable.
@@ -139,10 +142,11 @@ def _apply_accurate_web_perms(user):
 	authoritative has_permission() verdict for the current session user, so the UI
 	never shows a DocType the user cannot actually access. Administrator/System
 	Manager naturally pass has_permission for all, so they keep full visibility."""
+	existing = set(frappe.get_all("DocType", filters={"name": ["in", WEB_DOCTYPES]}, pluck="name"))
 	for key, ptype in _PTYPE_KEYS.items():
 		allowed = set(user.get(key) or [])
 		for dt in WEB_DOCTYPES:
-			if frappe.has_permission(dt, ptype):
+			if dt in existing and frappe.has_permission(dt, ptype):
 				allowed.add(dt)
 			else:
 				allowed.discard(dt)

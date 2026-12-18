@@ -158,5 +158,6 @@
 	"accounts:lotwise_item_profits",
 	"accounts:reports",
 	"hr:bill_tracking",
+	"hr:payroll_process",
 	"hr:reports"
 ]

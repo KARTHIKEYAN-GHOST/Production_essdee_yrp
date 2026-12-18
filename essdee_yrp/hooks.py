@@ -258,6 +258,7 @@ yrp_web_doctype_catalog = [
 	"SD YRP Cutting Bulk Lay Sheets",
 	"SD YRP Cutting Laysheet Planner",
 	"SD YRP Essdee Quality Inspection",
+	"SD Payroll Process",
 ]
 
 # /web department workspaces a YRP UI Layout may select (Registered Experience).
