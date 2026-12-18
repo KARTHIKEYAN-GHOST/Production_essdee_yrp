@@ -10,6 +10,7 @@ from yrp.yrp.doctype.yrp_bill_tracking.yrp_bill_tracking import (
 
 from essdee_yrp.api.duplicate import build_duplicate_values
 from essdee_yrp.erp_purchase_invoice import is_same_site_erp_available
+from essdee_yrp.hr import payroll
 from essdee_yrp.overrides.bill_tracking import (
 	CANCEL_APPROVED_STATUS,
 	CANCEL_PENDING_STATUS,
@@ -20,7 +21,6 @@ from essdee_yrp.sewing.web_workspace import get_capabilities as get_sewing_capab
 from essdee_yrp.web_common import action, assert_expected_modified, parse_mapping, permission_flags, value
 
 DOCTYPE = "YRP Bill Tracking"
-PAYROLL_DOCTYPE = "SD Payroll Process"
 RECEIVED_VIA_DOCTYPE = "YRP Bill Tracking Received Via"
 DELIVERY_PERSON_DOCTYPE = "YRP Vendor Bill Delivery Person"
 DETAIL_FIELDS = (
@@ -117,21 +117,8 @@ def get_capabilities() -> dict:
 
 
 def get_payroll_capability() -> dict:
-	"""SD Payroll Process lives in essdee_attendance, which may not be installed on this site."""
-	installed = bool(frappe.db.exists("DocType", PAYROLL_DOCTYPE))
-
-	def can(ptype):
-		return installed and bool(frappe.has_permission(PAYROLL_DOCTYPE, ptype=ptype))
-
-	return {
-		"label": _("Payroll Process"),
-		"can_read": can("read"),
-		"can_create": can("create"),
-		"can_submit": can("submit"),
-		# Mirrors sd_payroll_process.check_approver; the server re-checks.
-		"can_approve_pf": installed
-		and (frappe.session.user == "Administrator" or "HR Manager" in frappe.get_roles()),
-	}
+	"""Payroll Process runs on the HR site; see essdee_yrp.hr.payroll."""
+	return payroll.get_capability()
 
 
 def _readable_fieldnames(source):

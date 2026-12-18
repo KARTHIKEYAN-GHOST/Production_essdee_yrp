@@ -8,6 +8,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import sentry
 from sentry_sdk.consts import DEFAULT_OPTIONS
 
+from essdee_yrp.hr import hr_site
 from essdee_yrp.sewing import strength
 
 
@@ -49,7 +50,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 				self.subTest(masked_value=masked_value),
 				patch.object(strength.frappe, "get_single", return_value=settings),
 				patch.object(settings, "get_password", wraps=settings.get_password) as password,
-				patch.object(strength.requests, "get") as request,
+				patch.object(hr_site.requests, "get") as request,
 			):
 				frappe.clear_messages()
 				with self.assertRaises(frappe.ValidationError) as raised:
@@ -65,7 +66,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 			(("2026-10-08", "", "17:00:00"), "From Time"),
 			(("2026-10-08", "08:00:00", ""), "To Time"),
 		]:
-			with self.subTest(field=field), patch.object(strength.requests, "get") as request:
+			with self.subTest(field=field), patch.object(hr_site.requests, "get") as request:
 				frappe.clear_messages()
 				with self.assertRaisesRegex(frappe.ValidationError, field):
 					strength.get_worker_strength_report(*args)
@@ -95,7 +96,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 					responses = [exception] if phase == "report" else [self.report_response(), exception]
 					with (
 						patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
-						patch.object(strength.requests, "get", side_effect=responses),
+						patch.object(hr_site.requests, "get", side_effect=responses),
 						patch.object(strength.frappe, "log_error") as log,
 					):
 						frappe.clear_messages()
@@ -109,7 +110,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 						self.assertNotIn("hr-secret", str(log.call_args))
 
 	def report_response(self):
-		response = MagicMock()
+		response = MagicMock(is_redirect=False)
 		response.json.return_value = {"message": {"columns": [], "result": [], "add_total_row": 0}}
 		return response
 
@@ -129,7 +130,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 			]:
 				with self.subTest(phase=phase, failure=type(failure).__name__):
 					if isinstance(failure, ValueError):
-						response = MagicMock()
+						response = MagicMock(is_redirect=False)
 						response.json.side_effect = failure
 					else:
 						response = failure
@@ -148,7 +149,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 
 					with (
 						patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
-						patch.object(strength.requests, "get", side_effect=responses),
+						patch.object(hr_site.requests, "get", side_effect=responses),
 						patch.object(frappe, "get_system_settings", side_effect=lambda key=None: (
 							1 if key == "enable_telemetry" else real_system_settings(key)
 						)),
@@ -190,7 +191,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 		]:
 			for payload in payloads:
 				with self.subTest(phase=phase, payload=payload):
-					response = MagicMock()
+					response = MagicMock(is_redirect=False)
 					if isinstance(payload, Exception):
 						response.json.side_effect = payload
 					else:
@@ -202,7 +203,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 					)
 					with (
 						patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
-						patch.object(strength.requests, "get", side_effect=responses),
+						patch.object(hr_site.requests, "get", side_effect=responses),
 						patch.object(strength.frappe, "log_error") as log,
 					):
 						frappe.clear_messages()
@@ -217,7 +218,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 			with (
 				self.subTest(exception=type(exception).__name__),
 				patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
-				patch.object(strength.requests, "get", side_effect=exception),
+				patch.object(hr_site.requests, "get", side_effect=exception),
 				patch.object(strength.frappe, "log_error") as log,
 			):
 				with self.assertRaises(type(exception)) as raised:
@@ -226,11 +227,11 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 				log.assert_not_called()
 
 	def test_valid_empty_report_is_not_an_hr_error(self):
-		punch_response = MagicMock()
+		punch_response = MagicMock(is_redirect=False)
 		punch_response.json.return_value = {"message": {"rows": []}}
 		with (
 			patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
-			patch.object(strength.requests, "get", side_effect=[self.report_response(), punch_response]),
+			patch.object(hr_site.requests, "get", side_effect=[self.report_response(), punch_response]),
 			patch.object(strength.frappe, "log_error") as log,
 		):
 			result = strength.get_worker_strength_report("2026-10-08", "08:00:00", "17:00:00")
@@ -256,7 +257,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 
 	def test_report_uses_hr_credentials_and_unique_configured_shifts(self):
 		settings = FakeHRSettings(shifts=["Shift A", " Shift B ", "Shift A"])
-		report_response = MagicMock()
+		report_response = MagicMock(is_redirect=False)
 		report_response.json.return_value = {
 			"message": {
 				"columns": [
@@ -271,7 +272,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 				"add_total_row": 1,
 			}
 		}
-		punch_response = MagicMock()
+		punch_response = MagicMock(is_redirect=False)
 		punch_response.json.return_value = {
 			"message": {
 				"rows": [
@@ -288,7 +289,7 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 		with (
 			patch.object(strength.frappe, "get_single", return_value=settings),
 			patch.object(
-				strength.requests,
+				hr_site.requests,
 				"get",
 				side_effect=[report_response, punch_response],
 			) as mock_get,
@@ -332,24 +333,24 @@ class TestSewingWorkerStrength(IntegrationTestCase):
 			self.assertEqual(str(raised.exception), "Add at least one Shift to Fetch in MRP Settings")
 
 	def test_report_rejects_invalid_hr_response(self):
-		response = MagicMock()
+		response = MagicMock(is_redirect=False)
 		response.json.return_value = {"message": {"columns": []}}
 		with (
 			patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
-			patch.object(strength.requests, "get", return_value=response),
+			patch.object(hr_site.requests, "get", return_value=response),
 		):
 			with self.assertRaisesRegex(frappe.ValidationError, "invalid Workers Strength"):
 				strength.get_worker_strength_report("2026-08-25", "08:00:00", "17:00:00")
 
 	def test_report_rejects_invalid_first_punch_response(self):
-		report_response = MagicMock()
+		report_response = MagicMock(is_redirect=False)
 		report_response.json.return_value = {"message": {"columns": [], "result": [], "add_total_row": 0}}
-		punch_response = MagicMock()
+		punch_response = MagicMock(is_redirect=False)
 		punch_response.json.return_value = {"message": {"rows": None}}
 		with (
 			patch.object(strength.frappe, "get_single", return_value=FakeHRSettings()),
 			patch.object(
-				strength.requests,
+				hr_site.requests,
 				"get",
 				side_effect=[report_response, punch_response],
 			),

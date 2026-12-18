@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 import frappe
 
-from essdee_yrp.hr import web_workspace
+from essdee_yrp.hr import payroll, web_workspace
+from essdee_yrp.hr.hr_site import HrSite
 from essdee_yrp.overrides.bill_tracking import CANCEL_PENDING_STATUS
 
 
@@ -595,39 +596,46 @@ class TestBillTrackingDetails(TestCase):
 
 
 class TestPayrollCapability(TestCase):
-	def test_hidden_when_payroll_doctype_is_not_installed(self):
+	def capability(self, roles, configured=True, user="someone@example.com"):
+		hr_site = HrSite("https://hr.example.com", "key", "secret") if configured else HrSite()
 		with (
-			patch.object(frappe.db, "exists", return_value=False),
-			patch.object(frappe, "has_permission", return_value=True),
+			patch.object(payroll.HrSite, "from_settings", return_value=hr_site),
+			patch.object(payroll.frappe, "get_roles", return_value=roles),
+			patch.object(payroll.frappe, "session", frappe._dict(user=user)),
+			patch.object(frappe, "has_permission", side_effect=AssertionError("payroll must not check local DocType permissions")),
+			patch.object(frappe.db, "exists", side_effect=AssertionError("payroll must not need the local DocType")),
 		):
-			capability = web_workspace.get_capabilities()["sections"]["payroll_process"]
+			return web_workspace.get_payroll_capability()
 
+	def test_hidden_without_hr_site_connection(self):
+		capability = self.capability(["HR Manager"], configured=False)
 		self.assertFalse(capability["can_read"])
-		self.assertFalse(capability["can_create"])
 		self.assertFalse(capability["can_approve_pf"])
+		self.assertEqual(capability["desk_url"], "")
 
-	def test_hr_user_can_read_but_not_approve_pf(self):
-		with (
-			patch.object(frappe.db, "exists", return_value=True),
-			patch.object(frappe, "has_permission", return_value=True) as has_permission,
-			patch.object(frappe, "get_roles", return_value=["HR User"]),
-			patch.object(web_workspace.frappe, "session", frappe._dict(user="hr.user@example.com")),
-		):
-			capability = web_workspace.get_payroll_capability()
-
-		self.assertTrue(capability["can_read"])
-		self.assertTrue(capability["can_submit"])
-		self.assertFalse(capability["can_approve_pf"])
-		self.assertIn(
-			(("SD Payroll Process",), {"ptype": "read"}),
-			[(call.args, call.kwargs) for call in has_permission.call_args_list],
+	def test_hidden_without_hr_role(self):
+		capability = self.capability(["Employee"])
+		self.assertEqual(
+			{key: capability[key] for key in ("can_read", "can_create", "can_submit", "can_approve_pf", "desk_url")},
+			{"can_read": False, "can_create": False, "can_submit": False, "can_approve_pf": False, "desk_url": ""},
 		)
 
-	def test_hr_manager_can_approve_pf(self):
-		with (
-			patch.object(frappe.db, "exists", return_value=True),
-			patch.object(frappe, "has_permission", return_value=True),
-			patch.object(frappe, "get_roles", return_value=["HR Manager"]),
-			patch.object(web_workspace.frappe, "session", frappe._dict(user="hr.manager@example.com")),
-		):
-			self.assertTrue(web_workspace.get_payroll_capability()["can_approve_pf"])
+	def test_hr_user_can_create_but_not_approve_or_submit(self):
+		capability = self.capability(["HR User"])
+		self.assertTrue(capability["can_read"])
+		self.assertTrue(capability["can_create"])
+		self.assertFalse(capability["can_submit"])
+		self.assertFalse(capability["can_approve_pf"])
+		self.assertEqual(capability["desk_url"], "https://hr.example.com")
+
+	def test_managers_can_approve_and_submit(self):
+		for roles, user in ((["HR Manager"], "hr@example.com"), (["System Manager"], "sm@example.com"), ([], "Administrator")):
+			with self.subTest(roles=roles, user=user):
+				capability = self.capability(roles, user=user)
+				self.assertTrue(capability["can_read"])
+				self.assertTrue(capability["can_submit"])
+				self.assertTrue(capability["can_approve_pf"])
+
+	def test_section_is_in_hr_capabilities(self):
+		with patch.object(web_workspace, "get_payroll_capability", return_value={"can_read": True}):
+			self.assertEqual(web_workspace.get_capabilities()["sections"]["payroll_process"], {"can_read": True})

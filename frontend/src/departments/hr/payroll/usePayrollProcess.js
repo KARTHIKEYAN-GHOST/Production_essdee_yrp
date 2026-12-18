@@ -12,7 +12,7 @@ function sameValue(left, right) {
 	return String(left ?? "") === String(right ?? "")
 }
 
-/** Payroll roles from the HR capability, falling back to boot roles. */
+/** Payroll roles and the HR site's desk URL from the HR capability, falling back to boot roles. */
 export function getPayrollAccess(capability, boot = globalThis.window?.frappe?.boot) {
 	const roles = boot?.user?.roles || []
 	const isAdministrator = boot?.user?.name === "Administrator" || globalThis.window?.frappe?.session?.user === "Administrator"
@@ -20,6 +20,7 @@ export function getPayrollAccess(capability, boot = globalThis.window?.frappe?.b
 	return {
 		isApprover: capability?.can_approve_pf ?? hrManager,
 		canSubmit: capability?.can_submit ?? hrManager,
+		deskUrl: capability?.desk_url || "",
 	}
 }
 
@@ -52,9 +53,11 @@ export function usePayrollProcess(processId) {
 		return { ...row, issueList: rowIssues(row, Boolean(edits)), localFields: Object.keys(edits || {}) }
 	}))
 	const isDirty = computed(() => localEdits.value.size > 0 || saving.value)
+	// The doc lives on the HR site, which this site's socket cannot watch: no subscription or version
+	// checks. Saves and actions reload, and a stale save still shows the reload bar.
 	const live = useLiveDocument({
 		doctype: PAYROLL_DOCTYPE,
-		name: () => toValue(processId),
+		name: () => "",
 		localModified: () => doc.value?.modified || "",
 		isDirty,
 		isBusy: () => saving.value || Boolean(acting.value),

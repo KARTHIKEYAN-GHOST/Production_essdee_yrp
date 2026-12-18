@@ -39,8 +39,8 @@ no_cache = 1
 # Merchandiser) still appear in can_read and leak into the UI. We recompute the
 # permission lists for exactly these candidates using the authoritative
 # frappe.has_permission() so every SPA gate hides what the user truly can't access.
-# A catalogued DocType may belong to an optional app (SD Payroll Process comes from
-# essdee_attendance), so DocTypes missing on this site are skipped and dropped.
+# A catalogued DocType may belong to an optional app, so DocTypes missing on this
+# site are skipped and dropped.
 WEB_DOCTYPES = (
 	"SD YRP Cutting Plan",
 	"SD YRP Sewing Plan",
@@ -75,7 +75,6 @@ WEB_DOCTYPES = (
 	"SD YRP Cutting Bulk Lay Sheets",
 	"SD YRP Cutting Laysheet Planner",
 	"SD YRP Essdee Quality Inspection",
-	"SD Payroll Process",
 )
 
 # boot.user key -> has_permission ptype used by the SPA's usePermissions composable.
