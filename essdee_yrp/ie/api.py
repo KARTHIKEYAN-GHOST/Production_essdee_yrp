@@ -69,15 +69,15 @@ def get_ie_reference_options() -> dict[str, Any]:
 		order_by="name asc",
 	)
 
-	# In-house Sewing Units only (matches Sewing workspace: Supplier with is_company_location = 1)
-	suppliers = frappe.get_all(
+	# In-house Sewing Units (put suppliers owning active Stitching Work Stations first!)
+	ws_suppliers = sorted({w["warehouse"] for w in workstations if w.get("warehouse")})
+	inhouse_suppliers = frappe.get_all(
 		"Supplier",
 		filters={"is_company_location": 1, "disabled": 0},
 		pluck="name",
 		order_by="name asc",
 	)
-	if not suppliers:
-		suppliers = sorted({w["warehouse"] for w in workstations if w.get("warehouse")})
+	suppliers = ws_suppliers + [s for s in inhouse_suppliers if s not in ws_suppliers]
 
 	ipds = frappe.get_all(
 		"YRP Item Production Detail",

@@ -585,7 +585,7 @@ async function confirmCopyYesterday() {
 onMounted(async () => {
 	const refs = await getIeReferenceOptions()
 	suppliers.value = refs?.suppliers || []
-	selectedSupplier.value = suppliers.value.find((s) => s.includes("TPL Sewing Unit 1")) || suppliers.value[0] || ""
+	selectedSupplier.value = refs?.workstations?.[0]?.warehouse || suppliers.value[0] || ""
 	await loadBoard()
 })
 </script>
