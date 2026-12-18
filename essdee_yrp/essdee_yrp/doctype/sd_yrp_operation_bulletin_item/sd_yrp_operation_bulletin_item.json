@@ -1,0 +1,144 @@
+{
+ "name": "SD YRP Operation Bulletin Item",
+ "istable": 1,
+ "fields": [
+  {
+   "fieldname": "seq_no",
+   "fieldtype": "Int",
+   "label": "Seq",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "operation_name",
+   "fieldtype": "Link",
+   "label": "Operation",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3,
+   "options": "SD YRP Sewing Operation"
+  },
+  {
+   "fieldname": "operation_type",
+   "fieldtype": "Select",
+   "options": "Machine\nManual",
+   "default": "Machine",
+   "label": "Type",
+   "in_list_view": 0,
+   "columns": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "machine_type",
+   "fieldtype": "Link",
+   "label": "Machine / Manual Type",
+   "in_list_view": 1,
+   "columns": 1,
+   "options": "SD YRP Sewing Machine Type"
+  },
+  {
+   "fieldname": "cycle_time_seconds",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Cycle Time (sec)",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "SAM (min)",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "target_per_hour",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Target / Hr",
+   "read_only": 1
+  },
+  {
+   "fieldname": "planned_sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "Plan SAM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "planned_target_per_hour",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Plan Target / Hr",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "operators_required",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Manpower",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "helpers_required",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Helpers",
+   "default": "0",
+   "hidden": 1
+  },
+  {
+   "fieldname": "budget_cost",
+   "fieldtype": "Currency",
+   "label": "Budget Cost",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_last_operation",
+   "fieldtype": "Check",
+   "label": "Last Op",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Data",
+   "label": "Remarks"
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "seq_no",
+  "operation_name",
+  "operation_type",
+  "machine_type",
+  "cycle_time_seconds",
+  "sam",
+  "target_per_hour",
+  "planned_sam",
+  "planned_target_per_hour",
+  "operators_required",
+  "helpers_required",
+  "budget_cost",
+  "is_last_operation",
+  "remarks"
+ ],
+ "permissions": [],
+ "editable_grid": 1
+}

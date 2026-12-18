@@ -1,0 +1,289 @@
+{
+ "name": "SD YRP Operation Bulletin",
+ "autoname": "OB-.YYYY.-.####",
+ "naming_rule": "Expression (old style)",
+ "title_field": "style_name",
+ "search_fields": "item,style_name,item_production_detail",
+ "fields": [
+  {
+   "fieldname": "style_name",
+   "fieldtype": "Data",
+   "label": "Style / OB Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Item",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "item_production_detail",
+   "fieldtype": "Link",
+   "options": "YRP Item Production Detail",
+   "label": "Item Production Detail",
+   "in_list_view": 0,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "style_category",
+   "fieldtype": "Data",
+   "label": "Style Category"
+  },
+  {
+   "fieldname": "cb_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Active OB",
+   "default": "1",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "effective_date",
+   "fieldtype": "Date",
+   "label": "Effective Date",
+   "default": "Today"
+  },
+  {
+   "fieldname": "working_minutes_per_shift",
+   "fieldtype": "Float",
+   "label": "Working Mins / Shift",
+   "default": "480"
+  },
+  {
+   "fieldname": "plan_efficiency_percent",
+   "fieldtype": "Percent",
+   "label": "Plan Efficiency (%)",
+   "default": "65"
+  },
+  {
+   "fieldname": "target_cpm",
+   "fieldtype": "Currency",
+   "label": "Target CPM",
+   "default": "1.9"
+  },
+  {
+   "fieldname": "sec_ops",
+   "fieldtype": "Section Break",
+   "label": "Operations Breakdown"
+  },
+  {
+   "fieldname": "operations",
+   "fieldtype": "Table",
+   "options": "SD YRP Operation Bulletin Item",
+   "label": "Operations",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sec_summary",
+   "fieldtype": "Section Break",
+   "label": "Computed OB Summary"
+  },
+  {
+   "fieldname": "total_sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "Total SAM (mins)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "machine_sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "Machine SAM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "manual_sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "Manual SAM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "takt_time_seconds",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Takt Time (sec)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "planned_operators",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Planned Operators",
+   "read_only": 1
+  },
+  {
+   "fieldname": "planned_helpers",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Planned Helpers",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_manpower",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Total Manpower",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "hourly_target",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Hourly Target (pcs)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "planned_target_per_shift",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Shift Target (pcs)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "pieces_per_head",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Pieces / Head",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_budget_cost",
+   "fieldtype": "Currency",
+   "label": "Total Budget Cost / Pc",
+   "read_only": 1
+  },
+  {
+   "fieldname": "machine_summary_json",
+   "fieldtype": "Long Text",
+   "label": "Machine Summary JSON",
+   "hidden": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "style_name",
+  "item",
+  "item_production_detail",
+  "style_category",
+  "cb_1",
+  "is_active",
+  "effective_date",
+  "working_minutes_per_shift",
+  "plan_efficiency_percent",
+  "target_cpm",
+  "sec_ops",
+  "operations",
+  "sec_summary",
+  "total_sam",
+  "machine_sam",
+  "manual_sam",
+  "takt_time_seconds",
+  "cb_2",
+  "planned_operators",
+  "planned_helpers",
+  "total_manpower",
+  "hourly_target",
+  "cb_3",
+  "planned_target_per_shift",
+  "pieces_per_head",
+  "total_budget_cost",
+  "machine_summary_json"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "IE Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "IE User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Factory Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  }
+ ],
+ "track_changes": 1
+}

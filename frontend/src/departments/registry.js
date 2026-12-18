@@ -51,6 +51,14 @@ export const departments = [
 		component: landing("sewing", () => import("./Sewing.vue")),
 	},
 	{
+		key: "ie",
+		label: "IE",
+		shortLabel: "IE",
+		path: "/ie",
+		sections: { ob: "ob", line_allocation: "line-allocation", hourly: "hourly", npt: "npt", reports: "reports" },
+		component: landing("ie", () => import("./IE.vue")),
+	},
+	{
 		key: "finishing",
 		label: "Finishing",
 		shortLabel: "FN",

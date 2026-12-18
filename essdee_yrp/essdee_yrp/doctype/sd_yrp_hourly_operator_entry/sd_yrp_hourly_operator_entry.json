@@ -1,0 +1,245 @@
+{
+ "name": "SD YRP Hourly Operator Entry",
+ "autoname": "HIE-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)",
+ "search_fields": "entry_date,work_station,lot,item,work_order",
+ "fields": [
+  {
+   "fieldname": "entry_date",
+   "fieldtype": "Date",
+   "label": "Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "options": "Supplier",
+   "label": "Sewing Unit",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "work_station",
+   "fieldtype": "Link",
+   "options": "YRP Work Station",
+   "label": "Sewing Line",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "work_order",
+   "fieldtype": "Link",
+   "options": "YRP Work Order",
+   "label": "Stitching Work Order",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "cb_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "lot",
+   "fieldtype": "Link",
+   "options": "SD YRP Lot",
+   "label": "Lot",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Item / Style",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "operation_bulletin",
+   "fieldtype": "Link",
+   "options": "SD YRP Operation Bulletin",
+   "label": "OB Detail"
+  },
+  {
+   "fieldname": "supervisor",
+   "fieldtype": "Data",
+   "label": "Supervisor"
+  },
+  {
+   "fieldname": "max_hours",
+   "fieldtype": "Int",
+   "label": "Hours Columns",
+   "default": "10"
+  },
+  {
+   "fieldname": "sec_entries",
+   "fieldtype": "Section Break",
+   "label": "Operator Hourly Output"
+  },
+  {
+   "fieldname": "entries",
+   "fieldtype": "Table",
+   "options": "SD YRP Hourly Operator Entry Item",
+   "label": "Operator Entries"
+  },
+  {
+   "fieldname": "sec_helpers",
+   "fieldtype": "Section Break",
+   "label": "Line Helpers"
+  },
+  {
+   "fieldname": "helpers",
+   "fieldtype": "Table",
+   "options": "SD YRP Hourly Helper Item",
+   "label": "Line Helpers"
+  },
+  {
+   "fieldname": "sec_totals",
+   "fieldtype": "Section Break",
+   "label": "Summary"
+  },
+  {
+   "fieldname": "total_line_output",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Line Output (Last Op Pcs)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "total_earned_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Total Earned Mins",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_available_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Total Avail Mins",
+   "read_only": 1
+  },
+  {
+   "fieldname": "line_efficiency_percent",
+   "fieldtype": "Percent",
+   "label": "Line Efficiency (%)",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "entry_date",
+  "supplier",
+  "work_station",
+  "work_order",
+  "cb_1",
+  "lot",
+  "item",
+  "operation_bulletin",
+  "supervisor",
+  "max_hours",
+  "sec_entries",
+  "entries",
+  "sec_helpers",
+  "helpers",
+  "sec_totals",
+  "total_line_output",
+  "total_earned_minutes",
+  "cb_2",
+  "total_available_minutes",
+  "line_efficiency_percent",
+  "remarks"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "IE Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "IE User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Factory Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Manufacturing Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  }
+ ],
+ "track_changes": 1
+}

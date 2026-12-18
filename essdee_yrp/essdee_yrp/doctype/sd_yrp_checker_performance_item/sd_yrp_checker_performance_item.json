@@ -1,0 +1,186 @@
+{
+ "name": "SD YRP Checker Performance Item",
+ "istable": 1,
+ "fields": [
+  {
+   "fieldname": "checker",
+   "fieldtype": "Data",
+   "label": "Checker ID",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "checker_name",
+   "fieldtype": "Data",
+   "label": "Checker Name",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "manpower_agent",
+   "fieldtype": "Data",
+   "label": "Agent"
+  },
+  {
+   "fieldname": "work_station",
+   "fieldtype": "Link",
+   "options": "YRP Work Station",
+   "label": "Sewing Line",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "work_order",
+   "fieldtype": "Link",
+   "options": "YRP Work Order",
+   "label": "Work Order"
+  },
+  {
+   "fieldname": "lot",
+   "fieldtype": "Link",
+   "options": "SD YRP Lot",
+   "label": "Lot"
+  },
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Item / Style",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "style_type",
+   "fieldtype": "Data",
+   "label": "Style Type"
+  },
+  {
+   "fieldname": "working_hours",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Working Hours",
+   "default": "8",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "target_per_hour",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Target / Hr",
+   "default": "100"
+  },
+  {
+   "fieldname": "pass_qty",
+   "fieldtype": "Int",
+   "label": "Pass Qty",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "rework_qty",
+   "fieldtype": "Int",
+   "label": "Rework Qty",
+   "default": "0"
+  },
+  {
+   "fieldname": "recheck_qty",
+   "fieldtype": "Int",
+   "label": "Recheck Qty",
+   "default": "0"
+  },
+  {
+   "fieldname": "total_checked_qty",
+   "fieldtype": "Int",
+   "label": "Total Checked",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "ot_pass_qty",
+   "fieldtype": "Int",
+   "label": "OT Pass",
+   "default": "0"
+  },
+  {
+   "fieldname": "ot_rework_qty",
+   "fieldtype": "Int",
+   "label": "OT Rework",
+   "default": "0"
+  },
+  {
+   "fieldname": "aql_total_qty",
+   "fieldtype": "Int",
+   "label": "AQL Total",
+   "default": "0"
+  },
+  {
+   "fieldname": "aql_pass_qty",
+   "fieldtype": "Int",
+   "label": "AQL Pass",
+   "default": "0"
+  },
+  {
+   "fieldname": "aql_fail_qty",
+   "fieldtype": "Int",
+   "label": "AQL Fail",
+   "default": "0"
+  },
+  {
+   "fieldname": "efficiency_percent",
+   "fieldtype": "Percent",
+   "label": "Checker Eff %",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "quality_performance_percent",
+   "fieldtype": "Percent",
+   "label": "AQL Quality %",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "checker",
+  "checker_name",
+  "manpower_agent",
+  "work_station",
+  "work_order",
+  "lot",
+  "item",
+  "style_type",
+  "working_hours",
+  "target_per_hour",
+  "pass_qty",
+  "rework_qty",
+  "recheck_qty",
+  "total_checked_qty",
+  "ot_pass_qty",
+  "ot_rework_qty",
+  "aql_total_qty",
+  "aql_pass_qty",
+  "aql_fail_qty",
+  "efficiency_percent",
+  "quality_performance_percent"
+ ],
+ "permissions": [],
+ "editable_grid": 1
+}

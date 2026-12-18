@@ -44,6 +44,11 @@ const PATH_DOCTYPES = {
 	"cutting/orders": "SD YRP Cutting Order",
 	"sewing/plans": "SD YRP Sewing Plan",
 	"finishing/plans": "SD YRP Finishing Plan",
+	"ie/ob": "SD YRP Operation Bulletin",
+	"ie/line-allocation": "SD YRP Daily Sewing Allocation",
+	"ie/hourly": "SD YRP Hourly Operator Entry",
+	"ie/npt": "SD YRP Sewing NPT Log",
+	"ie/reports": "SD YRP Operation Bulletin",
 }
 
 /** DocType a list page at `target` (path or route location) shows, or null when it is not a DocType list. */

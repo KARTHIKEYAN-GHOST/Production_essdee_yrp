@@ -55,6 +55,8 @@ fixtures = [
 					"Factory Manager",
 					"Finishing User",
 					"Folding Lot Manager",
+					"IE Manager",
+					"IE User",
 					"Lot Planner",
 					"Scanner User",
 					"Senior Merch",
@@ -258,6 +260,15 @@ yrp_web_doctype_catalog = [
 	"SD YRP Cutting Bulk Lay Sheets",
 	"SD YRP Cutting Laysheet Planner",
 	"SD YRP Essdee Quality Inspection",
+	"SD YRP Operation Bulletin",
+	"SD YRP Sewing Operation",
+	"SD YRP Sewing Machine Type",
+	"SD YRP Sewing Machine",
+	"SD YRP Daily Sewing Allocation",
+	"SD YRP NPT Issue",
+	"SD YRP Sewing NPT Log",
+	"SD YRP Hourly Operator Entry",
+	"SD YRP Checker Performance Entry",
 ]
 
 # /web department workspaces a YRP UI Layout may select (Registered Experience).
@@ -268,6 +279,7 @@ yrp_registered_experiences = {
 	"cut-panel-store": ["workspaces"],
 	"accessory-store": ["workspaces"],
 	"sewing": ["workspaces"],
+	"ie": ["workspaces"],
 	"finishing": ["workspaces"],
 	"purchase": ["workspaces"],
 	"sales": ["workspaces"],
@@ -347,6 +359,7 @@ doctype_js = {
 	"YRP Item Item Attribute Mapping": "public/js/ipd_mapping_lock.js",
 	"YRP Item Dependent Attribute Mapping": "public/js/ipd_mapping_lock.js",
 	"YRP Process Cost": "public/js/process_cost.js",
+	"YRP Work Station": "public/js/yrp_work_station_hr_picker.js",
 	"SD YRP Finishing Plan": "public/js/finishing_plan.js",
 	# List form: both scripts load for Stock Entry. The guard hides the desk Cancel
 	# action on transfer SEs (source_grn set); see the JS file for the mechanism.
@@ -637,6 +650,7 @@ doc_events = {
 			"essdee_yrp.secondary_uom.editor.set_onload_secondary_quantities",
 			"essdee_yrp.work_order_hooks.onload",
 		],
+		"before_save": "essdee_yrp.ie.work_order_sam.sync_work_order_sewing_sam",
 		"validate": "essdee_yrp.work_order_hooks.validate",
 		"before_update_after_submit": "essdee_yrp.work_order_hooks.before_update_after_submit",
 		"before_cancel": "essdee_yrp.sewing.plan.before_work_order_cancel",

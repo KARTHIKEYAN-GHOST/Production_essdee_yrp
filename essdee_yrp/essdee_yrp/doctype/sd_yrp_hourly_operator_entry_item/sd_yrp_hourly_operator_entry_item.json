@@ -1,0 +1,166 @@
+{
+ "name": "SD YRP Hourly Operator Entry Item",
+ "istable": 1,
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Data",
+   "label": "Employee ID",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Operator Name",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "designation",
+   "fieldtype": "Data",
+   "label": "Designation",
+   "default": "OPERATOR"
+  },
+  {
+   "fieldname": "manpower_agent",
+   "fieldtype": "Data",
+   "label": "Agent"
+  },
+  {
+   "fieldname": "operation_name",
+   "fieldtype": "Link",
+   "label": "Operation",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "options": "SD YRP Sewing Operation"
+  },
+  {
+   "fieldname": "machine_type",
+   "fieldtype": "Link",
+   "label": "Machine",
+   "options": "SD YRP Sewing Machine Type"
+  },
+  {
+   "fieldname": "sam",
+   "fieldtype": "Float",
+   "precision": "4",
+   "label": "SAM",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "is_last_operation",
+   "fieldtype": "Check",
+   "label": "Last Op",
+   "default": "0"
+  },
+  {
+   "fieldname": "hourly_target",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Hr Target"
+  },
+  {
+   "fieldname": "operator_capacity",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Op Capacity / Hr"
+  },
+  {
+   "fieldname": "hourly_json",
+   "fieldtype": "Long Text",
+   "label": "Hourly Output JSON"
+  },
+  {
+   "fieldname": "hours_worked",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Hours Worked",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "total_pcs",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Total Pcs",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "target_diff",
+   "fieldtype": "Float",
+   "precision": "1",
+   "label": "Target Diff",
+   "read_only": 1
+  },
+  {
+   "fieldname": "available_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Avail Mins",
+   "read_only": 1
+  },
+  {
+   "fieldname": "earned_minutes",
+   "fieldtype": "Float",
+   "precision": "2",
+   "label": "Earned Mins",
+   "read_only": 1
+  },
+  {
+   "fieldname": "efficiency_percent",
+   "fieldtype": "Percent",
+   "label": "Eff %",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "capacity_efficiency_percent",
+   "fieldtype": "Percent",
+   "label": "Cap Eff %",
+   "read_only": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Essdee YRP",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "links": [],
+ "field_order": [
+  "employee",
+  "employee_name",
+  "designation",
+  "manpower_agent",
+  "operation_name",
+  "machine_type",
+  "sam",
+  "is_last_operation",
+  "hourly_target",
+  "operator_capacity",
+  "hourly_json",
+  "hours_worked",
+  "total_pcs",
+  "target_diff",
+  "available_minutes",
+  "earned_minutes",
+  "efficiency_percent",
+  "capacity_efficiency_percent"
+ ],
+ "permissions": [],
+ "editable_grid": 1
+}
