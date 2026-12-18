@@ -268,6 +268,78 @@
 	color: var(--erp-text-muted);
 }
 
+/* Collapsible Filters Panel */
+.ie-filter-card {
+	background: var(--erp-surface);
+	border: 1px solid var(--erp-border);
+	border-radius: var(--erp-panel-radius);
+	box-shadow: var(--erp-shadow-xs);
+}
+
+.ie-filter-card__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 9px 14px;
+	cursor: pointer;
+	user-select: none;
+	background: var(--erp-surface-soft);
+	border-radius: var(--erp-panel-radius);
+	transition: background 140ms ease;
+}
+
+.ie-filter-card--open .ie-filter-card__head {
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+	border-bottom: 1px solid var(--erp-border);
+}
+
+.ie-filter-card__head:hover {
+	background: var(--erp-surface-muted);
+}
+
+.ie-filter-card__left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.ie-filter-card__title {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--erp-text);
+}
+
+.ie-filter-card__right {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--erp-accent-ink);
+}
+
+.ie-filter-card__body {
+	padding: 12px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.ie-filter-grid {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 10px;
+}
+
 /* Quick Date Presets & Status Filter Strip */
 .ie-preset-bar {
 	display: flex;

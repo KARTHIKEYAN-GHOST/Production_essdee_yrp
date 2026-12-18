@@ -27,107 +27,147 @@
 					</div>
 				</header>
 
-				<!-- Filter Bar (Standard DateField, LinkField & Searchable Select) -->
-		<div class="ie-toolbar">
-			<div class="ie-field" style="min-width:165px;">
-				<DateField v-model="filters.from_date" label="From Date" @update:model-value="activePreset = ''; loadReport()" />
-			</div>
-			<div class="ie-field" style="min-width:165px;">
-				<DateField v-model="filters.to_date" label="To Date" @update:model-value="activePreset = ''; loadReport()" />
-			</div>
-			<div class="ie-field" style="min-width:205px;">
-				<LinkField
-					v-model="filters.supplier"
-					doctype="Supplier"
-					label="Sewing Unit"
-					placeholder="All Units"
-					:filters="{ is_company_location: 1 }"
-					:show-open-button="false"
-					show-clear
-					@update:model-value="loadReport"
-				/>
-			</div>
-			<div class="ie-field" style="min-width:190px;">
-				<LinkField
-					v-model="filters.work_station"
-					doctype="YRP Work Station"
-					label="Workstation / Line"
-					placeholder="All Lines"
-					:filters="{ process_name: 'Stitching', disabled: 0 }"
-					:show-open-button="false"
-					show-clear
-					@update:model-value="loadReport"
-				/>
-			</div>
-			<div class="ie-field" style="min-width:175px;">
-				<LinkField
-					v-model="filters.lot"
-					doctype="SD YRP Lot"
-					label="Lot"
-					placeholder="All Lots"
-					:filters="{ item: ['is', 'set'] }"
-					:show-open-button="false"
-					show-clear
-					@update:model-value="loadReport"
-				/>
-			</div>
-			<div class="ie-field" style="min-width:175px;">
-				<LinkField
-					v-model="filters.item"
-					doctype="Item"
-					label="Style / Item"
-					placeholder="All Styles"
-					:filters="{ item_group: 'Products', disabled: 0 }"
-					:show-open-button="false"
-					show-clear
-					@update:model-value="loadReport"
-				/>
-			</div>
-			<div v-if="showSourceFilter" class="ie-field" style="min-width:175px;">
-				<IeSearchSelect
-					v-model="filters.source"
-					:options="SOURCE_OPTIONS"
-					label="Data Source"
-					:filter="false"
-					@change="loadReport"
-				/>
-			</div>
-			<div v-if="activeKey === 'operator_performance' || activeKey === 'checker_performance'" class="ie-field">
-				<label>Employee Search</label>
-				<input v-model="filters.employee" class="ie-input" placeholder="Name or ID..." @change="loadReport" />
-			</div>
-			<div v-if="activeKey === 'operator_performance'" class="ie-field" style="min-width:190px;">
-				<LinkField
-					v-model="filters.operation"
-					doctype="SD YRP Sewing Operation"
-					label="Operation"
-					placeholder="All Operations"
-					:show-open-button="false"
-					show-clear
-					@update:model-value="loadReport"
-				/>
-			</div>
-		</div>
+				<!-- Collapsible Filters Section -->
+				<div class="ie-filter-card" :class="{ 'ie-filter-card--open': filtersOpen }">
+					<div
+						class="ie-filter-card__head"
+						role="button"
+						tabindex="0"
+						:aria-expanded="filtersOpen"
+						@click="filtersOpen = !filtersOpen"
+						@keydown.enter.prevent="filtersOpen = !filtersOpen"
+						@keydown.space.prevent="filtersOpen = !filtersOpen"
+					>
+						<div class="ie-filter-card__left">
+							<span class="ie-filter-card__title">
+								<i class="pi pi-filter"></i>
+								Filters
+							</span>
+							<span class="ie-badge ie-badge--accent">
+								{{ fmtDate(filters.from_date) }} → {{ fmtDate(filters.to_date) }}
+							</span>
+							<span v-for="chip in activeFilterChips" :key="chip.label" class="ie-badge ie-badge--info">
+								{{ chip.label }}: {{ chip.value }}
+							</span>
+						</div>
+						<div class="ie-filter-card__right">
+							<button
+								v-if="activeFilterChips.length"
+								type="button"
+								class="ie-btn ie-btn--sm"
+								@click.stop="clearExtraFilters"
+							>
+								Clear
+							</button>
+							<span>{{ filtersOpen ? 'Hide Filters' : 'Show Filters' }}</span>
+							<i :class="filtersOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"></i>
+						</div>
+					</div>
+
+					<div v-show="filtersOpen" class="ie-filter-card__body">
+						<div class="ie-preset-group">
+							<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--erp-text-muted);margin-right:2px;">Period:</span>
+							<button
+								v-for="p in DATE_PRESETS"
+								:key="p.key"
+								type="button"
+								class="ie-preset-btn"
+								:class="{ 'ie-preset-btn--active': activePreset === p.key }"
+								@click="applyDatePreset(p.key)"
+							>
+								{{ p.label }}
+							</button>
+						</div>
+
+						<div class="ie-filter-grid">
+							<div class="ie-field" style="min-width:165px;">
+								<DateField v-model="filters.from_date" label="From Date" @update:model-value="activePreset = ''; loadReport()" />
+							</div>
+							<div class="ie-field" style="min-width:165px;">
+								<DateField v-model="filters.to_date" label="To Date" @update:model-value="activePreset = ''; loadReport()" />
+							</div>
+							<div class="ie-field" style="min-width:205px;">
+								<LinkField
+									v-model="filters.supplier"
+									doctype="Supplier"
+									label="Sewing Unit"
+									placeholder="All Units"
+									:filters="{ is_company_location: 1 }"
+									:show-open-button="false"
+									show-clear
+									@update:model-value="loadReport"
+								/>
+							</div>
+							<div class="ie-field" style="min-width:190px;">
+								<LinkField
+									v-model="filters.work_station"
+									doctype="YRP Work Station"
+									label="Workstation / Line"
+									placeholder="All Lines"
+									:filters="{ process_name: 'Stitching', disabled: 0 }"
+									:show-open-button="false"
+									show-clear
+									@update:model-value="loadReport"
+								/>
+							</div>
+							<div class="ie-field" style="min-width:175px;">
+								<LinkField
+									v-model="filters.lot"
+									doctype="SD YRP Lot"
+									label="Lot"
+									placeholder="All Lots"
+									:filters="{ item: ['is', 'set'] }"
+									:show-open-button="false"
+									show-clear
+									@update:model-value="loadReport"
+								/>
+							</div>
+							<div class="ie-field" style="min-width:175px;">
+								<LinkField
+									v-model="filters.item"
+									doctype="Item"
+									label="Style / Item"
+									placeholder="All Styles"
+									:filters="{ item_group: 'Products', disabled: 0 }"
+									:show-open-button="false"
+									show-clear
+									@update:model-value="loadReport"
+								/>
+							</div>
+							<div v-if="showSourceFilter" class="ie-field" style="min-width:175px;">
+								<IeSearchSelect
+									v-model="filters.source"
+									:options="SOURCE_OPTIONS"
+									label="Data Source"
+									:filter="false"
+									@change="loadReport"
+								/>
+							</div>
+							<div v-if="activeKey === 'operator_performance' || activeKey === 'checker_performance'" class="ie-field">
+								<label>Employee Search</label>
+								<input v-model="filters.employee" class="ie-input" placeholder="Name or ID..." @change="loadReport" />
+							</div>
+							<div v-if="activeKey === 'operator_performance'" class="ie-field" style="min-width:190px;">
+								<LinkField
+									v-model="filters.operation"
+									doctype="SD YRP Sewing Operation"
+									label="Operation"
+									placeholder="All Operations"
+									:show-open-button="false"
+									show-clear
+									@update:model-value="loadReport"
+								/>
+							</div>
+						</div>
+					</div>
+				</div>
 
 		<div v-if="errorMsg" class="ie-alert ie-alert--danger">{{ errorMsg }}</div>
 		<div v-if="loading" class="ie-empty">Computing {{ currentTabMeta.label }}...</div>
 
-		<!-- Quick Date Presets + Traffic-Light Legend -->
-		<div class="ie-preset-bar">
+		<!-- Status Filter Strip (Daily Cadre) + Traffic-Light Legend -->
+		<div v-if="!loading && data && activeKey === 'daily_cadre'" class="ie-preset-bar">
 			<div class="ie-preset-group">
-				<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--erp-text-muted);margin-right:2px;">Period:</span>
-				<button
-					v-for="p in DATE_PRESETS"
-					:key="p.key"
-					type="button"
-					class="ie-preset-btn"
-					:class="{ 'ie-preset-btn--active': activePreset === p.key }"
-					@click="applyDatePreset(p.key)"
-				>
-					{{ p.label }}
-				</button>
-			</div>
-			<div v-if="!loading && data && activeKey === 'daily_cadre'" class="ie-preset-group">
 				<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--erp-text-muted);margin-right:2px;">Status:</span>
 				<button type="button" class="ie-preset-btn" :class="{ 'ie-preset-btn--active': statusFilter === 'all' }" @click="statusFilter = 'all'">All ({{ data.rows.length }})</button>
 				<button type="button" class="ie-preset-btn ie-preset-btn--good" :class="{ 'ie-preset-btn--active': statusFilter === 'good' }" @click="statusFilter = 'good'">On Target ({{ dailyStatusCounts.good }})</button>
@@ -1062,6 +1102,33 @@ const errorMsg = ref("")
 const data = ref(null)
 const activePreset = ref("30d")
 const statusFilter = ref("all")
+const filtersOpen = ref(false)
+
+const activeFilterChips = computed(() => {
+	const chips = []
+	if (filters.value.supplier) chips.push({ label: "Unit", value: filters.value.supplier })
+	if (filters.value.work_station) chips.push({ label: "Line", value: filters.value.work_station })
+	if (filters.value.lot) chips.push({ label: "Lot", value: filters.value.lot })
+	if (filters.value.item) chips.push({ label: "Style", value: filters.value.item })
+	if (showSourceFilter.value && filters.value.source && filters.value.source !== "auto") {
+		const opt = SOURCE_OPTIONS.find((o) => o.value === filters.value.source)
+		chips.push({ label: "Source", value: opt?.label || filters.value.source })
+	}
+	if (filters.value.employee) chips.push({ label: "Emp", value: filters.value.employee })
+	if (filters.value.operation) chips.push({ label: "Op", value: filters.value.operation })
+	return chips
+})
+
+function clearExtraFilters() {
+	filters.value.supplier = ""
+	filters.value.work_station = ""
+	filters.value.lot = ""
+	filters.value.item = ""
+	filters.value.employee = ""
+	filters.value.operation = ""
+	filters.value.source = "auto"
+	loadReport()
+}
 
 const today = new Date()
 const thirtyAgo = new Date(today.getTime() - 30 * 86400000)
