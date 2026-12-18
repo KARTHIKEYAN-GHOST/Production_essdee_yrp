@@ -264,3 +264,11 @@ test("amounts keep paise instead of rounding to the rupee", () => {
 	assert.equal(rules.formatDeduction(0.004), "₹0")
 	assert.equal(rules.toPaise("385.714"), 385.71)
 })
+
+test("only HR Manager can submit when the server gives no capability", async () => {
+	const { getPayrollAccess } = await import("../src/departments/hr/payroll/usePayrollProcess.js")
+	const boot = (roles) => ({ user: { name: "someone@example.com", roles } })
+	assert.equal(getPayrollAccess(null, boot(["HR User"])).canSubmit, false)
+	assert.equal(getPayrollAccess(null, boot(["HR Manager"])).canSubmit, true)
+	assert.equal(getPayrollAccess({ can_submit: false }, boot(["HR Manager"])).canSubmit, false)
+})

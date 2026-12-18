@@ -19,7 +19,7 @@ export function getPayrollAccess(capability, boot = globalThis.window?.frappe?.b
 	const hrManager = isAdministrator || roles.includes("HR Manager")
 	return {
 		isApprover: capability?.can_approve_pf ?? hrManager,
-		canSubmit: capability?.can_submit ?? (hrManager || roles.includes("HR User")),
+		canSubmit: capability?.can_submit ?? hrManager,
 	}
 }
 
