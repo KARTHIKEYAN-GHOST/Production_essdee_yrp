@@ -259,6 +259,63 @@ class TestStockBusinessLogic(IntegrationTestCase):
 		self.assertEqual(stock_entry.items[0].lot, "FG Lot")
 		self.assertEqual(stock_entry.items[0].quality_grade, "A")
 
+	def test_fg_stock_entry_valuation_rate_field_and_yrp_stock_entry_mapping(self):
+		meta = frappe.get_meta("SD YRP FG Stock Entry Detail")
+		field = meta.get_field("valuation_rate")
+		self.assertIsNotNone(field)
+		self.assertEqual(field.fieldtype, "Currency")
+		self.assertEqual(field.label, "Valuation Rate")
+		self.assertEqual(field.in_list_view, 1)
+
+		doc = frappe.new_doc("SD YRP FG Stock Entry")
+		doc.name = "FG-VAL-TEST-1"
+		doc.warehouse = "Main Warehouse"
+		doc.posting_date = "2026-08-18"
+		doc.posting_time = "10:30:00"
+		doc.consumed = 0
+		doc.comments = "Valuation rate receipt"
+		doc.items = [
+			frappe._dict(
+				item_variant="VAR-1",
+				qty=4,
+				uom="Box",
+				conversion_factor=5,
+				rate=0,
+				valuation_rate=135.75,
+				allow_zero_valuation_rate=1,
+				lot="LOT-1",
+				quality_grade="A",
+			)
+		]
+		stock_entry = _StockEntryStub()
+		detail_meta = MagicMock()
+		detail_meta.get_field.return_value = True
+		with (
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry.frappe.has_permission"
+			),
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry.frappe.new_doc",
+				return_value=stock_entry,
+			),
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry.frappe.get_meta",
+				return_value=detail_meta,
+			),
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry.get_dimension_fieldnames",
+				return_value=["lot", "quality_grade"],
+			),
+			patch(
+				"essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry.get_default_fg_lot",
+				return_value="FG Lot",
+			),
+		):
+			FGStockEntry._make_yrp_stock_entry(doc)
+
+		self.assertEqual(stock_entry.items[0].rate, 135.75)
+		self.assertEqual(stock_entry.items[0].allow_zero_valuation_rate, 0)
+
 	def test_fg_stock_entry_receipt_allows_zero_rate_by_default(self):
 		doc = frappe.new_doc("SD YRP FG Stock Entry")
 		doc.warehouse = "Main Warehouse"
