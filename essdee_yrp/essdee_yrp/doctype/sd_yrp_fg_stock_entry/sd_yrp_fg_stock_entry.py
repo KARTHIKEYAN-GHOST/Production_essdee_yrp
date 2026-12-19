@@ -9,8 +9,6 @@ from frappe.model.document import Document
 from frappe.utils import cint, cstr, flt
 from yrp.stock.dimensions import apply_dimension_defaults, get_dimension_fieldnames
 from yrp.stock.uom import apply_item_uom
-from yrp.stock.utils import get_stock_balance
-from yrp.yrp.doctype.yrp_item_price.yrp_item_price import get_item_variant_price
 
 
 class SDYRPFGStockEntry(Document):
@@ -28,21 +26,11 @@ class SDYRPFGStockEntry(Document):
 			frappe.throw(_("Row {0}: Quantity must be greater than zero.").format(row.idx))
 		apply_item_uom(row, item_field="item_variant")
 		row.stock_qty = flt(row.qty) * flt(row.conversion_factor)
-		if not flt(row.valuation_rate) and not flt(row.rate):
-			dimensions = {fieldname: row.get(fieldname) for fieldname in get_dimension_fieldnames()}
-			row.rate = get_stock_balance(
-				row.item_variant,
-				self.warehouse,
-				posting_date=self.posting_date,
-				posting_time=self.posting_time,
-				with_valuation_rate=True,
-				uom=row.uom,
-				**dimensions,
-			)[1]
-			if not flt(row.rate):
-				row.rate = get_item_variant_price(row.item_variant, variant_uom=row.uom)
-		effective_rate = flt(row.valuation_rate) if flt(row.valuation_rate) > 0 else flt(row.rate)
-		if not self.consumed and effective_rate <= 0 and not row.allow_zero_valuation_rate:
+		if not flt(row.rate):
+			fg_lot = get_default_fg_lot()
+			sle_rate = get_last_sle_valuation_rate(row.item_variant, self.warehouse, fg_lot)
+			row.rate = flt(sle_rate) * (flt(row.conversion_factor) or 1)
+		if not self.consumed and flt(row.rate) <= 0 and not row.allow_zero_valuation_rate:
 			frappe.throw(
 				_("Row {0}: A positive valuation rate is required for stock receipt.").format(row.idx)
 			)
@@ -109,18 +97,13 @@ class SDYRPFGStockEntry(Document):
 		detail_meta = frappe.get_meta("YRP Stock Entry Detail")
 		fg_lot = get_default_fg_lot()
 		for source in self.items:
-			has_valuation_rate = flt(source.get("valuation_rate")) > 0
-			rate = (
-				flt(source.get("valuation_rate"))
-				if has_valuation_rate
-				else flt(source.rate) / (flt(source.conversion_factor) or 1)
-			)
+			rate = flt(source.rate) / (flt(source.conversion_factor) or 1)
 			values = {
 				"item": source.item_variant,
 				"qty": source.qty,
 				"uom": source.uom,
 				"rate": rate,
-				"allow_zero_valuation_rate": 0 if has_valuation_rate else source.allow_zero_valuation_rate,
+				"allow_zero_valuation_rate": 0 if rate > 0 else source.allow_zero_valuation_rate,
 			}
 			for fieldname, value in get_stock_dimensions(source, fg_lot).items():
 				if detail_meta.get_field(fieldname):
@@ -134,11 +117,7 @@ class SDYRPFGStockEntry(Document):
 		entries = []
 		fg_lot = get_default_fg_lot()
 		for row in self.items:
-			effective_rate = (
-				flt(row.get("valuation_rate"))
-				if flt(row.get("valuation_rate")) > 0
-				else (flt(row.rate) / (flt(row.conversion_factor) or 1))
-			)
+			effective_rate = flt(row.rate) / (flt(row.conversion_factor) or 1)
 			entry = frappe._dict(
 				item=row.item_variant,
 				warehouse=self.warehouse,
@@ -156,6 +135,74 @@ class SDYRPFGStockEntry(Document):
 			entries.append(entry)
 		entries.reverse()
 		make_sl_entries(entries, cancel=True)
+
+
+def get_last_sle_valuation_rate(item_variant: str, warehouse: str | None, fg_lot: str) -> float:
+	"""Return the latest non-zero valuation_rate (per stock UOM) from YRP Stock Ledger Entry.
+
+	Lookup priority:
+	  1. Exact (item_variant, warehouse, fg_lot)
+	  2. Exact (item_variant, fg_lot) across any warehouse
+	  3. Exact item_variant across any warehouse / lot
+	  4. Any sibling variant of the same Item template in fg_lot
+	Returns 0.0 when no positive valuation rate exists in the stock ledger.
+	"""
+	if not item_variant:
+		return 0.0
+
+	def _latest(where_sql: str, params: dict) -> float:
+		row = frappe.db.sql(
+			f"""
+			SELECT valuation_rate
+			FROM `tabYRP Stock Ledger Entry`
+			WHERE is_cancelled = 0
+			  AND IFNULL(valuation_rate, 0) > 0
+			  AND {where_sql}
+			ORDER BY posting_datetime DESC, creation DESC
+			LIMIT 1
+			""",
+			params,
+		)
+		return flt(row[0][0]) if row else 0.0
+
+	if warehouse and fg_lot:
+		rate = _latest("item = %(item)s AND warehouse = %(warehouse)s AND lot = %(lot)s", {
+			"item": item_variant,
+			"warehouse": warehouse,
+			"lot": fg_lot,
+		})
+		if rate > 0:
+			return rate
+
+	if fg_lot:
+		rate = _latest("item = %(item)s AND lot = %(lot)s", {"item": item_variant, "lot": fg_lot})
+		if rate > 0:
+			return rate
+
+	rate = _latest("item = %(item)s", {"item": item_variant})
+	if rate > 0:
+		return rate
+
+	template = frappe.db.get_value("Item", item_variant, "variant_of")
+	if template and fg_lot:
+		row = frappe.db.sql(
+			"""
+			SELECT sle.valuation_rate
+			FROM `tabYRP Stock Ledger Entry` sle
+			INNER JOIN `tabItem` i ON i.name = sle.item
+			WHERE sle.is_cancelled = 0
+			  AND sle.lot = %(lot)s
+			  AND i.variant_of = %(template)s
+			  AND IFNULL(sle.valuation_rate, 0) > 0
+			ORDER BY sle.posting_datetime DESC, sle.creation DESC
+			LIMIT 1
+			""",
+			{"lot": fg_lot, "template": template},
+		)
+		if row and flt(row[0][0]) > 0:
+			return flt(row[0][0])
+
+	return 0.0
 
 
 def get_default_fg_lot() -> str:
@@ -220,7 +267,6 @@ def create_FG_ste(
 			"qty": source.get("qty"),
 			"uom": source.get("uom"),
 			"rate": source.get("rate") or 0,
-			"valuation_rate": flt(source.get("valuation_rate")),
 			"stock_entry_quantity": flt(source.get("stock_entry_quantity")),
 			"row": source.get("row"),
 			"col": source.get("col"),
@@ -247,7 +293,6 @@ def get_stock_entry_detail(stock_entry: str):
 			"row": row.row,
 			"col": row.col,
 			"uom": row.uom,
-			"valuation_rate": flt(row.valuation_rate),
 		}
 		for fieldname in get_dimension_fieldnames():
 			item[fieldname] = row.get(fieldname)
