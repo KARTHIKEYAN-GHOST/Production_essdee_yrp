@@ -6,7 +6,7 @@ const rules = await import("../src/departments/hr/payroll/payrollRules.js")
 const baseRow = (values = {}) => ({
 	name: "row-1", employee: "EMP-1", employee_name: "Arun K", department: "Cutting", salary_mode: "Cash", method: "Wages",
 	shift_count: 6, shift_rate: 500, shift_amount: 3000, piece_amount: 0, salary_amount: 3000,
-	pf: 200, esi: 20, welfare_fund: 0, canteen: 0, canteen_amount: 0, hostel_amount: 0,
+	pf: 200, esi: 20, welfare_fund: 0, canteen: 0, canteen_amount: 0,
 	advance: 0, advance_balance: 0, leave: 0, other_deductions: 0, via_cash: 0, add_to_pay_later: 0,
 	other_additions: 0, advance_addition: 0, ot_addition: 0, from_pay_later: 0, pay_later_balance: 0, pay_later: 0,
 	issues: "", ...values,
@@ -14,7 +14,7 @@ const baseRow = (values = {}) => ({
 const withIssues = (row) => ({ ...row, issueList: rules.rowIssues(row, false) })
 
 test("calculateRow mirrors the server calculate_row", () => {
-	const row = rules.calculateRow(baseRow({ canteen: 1, canteen_amount: 150, hostel_amount: 0, advance: 100, other_additions: 50, ot_addition: 25 }))
+	const row = rules.calculateRow(baseRow({ canteen: 1, canteen_amount: 150, advance: 100, other_additions: 50, ot_addition: 25 }))
 	assert.equal(row.total_deductions, 200 + 20 + 150 + 100)
 	assert.equal(row.total_additions, 75)
 	assert.equal(row.net_amount, 3000 + 75 - 470)
@@ -32,17 +32,18 @@ test("mergeRow mirrors update_edited_wages", () => {
 	assert.equal(rules.mergeRow(server, { shift_count: 7 }).net_amount, 3500 - 220)
 })
 
-test("editable fields follow the server EDITABLE_FIELDS, with hostel open in Draft", () => {
+test("editable fields follow the server EDITABLE_FIELDS, with canteen open in Draft", () => {
 	const draft = rules.editableFields("Draft")
 	assert.ok(rules.WAGE_FIELDS.every((field) => draft.includes(field)))
-	for (const field of ["canteen", "canteen_amount", "hostel_amount"]) assert.ok(draft.includes(field))
+	for (const field of ["canteen", "canteen_amount"]) assert.ok(draft.includes(field))
+	assert.ok(!draft.includes("hostel_amount"))
 	assert.ok(!draft.includes("advance"))
 	assert.deepEqual(rules.editableFields("PF Pending", { isApprover: false }), [])
 	assert.deepEqual(rules.editableFields("PF Pending", { isApprover: true }), rules.WAGE_FIELDS)
 	assert.deepEqual(rules.editableFields("PF Approved"), rules.DEDUCTION_FIELDS)
 	assert.ok(!rules.canEdit("PF Approved", "shift_count"))
 	for (const status of ["Review", "Submitted", "Cancelled"]) assert.deepEqual(rules.editableFields(status, { isApprover: true }), [])
-	assert.ok(rules.canEdit("Draft", "hostel_amount"))
+	assert.ok(rules.canEdit("Draft", "canteen_amount"))
 })
 
 test("status maps to step and reachable steps", () => {
@@ -64,7 +65,7 @@ test("previewIssues uses the server wording", () => {
 	assert.deepEqual(rules.previewIssues(overAdvance), ["Net amount is 0 or less"])
 	const overBalance = rules.calculateRow(baseRow({ advance: 500, advance_balance: 100 }))
 	assert.deepEqual(rules.previewIssues(overBalance), ["Advance deduction more than balance 100"])
-	const both = rules.calculateRow(baseRow({ canteen: 1, canteen_amount: 100, hostel_amount: 200 }))
+	const both = rules.calculateRow(baseRow({ canteen: 1, canteen_amount: 300, hostel: 1 }))
 	assert.deepEqual(rules.previewIssues(both), [])
 	const bank = rules.calculateRow(baseRow({ salary_mode: "Bank", bank_account_status: "Pending" }))
 	assert.ok(rules.previewIssues(bank).includes("Bank account not approved"))
@@ -75,20 +76,19 @@ test("previewIssues uses the server wording", () => {
 })
 
 test("rowIssues keeps server-only issues while a row has edits", () => {
-	const row = rules.calculateRow(baseRow({ issues: "Net pay below 1\nAlready has salary slip SS-1 in this period", canteen: 1, canteen_amount: 100, hostel_amount: 200 }))
+	const row = rules.calculateRow(baseRow({ issues: "Net pay below 1\nAlready has salary slip SS-1 in this period", canteen: 1, canteen_amount: 300 }))
 	assert.deepEqual(rules.rowIssues(row, false), ["Net pay below 1", "Already has salary slip SS-1 in this period"])
 	assert.deepEqual(rules.rowIssues(row, true), ["Already has salary slip SS-1 in this period"])
 })
 
-test("bulk canteen and hostel apply to every ticked row", () => {
-	const rows = [baseRow({ name: "a", canteen: 1 }), baseRow({ name: "b", hostel_amount: 300, canteen: 0 }), baseRow({ name: "c", canteen: 1, canteen_amount: 90 })].map(rules.calculateRow)
+test("bulk canteen applies to every ticked row; hostel has no bulk action of its own", () => {
+	const rows = [baseRow({ name: "a", canteen: 1 }), baseRow({ name: "b", hostel: 1, canteen: 0 }), baseRow({ name: "c", canteen: 1, canteen_amount: 90 })].map(rules.calculateRow)
 	const canteen = rules.applyBulk(rows, "canteen", 120, { status: "Draft" })
 	assert.deepEqual([...canteen.changes.keys()], ["a", "c"])
 	assert.deepEqual(canteen.skipped.map((row) => row.name), ["b"])
 	assert.deepEqual(canteen.changes.get("a"), { canteen_amount: 120 })
-	const hostel = rules.applyBulk(rows, "hostel", 450, { status: "Draft" })
-	assert.deepEqual([...hostel.changes.keys()], ["a", "b", "c"])
-	assert.equal(rules.applyBulk(rows, "hostel", 450, { status: "Review" }).changes.size, 0)
+	assert.equal(rules.BULK_APPLIERS.hostel, undefined)
+	assert.equal(rules.applyBulk(rows, "canteen", 450, { status: "Review" }).changes.size, 0)
 })
 
 test("bulk advance, full balance and via cash cap at the salary", () => {
@@ -108,12 +108,12 @@ test("bulk advance, full balance and via cash cap at the salary", () => {
 
 test("bulk bar follows the active chip", () => {
 	assert.deepEqual(rules.bulkActionsFor("wages", "canteen", "Draft").actions, ["canteen"])
-	for (const view of ["hostel", "migrant", "nonmigrant"]) assert.deepEqual(rules.bulkActionsFor("wages", view, "Draft").actions, ["hostel"])
+	for (const view of ["hostel", "migrant", "nonmigrant"]) assert.deepEqual(rules.bulkActionsFor("wages", view, "Draft").actions, ["canteen"])
 	assert.deepEqual(rules.bulkActionsFor("wages", "all", "Draft"), { actions: [], hint: "" })
 	assert.deepEqual(rules.bulkActionsFor("wages", "canteen", "PF Pending"), { actions: [], hint: "" })
 	assert.deepEqual(rules.bulkActionsFor("pf", "all", "PF Pending", { isApprover: true }), { actions: [], hint: "" })
 	assert.deepEqual(rules.bulkActionsFor("pf", "all", "PF Pending").actions, [])
-	assert.deepEqual(rules.bulkActionsFor("deductions", "hostel", "PF Approved").actions, ["hostel"])
+	assert.deepEqual(rules.bulkActionsFor("deductions", "hostel", "PF Approved").actions, ["canteen"])
 	assert.deepEqual(rules.bulkActionsFor("deductions", "advanceBalance", "PF Approved").actions, ["advance", "advanceFull"])
 	assert.deepEqual(rules.bulkActionsFor("deductions", "viaCash", "PF Approved").actions, ["viaCash"])
 	assert.deepEqual(rules.bulkActionsFor("deductions", "otherAmount", "PF Approved").actions, ["other"])
@@ -121,9 +121,9 @@ test("bulk bar follows the active chip", () => {
 })
 
 test("chips count rows; migrant chips list only hostel rows and hide without them", () => {
-	const rows = [baseRow({ name: "a", canteen: 1, canteen_amount: 50 }), baseRow({ name: "b", employee: "EMP-2", hostel_amount: 300, issues: "Net pay below 1" })].map(rules.calculateRow).map(withIssues)
+	const rows = [baseRow({ name: "a", canteen: 1, canteen_amount: 50 }), baseRow({ name: "b", employee: "EMP-2", hostel: 1, issues: "Net pay below 1" })].map(rules.calculateRow).map(withIssues)
 	const chips = rules.chipsFor("wages", rows, { editedNames: new Set(["b"]) })
-	assert.deepEqual(chips.map((chip) => [chip.key, chip.count]), [["all", 2], ["issues", 1], ["shift", 2], ["piece", 0], ["canteen", 1], ["hostel", 1], ["pf", 2], ["nopf", 0], ["edited", 1]])
+	assert.deepEqual(chips.map((chip) => [chip.key, chip.count]), [["all", 2], ["issues", 1], ["shift", 2], ["piece", 0], ["canteen", 1], ["hostel", 1], ["migrant", 0], ["nonmigrant", 1], ["pf", 2], ["nopf", 0], ["edited", 1]])
 	const stay = [baseRow({ name: "m", hostel: 1, is_migrant: 1 }), baseRow({ name: "n", hostel: 1, is_migrant: 0 }), baseRow({ name: "o", hostel: 0, is_migrant: 1 }), baseRow({ name: "p", hostel: 0, is_migrant: 0 })].map(rules.calculateRow).map(withIssues)
 	const withMigrant = rules.chipsFor("wages", stay)
 	assert.equal(withMigrant.find((chip) => chip.key === "migrant").label, "Migrant + Hostel")
@@ -140,12 +140,13 @@ test("chips count rows; migrant chips list only hostel rows and hide without the
 })
 
 test("totals add up and slip creation settles", () => {
-	const rows = [baseRow({ name: "a", advance: 100, advance_balance: 100 }), baseRow({ name: "b", hostel_amount: 300, issues: "x" })].map(rules.calculateRow).map(withIssues)
+	const rows = [baseRow({ name: "a", advance: 100, advance_balance: 100 }), baseRow({ name: "b", canteen: 1, canteen_amount: 300, issues: "x" })].map(rules.calculateRow).map(withIssues)
 	const totals = rules.getTotals(rows)
 	assert.equal(totals.salary, 6000)
 	assert.equal(totals.net, totals.salary + totals.additions - totals.deductions)
 	assert.equal(totals.issues, 1)
-	assert.equal(totals.hostel, 300)
+	assert.equal(totals.canteen, 300)
+	assert.equal(totals.hostel, undefined)
 	assert.ok(!rules.isSlipCreationSettled({ employees: [{ salary_slip: "SS-1" }, { issues: "" }] }))
 	assert.ok(rules.isSlipCreationSettled({ employees: [{ salary_slip: "SS-1" }, { issues: "Skipped: already has salary slip SS-2" }] }))
 	const draft = { salary_slip: "SS-3", issues: "Salary slip SS-3 left in Draft: Bank Account was not Approved" }
@@ -189,10 +190,10 @@ test("deductions show a minus sign except when zero", () => {
 test("columns follow the step and the chip", () => {
 	const keys = (layout) => layout.columns.map((item) => item.key)
 	const wages = rules.columnsFor("wages", "all", { rows: [baseRow()] })
-	assert.deepEqual(keys(wages), ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "canteen", "canteen_amount", "hostel_amount", "pf", "esi", "via_cash", "net_amount"])
+	assert.deepEqual(keys(wages), ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "canteen", "canteen_amount", "pf", "esi", "via_cash", "net_amount"])
 	assert.ok(wages.mode && wages.issueColumn && !wages.focused)
 	assert.ok(keys(rules.columnsFor("wages", "all", { rows: [baseRow({ welfare_fund: 20 })] })).includes("welfare_fund"))
-	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "hostel_amount", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "net_amount"])
 	const deductions = keys(rules.columnsFor("deductions", "all"))
 	assert.ok(deductions.includes("pf") && deductions.includes("esi"))
 	assert.equal(deductions.at(-1), "net_amount")
@@ -238,7 +239,7 @@ test("issues come from server wording and say which fields fix them", () => {
 test("net 0 or less is a row issue fixed by the deductions", () => {
 	const info = rules.issueInfo("Net amount is 0 or less")
 	assert.equal(info.target, "row")
-	assert.deepEqual(rules.issueFields("Net amount is 0 or less"), ["advance", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"])
+	assert.deepEqual(rules.issueFields("Net amount is 0 or less"), ["advance", "canteen_amount", "other_deductions", "pf", "esi"])
 	const negative = rules.calculateRow(baseRow({ other_deductions: 3000, issues: "Net amount is 0 or less" }))
 	assert.deepEqual(rules.rowIssues(negative, false), ["Net amount is 0 or less"])
 	assert.deepEqual(rules.rowIssues({ ...negative, other_deductions: 0, net_amount: 2780 }, true), [])
@@ -271,7 +272,7 @@ test("amounts keep paise instead of rounding to the rupee", () => {
 	const server = baseRow({ shift_count: 9.75, shift_rate: 350, shift_amount: 3412.5, salary_amount: 3412.5, piece_amount: 0 })
 	assert.equal(rules.mergeRow(server, { shift_count: 4.75 }).salary_amount, 1662.5)
 	assert.equal(rules.mergeRow(server, { shift_rate: 510, shift_count: 4.75 }).salary_amount, 2422.5)
-	assert.equal(rules.calculateRow(baseRow({ salary_amount: 0.3, pf: 0.1, esi: 0.1, hostel_amount: 0, canteen: 0, advance: 0 })).net_amount, 0.1)
+	assert.equal(rules.calculateRow(baseRow({ salary_amount: 0.3, pf: 0.1, esi: 0.1, canteen: 0, advance: 0 })).net_amount, 0.1)
 	assert.equal(rules.formatMoney(3412.5), "₹3,412.5")
 	assert.equal(rules.formatMoney(3413), "₹3,413")
 	assert.equal(rules.formatDeduction(0.004), "₹0")

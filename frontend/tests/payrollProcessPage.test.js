@@ -34,15 +34,15 @@ test("stepper highlights the status step and opens only reachable steps", () => 
 test("bulk bar shows only with a selection and an action or hint", () => {
 	assert.equal(findNodes(mountBulkBar({ count: 0, actions: ["canteen"] }), hasClass("payroll-bulk")).length, 0)
 	assert.equal(findNodes(mountBulkBar({ count: 2, actions: [] }), hasClass("payroll-bulk")).length, 0)
-	const hint = mountBulkBar({ count: 2, actions: [], hint: "Pick the Canteen or Hostel filter to set amounts" })
-	assert.match(textOf(hint), /Pick the Canteen or Hostel filter/)
+	const hint = mountBulkBar({ count: 2, actions: [], hint: "Pick the Canteen filter to set amounts" })
+	assert.match(textOf(hint), /Pick the Canteen filter/)
 	const hostel = mountBulkBar({ count: 3, ...rules.bulkActionsFor("wages", "hostel", "Draft") })
 	assert.match(textOf(hostel), /3 selected/)
-	assert.match(textOf(hostel), /Hostel ₹/)
-	assert.doesNotMatch(textOf(hostel), /Canteen ₹/)
+	assert.match(textOf(hostel), /Canteen ₹/)
+	assert.doesNotMatch(textOf(hostel), /Hostel ₹/)
 	const migrant = mountBulkBar({ count: 3, ...rules.bulkActionsFor("wages", "migrant", "Draft") })
-	assert.match(textOf(migrant), /Hostel ₹/)
-	assert.doesNotMatch(textOf(migrant), /Canteen ₹/)
+	assert.match(textOf(migrant), /Canteen ₹/)
+	assert.doesNotMatch(textOf(migrant), /Hostel ₹/)
 })
 
 test("review summary leaves out skipped issue rows and says so", () => {

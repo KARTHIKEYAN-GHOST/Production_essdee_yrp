@@ -35,7 +35,6 @@ const items = computed(() => {
 			{ label: "Employees", value: totals.employees },
 			{ label: "Total salary", value: money(totals.salary), tone: "highlight" },
 			{ label: "Canteen", value: money(totals.canteen), view: "canteen" },
-			{ label: "Hostel", value: money(totals.hostel), view: "hostel" },
 			{ label: "Net pay", value: money(totals.net) },
 		],
 		pf: [
@@ -48,7 +47,7 @@ const items = computed(() => {
 		deductions: [
 			{ label: "Advance", value: money(totals.advance), tone: "highlight", view: "advanceBalance" },
 			{ label: "Via cash", value: money(totals.viaCash), view: "viaCash" },
-			{ label: "Canteen + hostel", value: money(totals.canteen + totals.hostel) },
+			{ label: "Canteen", value: money(totals.canteen) },
 			{ label: "Total deductions", value: money(totals.deductions) },
 			{ label: "Net pay", value: money(totals.net), tone: "highlight" },
 		],

@@ -120,10 +120,10 @@ const props = defineProps({
 const emit = defineEmits(["update:visible", "save"])
 const OVERLAY_ROOM = 250
 const FIX_LABELS = { bank_name: "Bank name", bank_ac_no: "Account number", sd_bank_account_name: "Account holder name", ifsc_code: "IFSC", sd_staff_salary: "Staff salary per month", advance: "Advance", from_pay_later: "From pay later", method: "Salary slip method",
-	canteen_amount: "Canteen", hostel_amount: "Hostel", other_deductions: "Other deductions", pf: "PF", esi: "ESI" }
+	canteen_amount: "Canteen", other_deductions: "Other deductions", pf: "PF", esi: "ESI" }
 const PLACEHOLDERS = { bank_ac_no: "9 to 18 digits", ifsc_code: "e.g. SBIN0001234" }
 const MAX_LENGTH = { bank_ac_no: 18, ifsc_code: 11 }
-const MONEY_FIELDS = new Set(["sd_staff_salary", "advance", "from_pay_later", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"])
+const MONEY_FIELDS = new Set(["sd_staff_salary", "advance", "from_pay_later", "canteen_amount", "other_deductions", "pf", "esi"])
 const EMPLOYEE_FIELDS = new Set(["bank_name", "bank_ac_no", "sd_bank_account_name", "ifsc_code", "sd_staff_salary", "sd_bank_account_status"])
 const CLOSED = ["Submitted", "Cancelled"]
 const selects = {}
@@ -134,7 +134,7 @@ const touched = reactive({})
 const showAllErrors = ref(false)
 const savingNext = ref(false)
 const activeIssue = ref("")
-const STAY_FIELDS = [{ key: "canteen", label: "Canteen", kind: "check", locked: true }, { key: "canteen_amount", label: "Canteen ₹" }, { key: "hostel_amount", label: "Hostel ₹" }]
+const STAY_FIELDS = [{ key: "canteen", label: "Canteen", kind: "check", locked: true }, { key: "canteen_amount", label: "Canteen ₹" }]
 const WAGE_GROUP = [
 	{ key: "shift_count", label: "Shifts", step: 0.25 }, { key: "shift_rate", label: "Rate ₹" }, { key: "shift_amount", label: "Shift amount ₹" },
 	{ key: "piece_amount", label: "Piece amount ₹" }, { key: "salary_amount", label: "Salary ₹" }, { key: "payable_days", label: "General shifts", step: 0.25 },
@@ -203,7 +203,7 @@ const headerTags = computed(() => {
 	const row = props.row
 	const tags = [row.employment_type, profile.value.branch || props.branch || "All units", row.department].filter(Boolean).map((label) => ({ label }))
 	tags.push(Number(row.pay_later) ? { label: "Pay later", tone: "later" } : { label: row.salary_mode || "No mode", tone: row.salary_mode === "Bank" ? "bank" : "cash" })
-	if (toNumber(row.hostel_amount) > 0 || Number(profile.value.hostel)) tags.push({ label: "Hostel", tone: "accent" })
+	if (Number(row.hostel) || Number(profile.value.hostel)) tags.push({ label: "Hostel", tone: "accent" })
 	if (Number(row.canteen) || Number(profile.value.canteen)) tags.push({ label: "Canteen", tone: "accent" })
 	if (migrantLabel.value !== "—") tags.push({ label: migrantLabel.value })
 	tags.push(toNumber(row.pf) > 0 ? { label: toNumber(row.esi) > 0 ? "PF · ESI" : "PF", tone: "ok" } : { label: "No PF" })
@@ -232,9 +232,9 @@ const profileSections = computed(() => {
 		] },
 		{ title: "Pay & statutory", items: pay },
 		{ title: "Hostel & canteen", items: [
-			["Hostel", toNumber(row.hostel_amount) > 0 || Number(profile.value.hostel) ? "Yes" : "No", toNumber(row.hostel_amount) > 0 ? "" : "dim"],
+			["Hostel", Number(row.hostel) || Number(profile.value.hostel) ? "Yes" : "No", Number(row.hostel) ? "" : "dim"],
 			["Canteen", Number(row.canteen) || Number(profile.value.canteen) ? "Member" : "No", Number(row.canteen) ? "" : "dim"],
-			["Hostel amount", formatMoney(row.hostel_amount)], ["Canteen amount", formatMoney(row.canteen_amount)],
+			["Canteen amount", formatMoney(row.canteen_amount)],
 		] },
 	]
 })
@@ -350,7 +350,7 @@ function resetFixDraft() {
 	Object.keys(touched).forEach((key) => delete touched[key])
 	showAllErrors.value = false
 	for (const field of EMPLOYEE_FIELDS) fixDraft[field] = savedEmployeeValue(field) ?? ""
-	for (const field of ["advance", "from_pay_later", "method", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"]) fixDraft[field] = props.row[field] ?? ""
+	for (const field of ["advance", "from_pay_later", "method", "canteen_amount", "other_deductions", "pf", "esi"]) fixDraft[field] = props.row[field] ?? ""
 	if (fixDraft.sd_bank_account_status !== "Approved") fixDraft.sd_bank_account_status = "Pending Approval"
 }
 
