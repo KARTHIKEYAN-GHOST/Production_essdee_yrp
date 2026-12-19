@@ -269,12 +269,11 @@ class TestStockBusinessLogic(IntegrationTestCase):
 		module = "essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry"
 		with (
 			patch(f"{module}.apply_item_uom"),
-			patch(f"{module}.get_default_fg_lot", return_value="FG Lot"),
 			patch(f"{module}.get_last_sle_valuation_rate", return_value=135.75) as mock_lookup,
 		):
 			doc._prepare_row(row)
 
-		mock_lookup.assert_called_once_with("VAR-1", "Main Warehouse", "FG Lot")
+		mock_lookup.assert_called_once_with("VAR-1")
 		self.assertAlmostEqual(row.rate, 135.75 * 5)
 
 		doc.name = "FG-VAL-TEST-1"
@@ -308,7 +307,6 @@ class TestStockBusinessLogic(IntegrationTestCase):
 		module = "essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry"
 		with (
 			patch(f"{module}.apply_item_uom"),
-			patch(f"{module}.get_default_fg_lot", return_value="FG Lot"),
 			patch(f"{module}.get_last_sle_valuation_rate", return_value=0.0),
 		):
 			doc._prepare_row(row)
@@ -317,26 +315,32 @@ class TestStockBusinessLogic(IntegrationTestCase):
 			row.allow_zero_valuation_rate = 0
 			self.assertRaises(frappe.ValidationError, doc._prepare_row, row)
 
-	def test_get_last_sle_valuation_rate_fallback_order(self):
+	def test_get_last_sle_valuation_rate_ignores_lot_and_falls_back_to_template(self):
 		from essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry import (
 			get_last_sle_valuation_rate,
 		)
 
 		module = "essdee_yrp.essdee_yrp.doctype.sd_yrp_fg_stock_entry.sd_yrp_fg_stock_entry"
-		# Falls through exact bucket -> FG Lot -> any lot -> sibling variant of same template
+		# Takes latest non-zero SLE across any lot/warehouse directly for exact item
+		with patch(f"{module}.frappe.db.sql", return_value=[(142.5,)]) as mock_sql:
+			self.assertEqual(get_last_sle_valuation_rate("STYLE-TEMPLATE-80 cm"), 142.5)
+			self.assertEqual(mock_sql.call_count, 1)
+			self.assertNotIn("lot =", mock_sql.call_args.args[0])
+
+		# Falls back to sibling variant of same template across any lot
 		with (
-			patch(f"{module}.frappe.db.sql", side_effect=[[], [], [], [(88.5,)]]) as mock_sql,
+			patch(f"{module}.frappe.db.sql", side_effect=[[], [(88.5,)]]) as mock_sql,
 			patch(f"{module}.frappe.db.get_value", return_value="STYLE-TEMPLATE"),
 		):
-			self.assertEqual(get_last_sle_valuation_rate("STYLE-TEMPLATE-80 cm", "WH-1", "FG Lot"), 88.5)
-			self.assertEqual(mock_sql.call_count, 4)
+			self.assertEqual(get_last_sle_valuation_rate("STYLE-TEMPLATE-80 cm"), 88.5)
+			self.assertEqual(mock_sql.call_count, 2)
 
 		# Returns 0.0 when old stock ledger has no positive rate
 		with (
-			patch(f"{module}.frappe.db.sql", side_effect=[[], [], [], []]),
+			patch(f"{module}.frappe.db.sql", side_effect=[[], []]),
 			patch(f"{module}.frappe.db.get_value", return_value="STYLE-TEMPLATE"),
 		):
-			self.assertEqual(get_last_sle_valuation_rate("STYLE-TEMPLATE-80 cm", "WH-1", "FG Lot"), 0.0)
+			self.assertEqual(get_last_sle_valuation_rate("STYLE-TEMPLATE-80 cm"), 0.0)
 
 	def test_item_conversion_preserves_total_value_when_quantities_differ(self):
 		doc = frappe.new_doc("SD YRP Item Conversion")
