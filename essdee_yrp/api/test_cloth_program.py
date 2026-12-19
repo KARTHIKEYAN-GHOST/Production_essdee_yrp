@@ -146,14 +146,20 @@ def _ensure_swap_process(process_name, attribute):
 def _reset_cpd(cloth_item):
 	"""IntegrationTestCase only rolls back at CLASS teardown (addClassCleanup),
 	NOT per test method — every test in this class shares one uncommitted
-	transaction, so a CPD built by an earlier test method is still visible to a
-	later one. _find_or_create_cpd's additive seeding is exactly what makes this
-	dangerous here: a test asserting a single fresh dia row would silently see a
-	prior test's union-merged rows. Drop any leftover CPD (+ its matrices) for the
-	shared test cloth Item so each test starts from a known-empty state."""
-	name = frappe.db.get_value("YRP Item Production Detail", {"item": cloth_item, "is_cloth_item": 1}, "name")
-	if name:
+	transaction, so CPDs built by an earlier test method are still visible to a
+	later one. Drop every leftover CPD (+ its matrices and Lot Fabric Detail
+	links) for the shared test cloth Item so each test starts cleanly."""
+	names = frappe.get_all(
+		"YRP Item Production Detail",
+		filters={"item": cloth_item, "is_cloth_item": 1},
+		pluck="name",
+	)
+	for name in names:
 		frappe.db.delete("YRP IPD Process Matrix", {"ipd": name})
+		frappe.db.delete(
+			"SD YRP Lot Fabric Detail",
+			{"production_detail": name, "parenttype": "SD YRP Lot"},
+		)
 		frappe.delete_doc("YRP Item Production Detail", name, force=True, ignore_permissions=True)
 
 
@@ -1135,13 +1141,17 @@ class TestClothProgram(IntegrationTestCase):
 		cpd = frappe.get_doc("YRP Item Production Detail", second)
 		self.assertEqual(len(cpd.knitting_dia_details), 1)
 		self.assertEqual(len(cpd.dyeing_colour_details), 1)
-		# Additive seeding: a sibling lot demanding a NEW dia on the SAME shared
-		# cloth must UNION into the CPD, never wipe the earlier lot's rows.
+		# Adding a NEW dia without owning the existing CPD must create a NEW
+		# version instead of mutating the existing CPD's rows/matrices.
 		dia2 = _ensure_iav("Dia", "_Test 70 Dia CPD")
 		third = _find_or_create_cpd(
 			self.cloth, self.selection, {(_attribute_value(self.dia), self.red): 1.0, (dia2, self.red): 1.0}
 		)
-		self.assertEqual(third, first)
+		self.assertNotEqual(third, first)
+		first_doc = frappe.get_doc("YRP Item Production Detail", first)
+		self.assertEqual(
+			{_attribute_value(r.dia) for r in first_doc.knitting_dia_details}, {_attribute_value(self.dia)}
+		)
 		cpd = frappe.get_doc("YRP Item Production Detail", third)
 		self.assertEqual(
 			{_attribute_value(r.dia) for r in cpd.knitting_dia_details}, {_attribute_value(self.dia), dia2}
@@ -1612,11 +1622,22 @@ class TestClothProgram(IntegrationTestCase):
 			{"Colour": amel, "Dia": final_dia},
 		)
 
+	def _link_owning_lot(self, cpd_name, suffix):
+		return frappe.get_doc(
+			{
+				"doctype": "SD YRP Lot",
+				"lot_name": f"_Test Own CPD Lot {suffix} {frappe.generate_hash(length=6)}",
+				"lot_fabric_details": [{"cloth_item": self.cloth, "production_detail": cpd_name}],
+			}
+		).insert(ignore_permissions=True)
+
 	def test_rebuild_preserves_custom_fabric_steps(self):
 		"""A manually-added generic step OUTSIDE the managed tab sequences
 		(10/20/30) — e.g. an in-chain Washing at seq 40 — must survive a
-		re-build; the managed rows are refreshed (new dia appears)."""
+		re-build of the lot's own unshared CPD; the managed rows are refreshed
+		(new dia appears)."""
 		cpd_name = _find_or_create_cpd(self.cloth, self.selection, self.tuples)
+		lot = self._link_owning_lot(cpd_name, "CustomStep")
 		wash = _ensure_process("_Test Wash CPD")
 		cpd = frappe.get_doc("YRP Item Production Detail", cpd_name)
 		cpd.append(
@@ -1632,9 +1653,13 @@ class TestClothProgram(IntegrationTestCase):
 		_save_generated_cpd(cpd)
 
 		dia2 = _ensure_iav("Dia", "_Test 70 Dia CPD")
-		_find_or_create_cpd(
-			self.cloth, self.selection, {(_attribute_value(self.dia), self.red): 1.0, (dia2, self.red): 1.0}
+		rebuilt = _find_or_create_cpd(
+			self.cloth,
+			dict(self.selection, production_detail=cpd_name),
+			{(_attribute_value(self.dia), self.red): 1.0, (dia2, self.red): 1.0},
+			rebuilding_lot=lot.name,
 		)
+		self.assertEqual(rebuilt, cpd_name)
 		cpd = frappe.get_doc("YRP Item Production Detail", cpd_name)
 		by_seq = {r.sequence: r for r in cpd.fabric_processes}
 		self.assertEqual(set(by_seq), {10, 20, 40})
@@ -1645,18 +1670,22 @@ class TestClothProgram(IntegrationTestCase):
 		self.assertEqual(knit_dias, {_attribute_value(self.dia), dia2})
 
 	def test_blank_yarn_rebuild_clears_stale_managed_rows(self):
-		"""Review follow-up (Important #1): a REBUILD with a blank yarn on a CPD
-		whose managed rows were persisted earlier must CLEAR them — leaving them
-		would serve a stale chain (old yarn input, new dias missing from the
-		Introduce mappings -> opaque reachability failure). With the table
-		emptied the adapter serves the fresh tabs, pre-fix behavior exactly."""
-		_find_or_create_cpd(self.cloth, self.selection, self.tuples)
+		"""Review follow-up (Important #1): a REBUILD with a blank yarn on a
+		lot's own unshared CPD whose managed rows were persisted earlier must
+		CLEAR them — leaving them would serve a stale chain (old yarn input,
+		new dias missing from the Introduce mappings -> opaque reachability
+		failure). With the table emptied the adapter serves the fresh tabs,
+		pre-fix behavior exactly."""
+		orig_name = _find_or_create_cpd(self.cloth, self.selection, self.tuples)
+		lot = self._link_owning_lot(orig_name, "BlankYarn")
 		dia2 = _ensure_iav("Dia", "_Test 70 Dia CPD")
 		cpd_name = _find_or_create_cpd(
 			self.cloth,
-			dict(self.selection, yarn_item=None),
+			dict(self.selection, yarn_item=None, production_detail=orig_name),
 			{(_attribute_value(self.dia), self.red): 1.0, (dia2, self.red): 1.0},
+			rebuilding_lot=lot.name,
 		)
+		self.assertEqual(cpd_name, orig_name)
 		cpd = frappe.get_doc("YRP Item Production Detail", cpd_name)
 		self.assertEqual(cpd.get("fabric_processes"), [])
 		self.assertEqual(cpd.get("fabric_value_mappings"), [])
@@ -1664,10 +1693,11 @@ class TestClothProgram(IntegrationTestCase):
 		self.assertIn(frozenset({("Dia", dia2), ("Colour", self.red)}), final_combos(cpd))
 
 	def test_blank_yarn_rebuild_throws_when_custom_steps_present(self):
-		"""Review follow-up (Important #1): when the CPD ALSO carries custom
-		unmanaged steps, clearing only the managed rows would leave a partial
-		table that drops knitting/dyeing from the chain — refuse loudly."""
+		"""Review follow-up (Important #1): when the lot's own CPD ALSO carries
+		custom unmanaged steps, clearing only the managed rows would leave a
+		partial table that drops knitting/dyeing from the chain — refuse loudly."""
 		cpd_name = _find_or_create_cpd(self.cloth, self.selection, self.tuples)
+		lot = self._link_owning_lot(cpd_name, "BlankYarnCustom")
 		wash = _ensure_process("_Test Wash CPD")
 		cpd = frappe.get_doc("YRP Item Production Detail", cpd_name)
 		cpd.append(
@@ -1682,7 +1712,12 @@ class TestClothProgram(IntegrationTestCase):
 		)
 		_save_generated_cpd(cpd)
 		with self.assertRaisesRegex(frappe.ValidationError, "[Yy]arn"):
-			_find_or_create_cpd(self.cloth, dict(self.selection, yarn_item=None), self.tuples)
+			_find_or_create_cpd(
+				self.cloth,
+				dict(self.selection, yarn_item=None, production_detail=cpd_name),
+				self.tuples,
+				rebuilding_lot=lot.name,
+			)
 
 	def test_rebuild_renumbers_child_idx(self):
 		"""Review follow-up (Important #2): kept rows retain their old idx while
@@ -1691,6 +1726,7 @@ class TestClothProgram(IntegrationTestCase):
 		the chain out of order. After a rebuild the fabric_processes idx must
 		be unique, gapless and sequence-ordered."""
 		cpd_name = _find_or_create_cpd(self.cloth, self.selection, self.tuples)
+		lot = self._link_owning_lot(cpd_name, "RenumberIdx")
 		wash = _ensure_process("_Test Wash CPD")
 		cpd = frappe.get_doc("YRP Item Production Detail", cpd_name)
 		cpd.append(
@@ -1704,7 +1740,13 @@ class TestClothProgram(IntegrationTestCase):
 			},
 		)
 		_save_generated_cpd(cpd)
-		_find_or_create_cpd(self.cloth, self.selection, self.tuples)
+		rebuilt = _find_or_create_cpd(
+			self.cloth,
+			dict(self.selection, production_detail=cpd_name),
+			self.tuples,
+			rebuilding_lot=lot.name,
+		)
+		self.assertEqual(rebuilt, cpd_name)
 		cpd = frappe.get_doc("YRP Item Production Detail", cpd_name)
 		rows = sorted(cpd.fabric_processes, key=lambda r: r.idx)
 		self.assertEqual([r.idx for r in rows], [1, 2, 3])
@@ -2329,6 +2371,9 @@ class TestClothProgram(IntegrationTestCase):
 			first_cpd_name = next(
 				row.production_detail for row in lot.lot_fabric_details if row.cloth_item == self.cloth
 			)
+			# A sibling lot also references first_cpd_name so rebuilding lot with
+			# updated compacting details must preserve first_cpd_name's snapshot.
+			self._link_owning_lot(first_cpd_name, "CompactingSibling")
 
 			frappe.db.set_value(
 				"SD YRP IPD Compacting Details",
@@ -2459,8 +2504,9 @@ class TestClothProgram(IntegrationTestCase):
 		lot_save_lots = [
 			call.args[0].name for call in build_plan.call_args_list if not call.kwargs.get("ipd_doc")
 		]
-		self.assertNotIn(lot.name, hook_lots)
-		self.assertIn(sibling.name, hook_lots)
+		# Exact shared match writes nothing to the shared CPD, so neither lot nor
+		# sibling is replanned by the IPD on_update hook.
+		self.assertEqual(hook_lots, [])
 		self.assertIn(lot.name, lot_save_lots)
 		lot.reload()
 		program = next(r for r in lot.lot_fabric_programs if r.cloth_item == self.cloth)
@@ -3081,3 +3127,329 @@ class TestRegenerateClothIPDMatrix(TestCase):
 			with self.assertRaises(frappe.PermissionError):
 				regenerate_ipd_matrix(doc.name)
 		doc.save.assert_not_called()
+
+
+class TestClothProgramCPDReuseSafety(IntegrationTestCase):
+	"""CPD sharing & ownership invariants for Build Cloth Program.
+
+	- Exact profile+recipe+route+process match: share with ZERO writes.
+	- Different profile/recipe/route/process: create a NEW CPD version unless
+	  rebuilding the SAME lot's OWN CPD and NO other lot or document uses it.
+	- Never adopt/overwrite an unreferenced old CPD version (the -4 bug).
+	"""
+
+	def setUp(self):
+		self.dia = _ensure_iav("Dia", "_Test 28 Dia Reuse")
+		self.dia2 = _ensure_iav("Dia", "_Test 30 Dia Reuse")
+		self.greige = _ensure_iav("Colour", "_Test Greige Reuse")
+		self.red = _ensure_iav("Colour", "_Test Red Reuse")
+		self.blue = _ensure_iav("Colour", "_Test Blue Reuse")
+		self.yarn = _ensure_item("_Test Yarn Reuse")
+		self.yarn2 = _ensure_item("_Test Yarn2 Reuse")
+		self.k_proc = _ensure_process("_Test Knit Reuse", is_item_conversion=1)
+		self.d_proc = _ensure_process("_Test Dye Reuse")
+		self.c_proc = _ensure_swap_process("_Test Compact Reuse", "Dia")
+		self.wash_proc = _ensure_process("_Test Wash Reuse")
+		self.bleach_proc = _ensure_process("_Test Bleach Reuse")
+
+		cloth_name = f"_Test Reuse Cloth {frappe.generate_hash(length=8)}"
+		self.cloth = _ensure_item(cloth_name)
+		cloth_item = frappe.get_doc("Item", self.cloth)
+		cloth_item.has_variants = 1
+		cloth_item.variant_based_on = "Item Attribute"
+		cloth_item.set("attributes", [{"attribute": "Dia"}, {"attribute": "Colour"}])
+		cloth_item.save(ignore_permissions=True)
+		frappe.db.set_value("Item", self.cloth, "is_cloth_item", 1)
+		frappe.clear_document_cache("Item", self.cloth)
+
+	def _make_lot(self, suffix):
+		return frappe.get_doc(
+			{
+				"doctype": "SD YRP Lot",
+				"lot_name": f"_Test Reuse Lot {suffix} {frappe.generate_hash(length=6)}",
+			}
+		).insert(ignore_permissions=True)
+
+	def _selection(self, **overrides):
+		base = {
+			"cloth_item": self.cloth,
+			"yarn_item": self.yarn,
+			"knitting_process": self.k_proc,
+			"dyeing_process": self.d_proc,
+			"compacting_process": None,
+			"cloth_per_kg_yarn": 1.0,
+			"greige_colour": self.greige,
+		}
+		base.update(overrides)
+		return base
+
+	def _build(self, lot, selection, demand):
+		with patch.object(cloth_program, "compute_cloth_demand", return_value=demand):
+			res = build_cloth_programs(lot.name, [selection])
+		return res["programs"][0]["cpd"]
+
+	def test_never_adopts_or_overwrites_unreferenced_old_cpd_version(self):
+		"""Reproduces the -4 bug: an old unreferenced CPD must never be adopted
+		and overwritten when a lot builds with a different selection (e.g. extra
+		process or extra Dia route)."""
+		old_sel = self._selection(
+			colour_yarn_recipes=[{"colour": self.red, "yarn_item": self.yarn, "ratio": 100}],
+			fabric_routes=[
+				{
+					"finished_dia": _attribute_value(self.dia),
+					"finished_colour": self.red,
+					"knitting_output_dia": _attribute_value(self.dia),
+					"knitting_output_colour": self.greige,
+					"use_dyed_yarn": 0,
+				}
+			],
+		)
+		old_cpd_name = _find_or_create_cpd(
+			self.cloth, old_sel, {(_attribute_value(self.dia), self.red): 25.0}
+		)
+		old_before = frappe.get_doc("YRP Item Production Detail", old_cpd_name)
+		old_procs_before = [r.fabric_process for r in old_before.fabric_processes]
+		old_modified_before = old_before.modified
+
+		# A lot builds with a DIFFERENT selection: adds Compacting + a second Dia
+		lot = self._make_lot("AdoptGuard")
+		demand = {
+			(self.cloth, _attribute_value(self.dia), self.red): 25.0,
+			(self.cloth, _attribute_value(self.dia2), self.red): 15.0,
+		}
+		new_sel = self._selection(
+			compacting_process=self.c_proc,
+			colour_yarn_recipes=[{"colour": self.red, "yarn_item": self.yarn, "ratio": 100}],
+			fabric_routes=[
+				{
+					"finished_dia": _attribute_value(self.dia),
+					"finished_colour": self.red,
+					"knitting_output_dia": _attribute_value(self.dia),
+					"knitting_output_colour": self.greige,
+					"use_dyed_yarn": 0,
+				},
+				{
+					"finished_dia": _attribute_value(self.dia2),
+					"finished_colour": self.red,
+					"knitting_output_dia": _attribute_value(self.dia2),
+					"knitting_output_colour": self.greige,
+					"use_dyed_yarn": 0,
+				},
+			],
+		)
+		new_cpd_name = self._build(lot, new_sel, demand)
+
+		self.assertNotEqual(new_cpd_name, old_cpd_name)
+		old_after = frappe.get_doc("YRP Item Production Detail", old_cpd_name)
+		self.assertEqual([r.fabric_process for r in old_after.fabric_processes], old_procs_before)
+		self.assertFalse(old_after.compacting_process)
+		self.assertEqual(len(old_after.fabric_routes), 1)
+		self.assertEqual(old_after.modified, old_modified_before)
+
+	def test_never_adopts_blank_recipe_unreferenced_old_cpd(self):
+		"""Even an unreferenced old CPD with blank colour_yarn_recipes must not
+		be hijacked and rewritten; Build Cloth Program creates a new version."""
+		demand = {(self.cloth, _attribute_value(self.dia), self.red): 25.0}
+		old_cpd_name = _find_or_create_cpd(
+			self.cloth, self._selection(), {(_attribute_value(self.dia), self.red): 25.0}
+		)
+		# Clear colour_yarn_recipes to simulate a legacy pre-recipe unreferenced CPD
+		frappe.db.delete("SD YRP IPD Colour Yarn Ratio", {"parent": old_cpd_name})
+		frappe.clear_document_cache("YRP Item Production Detail", old_cpd_name)
+
+		lot = self._make_lot("BlankAdoptGuard")
+		new_sel = self._selection(
+			colour_yarn_recipes=[{"colour": self.red, "yarn_item": self.yarn, "ratio": 100}],
+			fabric_routes=[
+				{
+					"finished_dia": _attribute_value(self.dia),
+					"finished_colour": self.red,
+					"knitting_output_dia": _attribute_value(self.dia),
+					"knitting_output_colour": self.greige,
+					"use_dyed_yarn": 0,
+				}
+			],
+		)
+		new_cpd_name = self._build(lot, new_sel, demand)
+		self.assertNotEqual(new_cpd_name, old_cpd_name)
+		self.assertEqual(
+			frappe.db.count("SD YRP IPD Colour Yarn Ratio", {"parent": old_cpd_name}),
+			0,
+		)
+
+	def test_exact_match_reuses_shared_cpd_without_writing_to_it(self):
+		"""When two lots request the EXACT same profile+recipe+routes, sharing
+		reuses the existing CPD and writes NOTHING to it (no save, no Version)."""
+		demand = {(self.cloth, _attribute_value(self.dia), self.red): 20.0}
+		lot_a = self._make_lot("ExactA")
+		lot_b = self._make_lot("ExactB")
+
+		cpd_a = self._build(lot_a, self._selection(), demand)
+		modified_before = frappe.db.get_value("YRP Item Production Detail", cpd_a, "modified")
+		versions_before = frappe.db.count(
+			"Version", {"ref_doctype": "YRP Item Production Detail", "docname": cpd_a}
+		)
+
+		with patch.object(
+			cloth_program, "_save_generated_cpd", wraps=cloth_program._save_generated_cpd
+		) as save_mock:
+			cpd_b = self._build(lot_b, self._selection(), demand)
+
+		self.assertEqual(cpd_b, cpd_a)
+		save_mock.assert_not_called()
+		self.assertEqual(
+			frappe.db.get_value("YRP Item Production Detail", cpd_a, "modified"), modified_before
+		)
+		self.assertEqual(
+			frappe.db.count("Version", {"ref_doctype": "YRP Item Production Detail", "docname": cpd_a}),
+			versions_before,
+		)
+
+	def test_custom_fabric_process_prevents_exact_match_reuse(self):
+		"""A CPD manually edited in fabric_processes (e.g. Washing added or
+		replaced with Bleaching) must NOT match a standard Knitting->Dyeing build."""
+		demand = {(self.cloth, _attribute_value(self.dia), self.red): 20.0}
+		lot_a = self._make_lot("CustomProcA")
+		cpd_a = self._build(lot_a, self._selection(), demand)
+
+		# Manually add Washing to CPD-A's fabric_processes (scalar fields stay Knit/Dye)
+		doc_a = frappe.get_doc("YRP Item Production Detail", cpd_a)
+		doc_a.append(
+			"fabric_processes",
+			{
+				"sequence": 30,
+				"fabric_process": self.wash_proc,
+				"input_item": self.cloth,
+				"output_item": self.cloth,
+				"quantity_ratio": 1,
+			},
+		)
+		_save_generated_cpd(doc_a)
+
+		lot_b = self._make_lot("CustomProcB")
+		cpd_b = self._build(lot_b, self._selection(), demand)
+		self.assertNotEqual(cpd_b, cpd_a)
+		doc_a.reload()
+		self.assertEqual(
+			[r.fabric_process for r in sorted(doc_a.fabric_processes, key=lambda r: r.sequence)],
+			[self.k_proc, self.d_proc, self.wash_proc],
+		)
+		doc_b = frappe.get_doc("YRP Item Production Detail", cpd_b)
+		self.assertEqual(
+			[r.fabric_process for r in sorted(doc_b.fabric_processes, key=lambda r: r.sequence)],
+			[self.k_proc, self.d_proc],
+		)
+
+	def test_same_lot_rebuild_edits_own_unshared_cpd_in_place(self):
+		"""Rebuilding the SAME lot when NO other lot or document references its
+		CPD edits that lot's own CPD in-place without creating extra versions."""
+		demand = {(self.cloth, _attribute_value(self.dia), self.red): 20.0}
+		lot = self._make_lot("OwnEdit")
+		cpd_1 = self._build(lot, self._selection(cloth_per_kg_yarn=1.0), demand)
+
+		# Rebuild SAME lot with changed profile (dyed yarn, no dyeing, ratio 2.5)
+		dyed_sel = self._selection(
+			dyeing_process=None,
+			greige_colour=None,
+			cloth_per_kg_yarn=2.5,
+			colour_yarn_recipes=[{"colour": self.red, "yarn_item": self.yarn, "ratio": 100}],
+			fabric_routes=[
+				{
+					"finished_dia": _attribute_value(self.dia),
+					"finished_colour": self.red,
+					"knitting_output_dia": _attribute_value(self.dia),
+					"knitting_output_colour": self.red,
+					"use_dyed_yarn": 1,
+				}
+			],
+		)
+		cpd_2 = self._build(lot, dyed_sel, demand)
+
+		self.assertEqual(cpd_2, cpd_1)
+		doc = frappe.get_doc("YRP Item Production Detail", cpd_2)
+		self.assertEqual(flt(doc.cloth_per_kg_yarn), 2.5)
+		self.assertFalse(doc.dyeing_process)
+		self.assertEqual(doc.dyeing_colour_details, [])
+		self.assertEqual([r.fabric_process for r in doc.fabric_processes], [self.k_proc])
+
+	def test_same_lot_rebuild_creates_new_cpd_when_shared_with_another_lot(self):
+		"""If another lot shares the CPD, rebuilding the first lot with a
+		different profile MUST create a new CPD and leave the shared CPD intact."""
+		demand = {(self.cloth, _attribute_value(self.dia), self.red): 20.0}
+		lot_a = self._make_lot("SharedRebuildA")
+		lot_b = self._make_lot("SharedRebuildB")
+
+		cpd_shared = self._build(lot_a, self._selection(cloth_per_kg_yarn=1.0), demand)
+		cpd_b = self._build(lot_b, self._selection(cloth_per_kg_yarn=1.0), demand)
+		self.assertEqual(cpd_b, cpd_shared)
+		shared_modified_before = frappe.db.get_value(
+			"YRP Item Production Detail", cpd_shared, "modified"
+		)
+
+		# Now Lot A rebuilds with a changed ratio/process
+		cpd_a_new = self._build(lot_a, self._selection(cloth_per_kg_yarn=2.0), demand)
+
+		self.assertNotEqual(cpd_a_new, cpd_shared)
+		self.assertEqual(
+			flt(frappe.db.get_value("YRP Item Production Detail", cpd_shared, "cloth_per_kg_yarn")),
+			1.0,
+		)
+		self.assertEqual(
+			frappe.db.get_value("YRP Item Production Detail", cpd_shared, "modified"),
+			shared_modified_before,
+		)
+		self.assertEqual(
+			flt(frappe.db.get_value("YRP Item Production Detail", cpd_a_new, "cloth_per_kg_yarn")),
+			2.0,
+		)
+
+	def test_same_lot_rebuild_creates_new_cpd_when_referenced_by_document(self):
+		"""Even if only ONE lot links the CPD, if any operational document (e.g.
+		a Work Order) references it, rebuilding with changes creates a new CPD."""
+		demand = {(self.cloth, _attribute_value(self.dia), self.red): 20.0}
+		lot = self._make_lot("DocRefGuard")
+		cpd_1 = self._build(lot, self._selection(cloth_per_kg_yarn=1.0), demand)
+
+		# Create a stub Work Order referencing cpd_1 (even Draft must lock cpd_1)
+		wo = frappe.new_doc("YRP Work Order")
+		wo.name = f"_TEST-WO-{frappe.generate_hash(length=8)}"
+		wo.item = self.cloth
+		wo.production_detail = cpd_1
+		wo.process_name = self.k_proc
+		wo.db_insert()
+
+		cpd_2 = self._build(lot, self._selection(cloth_per_kg_yarn=2.0), demand)
+
+		self.assertNotEqual(cpd_2, cpd_1)
+		self.assertEqual(
+			flt(frappe.db.get_value("YRP Item Production Detail", cpd_1, "cloth_per_kg_yarn")),
+			1.0,
+		)
+		self.assertEqual(
+			flt(frappe.db.get_value("YRP Item Production Detail", cpd_2, "cloth_per_kg_yarn")),
+			2.0,
+		)
+
+	def test_never_mutates_sibling_cpd_on_extra_dia_or_colour(self):
+		"""Adding a new Dia or Colour for Lot B must create a new CPD version
+		rather than mutating Lot A's CPD (protects Lot A's matrices and WO flow)."""
+		lot_a = self._make_lot("ExtraDiaA")
+		lot_b = self._make_lot("ExtraDiaB")
+		cpd_a = self._build(
+			lot_a, self._selection(), {(self.cloth, _attribute_value(self.dia), self.red): 10.0}
+		)
+		cpd_b = self._build(
+			lot_b,
+			self._selection(),
+			{
+				(self.cloth, _attribute_value(self.dia), self.red): 10.0,
+				(self.cloth, _attribute_value(self.dia2), self.red): 15.0,
+			},
+		)
+
+		self.assertNotEqual(cpd_b, cpd_a)
+		doc_a = frappe.get_doc("YRP Item Production Detail", cpd_a)
+		self.assertEqual(
+			[_attribute_value(r.dia) for r in doc_a.knitting_dia_details],
+			[_attribute_value(self.dia)],
+		)

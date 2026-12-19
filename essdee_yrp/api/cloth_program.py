@@ -669,8 +669,77 @@ def _profile_matches(cpd, selection):
 	)
 
 
-def _profile_matches_exactly(cpd, selection):
-	"""Whether reuse can happen without changing an operational CPD."""
+def _requested_yarns(selection):
+	colour_recipes = selection.get("colour_yarn_recipes") or []
+	yarns = _normalize_yarns(selection, required=False)
+	if not yarns and colour_recipes:
+		first_colour = _attribute_value(colour_recipes[0]["colour"])
+		yarns = [
+			{"yarn_item": row["yarn_item"], "ratio": row["ratio"]}
+			for row in colour_recipes
+			if _attribute_value(row["colour"]) == first_colour
+		]
+	return yarns
+
+
+def _yarn_ratio_signature(rows, fallback_yarn_item=None):
+	parsed = sorted(
+		(row.get("yarn_item"), round(flt(row.get("ratio")), 4))
+		for row in (rows or [])
+		if row.get("yarn_item")
+	)
+	if parsed:
+		return parsed
+	return [(fallback_yarn_item, 100.0)] if fallback_yarn_item else []
+
+
+def _expected_route_map(selection, tuples):
+	route_map = _fabric_route_map(selection)
+	if route_map:
+		return route_map
+	output_by_colour = _knitting_output_map(selection)
+	legacy_greige = selection.get("greige_colour")
+	return {
+		(_attribute_value(dia), _attribute_value(colour)): {
+			"knitting_output_dia": _attribute_value(dia),
+			"knitting_output_colour": (
+				output_by_colour.get(_attribute_value(colour)) or _attribute_value(legacy_greige)
+			),
+		}
+		for dia, colour in (tuples or {})
+		if dia and colour
+	}
+
+
+def _cpd_has_custom_fabric_processes(cpd):
+	"""True when persisted ``fabric_processes`` contains steps outside the
+	builder-managed Knitting/Dyeing/Compacting links."""
+	managed = {
+		p
+		for p in (
+			cpd.get("knitting_process"),
+			cpd.get("dyeing_process"),
+			cpd.get("compacting_process"),
+		)
+		if p
+	}
+	return any(row.fabric_process not in managed for row in (cpd.get("fabric_processes") or []))
+
+
+def _profile_matches_exactly(cpd, selection, tuples=None):
+	"""Whether ``cpd`` is 100% identical to the requested profile, yarn recipe,
+	processes, routes, and tab rows so sharing requires ZERO writes."""
+	if _recipe_map(cpd.get("colour_yarn_recipes") or []) != _recipe_map(
+		selection.get("colour_yarn_recipes") or []
+	):
+		return False
+
+	requested_yarns = _requested_yarns(selection)
+	if _yarn_ratio_signature(cpd.get("yarn_ratio_details"), cpd.get("yarn_item")) != _yarn_ratio_signature(
+		requested_yarns
+	):
+		return False
+
 	for fieldname in (
 		"knitting_process",
 		"dyeing_process",
@@ -685,52 +754,179 @@ def _profile_matches_exactly(cpd, selection):
 	) != _compacting_reference_set(selection.get("compacting_references") or []):
 		return False
 
-	requested_routes = _fabric_route_map(selection)
-	if requested_routes:
-		existing_routes = {
-			(_attribute_value(row.finished_dia), _attribute_value(row.finished_colour)): {
-				"knitting_output_dia": _attribute_value(row.knitting_output_dia),
-				"knitting_output_colour": _attribute_value(row.knitting_output_colour),
-				"use_dyed_yarn": cint(row.get("use_dyed_yarn")),
-			}
-			for row in cpd.get("fabric_routes") or []
+	expected_processes = [
+		p
+		for p in (
+			selection.get("knitting_process"),
+			selection.get("dyeing_process"),
+			selection.get("compacting_process"),
+		)
+		if p
+	]
+	actual_processes = [
+		row.fabric_process
+		for row in sorted(
+			cpd.get("fabric_processes") or [],
+			key=lambda r: (cint(r.sequence), cint(r.idx)),
+		)
+	]
+	if requested_yarns and expected_processes:
+		if actual_processes != expected_processes:
+			return False
+	elif actual_processes:
+		return False
+
+	route_map = _expected_route_map(selection, tuples)
+	persist_exact_routes = bool(selection.get("fabric_routes") or selection.get("colour_yarn_recipes"))
+	existing_routes = {
+		(_attribute_value(row.finished_dia), _attribute_value(row.finished_colour)): {
+			"knitting_output_dia": _attribute_value(row.knitting_output_dia),
+			"knitting_output_colour": _attribute_value(row.knitting_output_colour),
+			"use_dyed_yarn": cint(row.get("use_dyed_yarn")),
 		}
-		return existing_routes == requested_routes
+		for row in cpd.get("fabric_routes") or []
+	}
+	if persist_exact_routes:
+		requested_routes = {
+			key: {
+				"knitting_output_dia": _attribute_value(val.get("knitting_output_dia")),
+				"knitting_output_colour": _attribute_value(val.get("knitting_output_colour")),
+				"use_dyed_yarn": cint(val.get("use_dyed_yarn")),
+			}
+			for key, val in route_map.items()
+		}
+		if existing_routes != requested_routes:
+			return False
+	else:
+		if existing_routes:
+			return False
+		requested_outputs = _knitting_output_map(selection)
+		if requested_outputs:
+			if get_knitting_output_colour_map(cpd) != requested_outputs:
+				return False
+		else:
+			legacy_greige = selection.get("greige_colour")
+			if legacy_greige:
+				if get_greige_colour(cpd) != legacy_greige:
+					return False
+			elif get_knitting_output_colour_map(cpd) or get_greige_colour(cpd):
+				return False
 
-	requested_outputs = _knitting_output_map(selection)
-	if requested_outputs:
-		return get_knitting_output_colour_map(cpd) == requested_outputs
-	legacy_greige = selection.get("greige_colour")
-	if legacy_greige:
-		return get_greige_colour(cpd) == legacy_greige
-	return not (cpd.get("fabric_routes") or get_knitting_output_colour_map(cpd) or get_greige_colour(cpd))
+	if tuples is not None:
+		expected_dias = {
+			_attribute_value(route.get("knitting_output_dia"))
+			for route in route_map.values()
+			if _attribute_value(route.get("knitting_output_dia"))
+		}
+		existing_dias = {_attribute_value(r.dia) for r in (cpd.get("knitting_dia_details") or [])}
+		if existing_dias != expected_dias:
+			return False
+
+		if selection.get("dyeing_process"):
+			expected_dye = {
+				(
+					_attribute_value(route.get("knitting_output_dia")),
+					_attribute_value(route.get("knitting_output_colour")),
+					final_colour,
+				)
+				for (_final_dia, final_colour), route in route_map.items()
+				if _attribute_value(route.get("knitting_output_dia"))
+				and _attribute_value(route.get("knitting_output_colour"))
+			}
+			existing_dye = {
+				(_attribute_value(r.dia), _attribute_value(r.from_colour), _attribute_value(r.to_colour))
+				for r in (cpd.get("dyeing_colour_details") or [])
+			}
+			if existing_dye != expected_dye:
+				return False
+		elif cpd.get("dyeing_colour_details"):
+			return False
+
+		if selection.get("compacting_process"):
+			expected_compact = {
+				(final_colour, _attribute_value(route.get("knitting_output_dia")), final_dia)
+				for (final_dia, final_colour), route in route_map.items()
+				if _attribute_value(route.get("knitting_output_dia"))
+				and _attribute_value(route.get("knitting_output_dia")) != final_dia
+			}
+			existing_compact = {
+				(_attribute_value(r.colour), _attribute_value(r.from_dia), _attribute_value(r.to_dia))
+				for r in (cpd.get("compacting_dia_details") or [])
+			}
+			if existing_compact != expected_compact:
+				return False
+		elif cpd.get("compacting_dia_details"):
+			return False
+
+	if expected_processes and route_map and not frappe.db.exists("YRP IPD Process Matrix", {"ipd": cpd.name}):
+		return False
+
+	return True
 
 
-def _cpd_is_operationally_referenced(cpd_name):
-	"""True once an operational document has taken a snapshot dependency.
+def _cpd_is_operationally_referenced(cpd_name, excluding_lot=None):
+	"""True once any operational document (other than ``excluding_lot``'s own
+	Lot Fabric Detail row) has taken a snapshot dependency on ``cpd_name``.
 
 	Matrix rows are intentionally excluded: they are regenerated as part of
 	the CPD itself. Lots and execution documents must keep their exact route
 	profile, so a changed requirement creates a new CPD version instead.
 	"""
+	lot_detail_filters = {"production_detail": cpd_name, "parenttype": "SD YRP Lot"}
+	lot_filters = {"production_detail": cpd_name}
+	if excluding_lot:
+		lot_detail_filters["parent"] = ["!=", excluding_lot]
+		lot_filters["name"] = ["!=", excluding_lot]
+
 	references = (
-		("SD YRP Lot Fabric Detail", {"production_detail": cpd_name, "parenttype": "SD YRP Lot"}),
+		("SD YRP Lot Fabric Detail", lot_detail_filters),
+		("SD YRP Lot", lot_filters),
 		("YRP Work Order", {"production_detail": cpd_name}),
 		("YRP Delivery Challan", {"production_detail": cpd_name}),
 		("YRP Goods Received Note", {"production_detail": cpd_name}),
 		("YRP Work Order Correction", {"production_detail": cpd_name}),
+		("YRP Production Order", {"production_detail": cpd_name}),
+		("SD YRP Lot Fabric Conversion", {"production_detail": cpd_name}),
+		("SD YRP Bulk Work Order Lot", {"production_detail": cpd_name}),
+		("SD YRP Work Order Assignment Item", {"production_detail": cpd_name}),
+		("SD YRP Work Order Assignment Lot", {"production_detail": cpd_name}),
+		("SD YRP Cutting Plan", {"production_detail": cpd_name}),
+		("SD YRP Finishing Plan", {"production_detail": cpd_name}),
 	)
-	return any(frappe.db.exists(doctype, filters) for doctype, filters in references)
+	return any(
+		frappe.db.table_exists(doctype) and frappe.db.exists(doctype, filters)
+		for doctype, filters in references
+	)
 
 
-def _find_reusable_cpd(cloth_item, selection):
-	"""Find a recipe-safe CPD or return ``None`` for a new version.
+def _lot_owns_unshared_cpd(cpd_name, rebuilding_lot):
+	"""True when ``cpd_name`` is linked to ``rebuilding_lot`` and NO other lot
+	or operational document references it."""
+	if not (rebuilding_lot and cpd_name):
+		return False
+	if not frappe.db.exists(
+		"SD YRP Lot Fabric Detail",
+		{
+			"parent": rebuilding_lot,
+			"parenttype": "SD YRP Lot",
+			"production_detail": cpd_name,
+		},
+	):
+		return False
+	return not _cpd_is_operationally_referenced(cpd_name, excluding_lot=rebuilding_lot)
 
-	A CPD with a different colour recipe is never mutated: an earlier Lot may
-	still reference it. Exact recipe/profile matches can be shared, while an
-	unconfigured and unreferenced legacy CPD may be adopted by the first build.
+
+def _find_reusable_cpd(cloth_item, selection, tuples=None, rebuilding_lot=None):
+	"""Return ``(cpd_doc, mode)`` where ``mode`` is:
+	  - ``"exact"``: an existing CPD matches the requested profile+recipe+routes
+	    100% identically — share read-only (nothing is written to it).
+	  - ``"edit_own"``: ``rebuilding_lot``'s own CPD has NO other lot or
+	    document referencing it — safe to edit in-place.
+	  - ``"create"``: ``cpd_doc`` is ``None`` — create a new CPD version.
+
+	An unreferenced old CPD version that does not match exactly is NEVER
+	adopted or overwritten.
 	"""
-	requested = _recipe_map(selection.get("colour_yarn_recipes") or [])
 	names = attribute_db.get_all(
 		"YRP Item Production Detail",
 		filters={"item": cloth_item, "is_cloth_item": 1},
@@ -738,25 +934,33 @@ def _find_reusable_cpd(cloth_item, selection):
 		order_by="version desc, modified desc",
 	)
 	preferred = selection.get("production_detail")
-	if preferred in names:
-		names.remove(preferred)
-		names.insert(0, preferred)
+	own_unshared = (
+		preferred
+		if (preferred and preferred in names and _lot_owns_unshared_cpd(preferred, rebuilding_lot))
+		else None
+	)
 
-	blank_candidate = None
+	# Check the lot's current CPD first.
+	if preferred and preferred in names:
+		preferred_doc = frappe.get_cached_doc("YRP Item Production Detail", preferred)
+		if _profile_matches_exactly(preferred_doc, selection, tuples=tuples):
+			return preferred_doc, "exact"
+		if own_unshared and _cpd_has_custom_fabric_processes(preferred_doc):
+			return frappe.get_doc("YRP Item Production Detail", preferred), "edit_own"
+
+	# Check all other cloth CPDs for an exact read-only match.
 	for name in names:
+		if name == preferred:
+			continue
 		cpd = frappe.get_cached_doc("YRP Item Production Detail", name)
-		existing = _recipe_map(cpd.get("colour_yarn_recipes") or [])
-		compatible = _profile_matches(cpd, selection)
-		exact = compatible and _profile_matches_exactly(cpd, selection)
-		referenced = _cpd_is_operationally_referenced(name)
-		if existing == requested and compatible and (exact or not referenced):
-			return frappe.get_doc("YRP Item Production Detail", name)
-		if not existing and requested and _profile_matches(cpd, selection):
-			if not referenced and blank_candidate is None:
-				blank_candidate = name
-		if not requested and not existing and compatible and (exact or not referenced):
-			return frappe.get_doc("YRP Item Production Detail", name)
-	return frappe.get_doc("YRP Item Production Detail", blank_candidate) if blank_candidate else None
+		if _profile_matches_exactly(cpd, selection, tuples=tuples):
+			return cpd, "exact"
+
+	# No exact match: allow in-place edit ONLY on this lot's own unshared CPD.
+	if own_unshared:
+		return frappe.get_doc("YRP Item Production Detail", own_unshared), "edit_own"
+
+	return None, "create"
 
 
 def _find_or_create_cpd(cloth_item, selection, tuples, rebuilding_lot=None):
@@ -766,11 +970,26 @@ def _find_or_create_cpd(cloth_item, selection, tuples, rebuilding_lot=None):
 	tuples: {(dia,colour): kg}.
 	Returns the CPD (Item Production Detail) name.
 
-	Seeding is ADDITIVE: 50/81 cloth Items on essdee_yrp.site are shared across
-	multiple garment styles (probe 2026-07-21: Lycra Rib by 24 garment items;
-	40's GL Dyed Fabric New by 7) — wholesale replace would delete sibling lots'
-	demanded rows and break their already-written requirements."""
-	cpd = _find_reusable_cpd(cloth_item, selection) or frappe.new_doc("YRP Item Production Detail")
+	Sharing is strictly read-only for exact profile+recipe+route+process
+	matches (nothing is written to a shared CPD so sibling lots' flows,
+	matrices, and Work Orders can never drift). Rebuilding the same lot edits
+	only its own CPD when no other lot or document references it; otherwise a
+	new CPD version is created."""
+	cpd, mode = _find_reusable_cpd(cloth_item, selection, tuples=tuples, rebuilding_lot=rebuilding_lot)
+	if mode == "exact":
+		return cpd.name
+
+	if cpd is None:
+		cpd = frappe.new_doc("YRP Item Production Detail")
+	previous_managed_processes = {
+		p
+		for p in (
+			cpd.get("knitting_process"),
+			cpd.get("dyeing_process"),
+			cpd.get("compacting_process"),
+		)
+		if p
+	}
 	# The Lot popup selection is already the authoritative, fully-normalised
 	# process profile.  Do not let the new-document defaults hook silently
 	# replace an explicit blank (notably compacting_process=None) with the
@@ -805,51 +1024,27 @@ def _find_or_create_cpd(cloth_item, selection, tuples, rebuilding_lot=None):
 			for row in colour_recipes
 		],
 	)
-	route_map = _fabric_route_map(selection)
-	if not route_map:
-		# Backward-compatible direct helper/test callers. The orchestrator
-		# always normalises exact routes before reaching this function.
-		output_by_colour = _knitting_output_map(selection)
-		legacy_greige = selection.get("greige_colour")
-		route_map = {
-			(dia, colour): {
-				"knitting_output_dia": dia,
-				"knitting_output_colour": (output_by_colour.get(colour) or legacy_greige),
-			}
-			for dia, colour in tuples
-			if dia and colour
-		}
+	route_map = _expected_route_map(selection, tuples)
 	# Direct legacy callers do not have route-aware downstream matrices. Keep
 	# their generated CPD in the legacy shape, while every UI/orchestrated
 	# colour recipe persists the exact final-to-knitting route.
 	persist_exact_routes = bool(selection.get("fabric_routes") or colour_recipes)
-	existing_routes = {
-		(_attribute_value(row.finished_dia), _attribute_value(row.finished_colour)): {
-			"finished_dia": _attribute_value(row.finished_dia),
-			"finished_colour": _attribute_value(row.finished_colour),
-			"knitting_output_dia": _attribute_value(row.knitting_output_dia),
-			"knitting_output_colour": _attribute_value(row.knitting_output_colour),
-			"use_dyed_yarn": cint(row.get("use_dyed_yarn")),
-		}
-		for row in cpd.get("fabric_routes") or []
-	}
 	if persist_exact_routes:
-		for (final_dia, final_colour), physical in route_map.items():
-			existing_routes[(final_dia, final_colour)] = {
-				"finished_dia": final_dia,
-				"finished_colour": final_colour,
-				**physical,
-			}
-		cpd.set("fabric_routes", list(existing_routes.values()))
+		cpd.set(
+			"fabric_routes",
+			[
+				{
+					"finished_dia": final_dia,
+					"finished_colour": final_colour,
+					**physical,
+				}
+				for (final_dia, final_colour), physical in route_map.items()
+			],
+		)
+	else:
+		cpd.set("fabric_routes", [])
 
-	yarns = _normalize_yarns(selection, required=False)
-	if not yarns and colour_recipes:
-		first_colour = _attribute_value(colour_recipes[0]["colour"])
-		yarns = [
-			{"yarn_item": row["yarn_item"], "ratio": row["ratio"]}
-			for row in colour_recipes
-			if _attribute_value(row["colour"]) == first_colour
-		]
+	yarns = _requested_yarns(selection)
 	cpd.set("yarn_ratio_details", yarns)
 	# Legacy readers still use yarn_item as the primary/first yarn.  The child
 	# table is the recipe source of truth and the matrix builder emits every
@@ -865,24 +1060,18 @@ def _find_or_create_cpd(cloth_item, selection, tuples, rebuilding_lot=None):
 			selection.get("compacting_references") or [],
 		)
 
-	route_values = existing_routes.values() if persist_exact_routes else route_map.values()
 	dias = list(
 		dict.fromkeys(
 			_attribute_value(route["knitting_output_dia"])
-			for route in route_values
+			for route in route_map.values()
 			if _attribute_value(route.get("knitting_output_dia"))
 		)
 	)
-	have_dias = {_attribute_value(r.dia) for r in (cpd.get("knitting_dia_details") or [])}
-	for d in dias:
-		if d not in have_dias:
-			cpd.append("knitting_dia_details", {"dia": d})
+	cpd.set("knitting_dia_details", [{"dia": d} for d in dias])
 
+	dye_rows = []
 	if cpd.dyeing_process:
-		have_dye = {
-			(_attribute_value(r.dia), _attribute_value(r.from_colour), _attribute_value(r.to_colour))
-			for r in (cpd.get("dyeing_colour_details") or [])
-		}
+		seen_dye = set()
 		for (final_dia, colour), route in route_map.items():
 			knitting_output = _attribute_value(route.get("knitting_output_colour"))
 			knitting_dia = _attribute_value(route.get("knitting_output_dia"))
@@ -893,41 +1082,39 @@ def _find_or_create_cpd(cloth_item, selection, tuples, rebuilding_lot=None):
 					)
 				)
 			key = (knitting_dia, knitting_output, colour)
-			if key in have_dye:
+			if key in seen_dye:
 				continue
-			have_dye.add(key)
-			cpd.append(
-				"dyeing_colour_details",
+			seen_dye.add(key)
+			dye_rows.append(
 				{
 					"dia": knitting_dia,
 					"from_colour": knitting_output,
 					"to_colour": colour,
-				},
+				}
 			)
+	cpd.set("dyeing_colour_details", dye_rows)
 
+	compact_rows = []
 	if cpd.compacting_process:
-		have_compact = {
-			(_attribute_value(row.colour), _attribute_value(row.from_dia), _attribute_value(row.to_dia))
-			for row in cpd.get("compacting_dia_details") or []
-		}
+		seen_compact = set()
 		for (final_dia, colour), route in route_map.items():
 			knitting_dia = _attribute_value(route.get("knitting_output_dia"))
 			if not knitting_dia or knitting_dia == final_dia:
 				continue
 			key = (colour, knitting_dia, final_dia)
-			if key in have_compact:
+			if key in seen_compact:
 				continue
-			have_compact.add(key)
-			cpd.append(
-				"compacting_dia_details",
+			seen_compact.add(key)
+			compact_rows.append(
 				{
 					"colour": colour,
 					"from_dia": knitting_dia,
 					"to_dia": final_dia,
-				},
+				}
 			)
+	cpd.set("compacting_dia_details", compact_rows)
 
-	_persist_generic_fabric_rows(cpd)
+	_persist_generic_fabric_rows(cpd, previous_managed_processes=previous_managed_processes)
 	# The building Lot's own save rebuilds its plan after the program is reset.
 	cpd.flags.rebuilding_lot = rebuilding_lot
 	_save_generated_cpd(cpd)
@@ -945,7 +1132,7 @@ def _save_generated_cpd(cpd):
 		cpd.save(ignore_permissions=True)
 
 
-def _persist_generic_fabric_rows(cpd):
+def _persist_generic_fabric_rows(cpd, previous_managed_processes=None):
 	"""Materialize the generic Fabric Processes rows (`fabric_processes` +
 	`fabric_value_mappings`) from the just-seeded tab fields — the SAME rows
 	manual authoring writes.
@@ -989,7 +1176,7 @@ def _persist_generic_fabric_rows(cpd):
 			cpd.get("compacting_process"),
 		)
 		if process
-	}
+	} | set(previous_managed_processes or ())
 	existing_managed_sequences = {
 		row.fabric_process: cint(row.sequence)
 		for row in cpd.get("fabric_processes") or []
