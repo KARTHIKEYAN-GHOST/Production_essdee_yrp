@@ -560,3 +560,135 @@ class TestFabricStorePurchaseOrder(TestCase):
 			payload,
 			hidden_statuses={"Closed", "Cancelled", "Partially Cancelled"},
 		)
+
+	def _draft_po_mock(self, **initial):
+		state = {
+			"doctype": "Purchase Order",
+			"name": "YRP-PO-2026-00109",
+			"docstatus": 0,
+			"modified": "2026-12-19 14:28:39",
+			"company": "Essdee Knitting Mills Private Limited",
+			"supplier": "Sree Bhairavar Print Pack",
+			"supplier_address": "Sree Bhairavar Print Pack-Billing",
+			"supplier_gstin": "33AEMFS5475H1ZM",
+			"taxes_and_charges": "Input GST In-state - EKMPL",
+			"taxes": [
+				{"account_head": "Input CGST - EKMPL", "rate": 2.5, "gst_tax_type": "cgst"},
+				{"account_head": "Input SGST - EKMPL", "rate": 2.5, "gst_tax_type": "sgst"},
+			],
+		}
+		state.update(initial)
+		doc = MagicMock()
+		doc.doctype = state["doctype"]
+		doc.name = state["name"]
+		doc.docstatus = state["docstatus"]
+		doc.modified = state["modified"]
+		doc.get.side_effect = lambda key, default=None: state.get(key, default)
+		doc.set.side_effect = lambda key, value: state.__setitem__(key, value)
+		doc.update.side_effect = lambda values: state.update(values)
+		return doc, state
+
+	def test_save_refreshes_gst_and_taxes_when_draft_supplier_changes(self):
+		doc, state = self._draft_po_mock()
+		adapter = MagicMock()
+		adapter.frappe.has_permission.return_value = True
+		adapter._get_supported_document.return_value = doc
+		adapter.ungroup_items_from_ui.return_value = [{"item_code": "FAB-1", "qty": 10}]
+		adapter.get_purchase_order_workspace.return_value = {"record": {"name": doc.name}}
+		adapter.get_supplier_party_details.return_value = {
+			"supplier_address": "Texline Fab-Billing",
+			"supplier_gstin": "24AAXFT7372F1ZL",
+			"gst_category": "Registered Regular",
+			"place_of_supply": "33-Tamil Nadu",
+			"tax_category": "",
+			"taxes_and_charges": "Input GST Out-state - EKMPL",
+			"taxes": [{"account_head": "Input IGST - EKMPL", "rate": 5.0}],
+		}
+
+		save_purchase_order_document(
+			{
+				"supplier": "Texline Fab",
+				"company": "Essdee Knitting Mills Private Limited",
+				"transaction_date": "2026-12-19",
+				"item_details": [{"items": [{"name": "FAB-1", "values": {"default": {"qty": 10}}}]}],
+			},
+			name=doc.name,
+			expected_modified=doc.modified,
+			_adapter=adapter,
+		)
+
+		self.assertEqual(state["supplier_address"], "Texline Fab-Billing")
+		self.assertEqual(state["supplier_gstin"], "24AAXFT7372F1ZL")
+		self.assertEqual(state["taxes_and_charges"], "Input GST Out-state - EKMPL")
+		self.assertEqual(state["taxes"], [{"account_head": "Input IGST - EKMPL", "rate": 5.0}])
+		doc.save.assert_called_once()
+
+	def test_save_heals_stale_gstin_and_instate_taxes_for_interstate_supplier(self):
+		doc, state = self._draft_po_mock(
+			supplier="Texline Fab",
+			supplier_address="Texline Fab-Billing",
+			supplier_gstin="33AEMFS5475H1ZM",
+		)
+		adapter = MagicMock()
+		adapter.frappe.has_permission.return_value = True
+		adapter._get_supported_document.return_value = doc
+		adapter.ungroup_items_from_ui.return_value = [{"item_code": "FAB-1", "qty": 10}]
+		adapter.get_purchase_order_workspace.return_value = {"record": {"name": doc.name}}
+		adapter.get_supplier_party_details.return_value = {
+			"supplier_address": "Texline Fab-Billing",
+			"supplier_gstin": "24AAXFT7372F1ZL",
+			"taxes_and_charges": "Input GST Out-state - EKMPL",
+			"taxes": [{"account_head": "Input IGST - EKMPL", "rate": 5.0}],
+		}
+
+		save_purchase_order_document(
+			{
+				"supplier": "Texline Fab",
+				"company": "Essdee Knitting Mills Private Limited",
+				"transaction_date": "2026-12-19",
+				"item_details": [{"items": [{"name": "FAB-1", "values": {"default": {"qty": 10}}}]}],
+			},
+			name=doc.name,
+			expected_modified=doc.modified,
+			_adapter=adapter,
+		)
+
+		self.assertEqual(state["supplier_gstin"], "24AAXFT7372F1ZL")
+		self.assertEqual(state["taxes_and_charges"], "Input GST Out-state - EKMPL")
+		self.assertEqual(state["taxes"], [{"account_head": "Input IGST - EKMPL", "rate": 5.0}])
+
+	def test_save_preserves_custom_compatible_tax_template_when_supplier_unchanged(self):
+		custom_taxes = [{"account_head": "Input IGST - EKMPL", "rate": 5.0, "gst_tax_type": "igst"}]
+		doc, state = self._draft_po_mock(
+			supplier="Texline Fab",
+			supplier_address="Texline Fab-Billing",
+			supplier_gstin="24AAXFT7372F1ZL",
+			taxes_and_charges="Input GST RCM Out-state - EKMPL",
+			taxes=custom_taxes,
+		)
+		adapter = MagicMock()
+		adapter.frappe.has_permission.return_value = True
+		adapter._get_supported_document.return_value = doc
+		adapter.ungroup_items_from_ui.return_value = [{"item_code": "FAB-1", "qty": 10}]
+		adapter.get_purchase_order_workspace.return_value = {"record": {"name": doc.name}}
+		adapter.get_supplier_party_details.return_value = {
+			"supplier_address": "Texline Fab-Billing",
+			"supplier_gstin": "24AAXFT7372F1ZL",
+			"taxes_and_charges": "Input GST Out-state - EKMPL",
+			"taxes": [{"account_head": "Input IGST - EKMPL", "rate": 5.0}],
+		}
+
+		save_purchase_order_document(
+			{
+				"supplier": "Texline Fab",
+				"company": "Essdee Knitting Mills Private Limited",
+				"transaction_date": "2026-12-19",
+				"item_details": [{"items": [{"name": "FAB-1", "values": {"default": {"qty": 10}}}]}],
+			},
+			name=doc.name,
+			expected_modified=doc.modified,
+			_adapter=adapter,
+		)
+
+		self.assertEqual(state["taxes_and_charges"], "Input GST RCM Out-state - EKMPL")
+		self.assertEqual(state["taxes"], custom_taxes)
