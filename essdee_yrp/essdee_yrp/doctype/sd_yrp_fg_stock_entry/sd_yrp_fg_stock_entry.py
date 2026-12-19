@@ -28,7 +28,7 @@ class SDYRPFGStockEntry(Document):
 			frappe.throw(_("Row {0}: Quantity must be greater than zero.").format(row.idx))
 		apply_item_uom(row, item_field="item_variant")
 		row.stock_qty = flt(row.qty) * flt(row.conversion_factor)
-		if not flt(row.rate):
+		if not flt(row.valuation_rate) and not flt(row.rate):
 			dimensions = {fieldname: row.get(fieldname) for fieldname in get_dimension_fieldnames()}
 			row.rate = get_stock_balance(
 				row.item_variant,
@@ -41,7 +41,8 @@ class SDYRPFGStockEntry(Document):
 			)[1]
 			if not flt(row.rate):
 				row.rate = get_item_variant_price(row.item_variant, variant_uom=row.uom)
-		if not self.consumed and flt(row.rate) <= 0 and not row.allow_zero_valuation_rate:
+		effective_rate = flt(row.valuation_rate) if flt(row.valuation_rate) > 0 else flt(row.rate)
+		if not self.consumed and effective_rate <= 0 and not row.allow_zero_valuation_rate:
 			frappe.throw(
 				_("Row {0}: A positive valuation rate is required for stock receipt.").format(row.idx)
 			)
@@ -108,12 +109,18 @@ class SDYRPFGStockEntry(Document):
 		detail_meta = frappe.get_meta("YRP Stock Entry Detail")
 		fg_lot = get_default_fg_lot()
 		for source in self.items:
+			has_valuation_rate = flt(source.get("valuation_rate")) > 0
+			rate = (
+				flt(source.get("valuation_rate"))
+				if has_valuation_rate
+				else flt(source.rate) / (flt(source.conversion_factor) or 1)
+			)
 			values = {
 				"item": source.item_variant,
 				"qty": source.qty,
 				"uom": source.uom,
-				"rate": flt(source.rate) / (flt(source.conversion_factor) or 1),
-				"allow_zero_valuation_rate": source.allow_zero_valuation_rate,
+				"rate": rate,
+				"allow_zero_valuation_rate": 0 if has_valuation_rate else source.allow_zero_valuation_rate,
 			}
 			for fieldname, value in get_stock_dimensions(source, fg_lot).items():
 				if detail_meta.get_field(fieldname):
@@ -127,6 +134,11 @@ class SDYRPFGStockEntry(Document):
 		entries = []
 		fg_lot = get_default_fg_lot()
 		for row in self.items:
+			effective_rate = (
+				flt(row.get("valuation_rate"))
+				if flt(row.get("valuation_rate")) > 0
+				else (flt(row.rate) / (flt(row.conversion_factor) or 1))
+			)
 			entry = frappe._dict(
 				item=row.item_variant,
 				warehouse=self.warehouse,
@@ -137,8 +149,8 @@ class SDYRPFGStockEntry(Document):
 				voucher_detail_no=row.name,
 				uom=row.stock_uom,
 				qty=flt(row.stock_qty) * (-1 if self.consumed else 1),
-				rate=(flt(row.rate) / (flt(row.conversion_factor) or 1)) if not self.consumed else 0,
-				outgoing_rate=(flt(row.rate) / (flt(row.conversion_factor) or 1)) if self.consumed else 0,
+				rate=effective_rate if not self.consumed else 0,
+				outgoing_rate=effective_rate if self.consumed else 0,
 			)
 			entry.update(get_stock_dimensions(row, fg_lot))
 			entries.append(entry)
@@ -208,6 +220,7 @@ def create_FG_ste(
 			"qty": source.get("qty"),
 			"uom": source.get("uom"),
 			"rate": source.get("rate") or 0,
+			"valuation_rate": flt(source.get("valuation_rate")),
 			"stock_entry_quantity": flt(source.get("stock_entry_quantity")),
 			"row": source.get("row"),
 			"col": source.get("col"),
@@ -234,6 +247,7 @@ def get_stock_entry_detail(stock_entry: str):
 			"row": row.row,
 			"col": row.col,
 			"uom": row.uom,
+			"valuation_rate": flt(row.valuation_rate),
 		}
 		for fieldname in get_dimension_fieldnames():
 			item[fieldname] = row.get(fieldname)
