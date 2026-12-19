@@ -543,6 +543,8 @@ def save_purchase_order_document(
 	if submit:
 		frappe_api.has_permission("Purchase Order", ptype="submit", doc=doc, throw=True)
 
+	previous_supplier = doc.get("supplier") if name else None
+	previous_company = doc.get("company") if name else None
 	header = {
 		fieldname: values.get(fieldname)
 		for fieldname in PURCHASE_ORDER_EDITOR_FIELDS
@@ -552,6 +554,13 @@ def save_purchase_order_document(
 	if not name:
 		header[PRODUCTION_ORDERS_FIELD] = get_production_order_rows(values.get(PRODUCTION_ORDERS_FIELD))
 	doc.update(header)
+	if name:
+		_sync_supplier_tax_details(
+			doc,
+			previous_supplier=previous_supplier,
+			previous_company=previous_company,
+			_adapter=_adapter,
+		)
 	rows = ungroup_items(item_details, "Purchase Order")
 	if not rows:
 		frappe.throw(_("Enter a quantity greater than zero for at least one Item."))
@@ -570,6 +579,86 @@ def save_purchase_order_document(
 		doc.submit()
 	workspace_loader = _dependency(_adapter, "get_purchase_order_workspace", get_purchase_order_workspace)
 	return workspace_loader(doc.name)
+
+
+_SUPPLIER_TAX_SYNC_FIELDS = (
+	"supplier_address",
+	"address_display",
+	"supplier_gstin",
+	"gst_category",
+	"billing_address",
+	"company_gstin",
+	"place_of_supply",
+	"tax_category",
+	"taxes_and_charges",
+)
+
+
+def _get_supplier_party_details(doc):
+	from erpnext.accounts.party import get_party_details
+
+	return get_party_details(
+		party=doc.get("supplier"),
+		party_type="Supplier",
+		company=doc.get("company"),
+		doctype="Purchase Order",
+		posting_date=doc.get("transaction_date"),
+		currency=doc.get("currency"),
+		price_list=doc.get("buying_price_list"),
+	)
+
+
+def _classify_gst_rows(rows) -> tuple[bool, bool]:
+	"""Return (has_gst_rows, has_igst_row) for a taxes list."""
+	has_gst = False
+	has_igst = False
+	for row in rows or []:
+		if not isinstance(row, Mapping) and not hasattr(row, "get"):
+			continue
+		tax_type = (row.get("gst_tax_type") or "").lower()
+		account = (row.get("account_head") or "").lower()
+		if tax_type == "igst" or "igst" in account:
+			has_gst = True
+			has_igst = True
+		elif tax_type in ("cgst", "sgst") or "cgst" in account or "sgst" in account:
+			has_gst = True
+	return has_gst, has_igst
+
+
+def _sync_supplier_tax_details(
+	doc,
+	*,
+	previous_supplier: str | None,
+	previous_company: str | None,
+	_adapter=None,
+) -> None:
+	"""Refresh supplier GST and tax template when editing a Draft PO with a changed or stale supplier."""
+	supplier = doc.get("supplier")
+	company = doc.get("company")
+	if not supplier or not company:
+		return
+
+	party_changed = (previous_supplier != supplier) or (previous_company != company)
+	get_details = _dependency(_adapter, "get_supplier_party_details", _get_supplier_party_details)
+	party_details = get_details(doc)
+	if not isinstance(party_details, Mapping):
+		return
+
+	current_gstin = (doc.get("supplier_gstin") or "").strip()
+	expected_gstin = (party_details.get("supplier_gstin") or "").strip()
+	gstin_stale = bool(expected_gstin and current_gstin and current_gstin != expected_gstin)
+
+	current_has_gst, current_is_igst = _classify_gst_rows(doc.get("taxes"))
+	expected_has_gst, expected_is_igst = _classify_gst_rows(party_details.get("taxes"))
+	tax_scope_mismatch = current_has_gst and expected_has_gst and (current_is_igst != expected_is_igst)
+
+	if not (party_changed or gstin_stale or tax_scope_mismatch):
+		return
+
+	for fieldname in _SUPPLIER_TAX_SYNC_FIELDS:
+		if fieldname in party_details:
+			doc.set(fieldname, party_details.get(fieldname))
+	doc.set("taxes", [dict(row) for row in (party_details.get("taxes") or [])])
 
 
 def _prepare_purchase_order_item_rows(rows, values) -> None:
