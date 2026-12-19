@@ -32,8 +32,16 @@ export function addDays(isoDate, days) {
 	return date.toISOString().slice(0, 10)
 }
 
+// Pay week runs Friday to Thursday; the latest one ending on or before today.
+export function lastPayWeekEnd(today = todayIso()) {
+	const [year, month, day] = today.split("-").map(Number)
+	const daysSinceThursday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 3) % 7
+	return addDays(today, -daysSinceThursday)
+}
+
 export function defaultReportFilters(today = todayIso()) {
-	const filters = { from_date: addDays(today, -6), to_date: today, company: "", select: SUMMARIZED, status: "Active" }
+	const toDate = lastPayWeekEnd(today)
+	const filters = { from_date: addDays(toDate, -6), to_date: toDate, company: "", select: SUMMARIZED, status: "Active" }
 	for (const field of LINK_FILTERS) filters[field.fieldname] = ""
 	for (const check of DAY_WISE_CHECKS) filters[check.fieldname] = check.default
 	return filters

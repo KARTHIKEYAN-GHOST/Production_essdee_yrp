@@ -5,10 +5,14 @@ import {
 	reportRequestFilters, startFormFromFilters, validatePeriod, validateReportFilters,
 } from "../src/departments/hr/payroll/weeklyReport.js"
 
-test("default filters cover the last 7 days in the Summarized view for active employees", () => {
+test("default filters cover the last Friday to Thursday week in the Summarized view for active employees", () => {
 	const filters = defaultReportFilters("2026-12-03")
 	assert.equal(filters.from_date, "2026-11-27")
 	assert.equal(filters.to_date, "2026-12-03")
+	assert.equal(defaultReportFilters("2026-12-19").from_date, "2026-12-11")
+	assert.equal(defaultReportFilters("2026-12-19").to_date, "2026-12-17")
+	assert.equal(defaultReportFilters("2026-12-17").to_date, "2026-12-17")
+	assert.equal(defaultReportFilters("2026-12-16").to_date, "2026-12-10")
 	assert.equal(filters.select, "Summarized Report")
 	assert.equal(filters.status, "Active")
 	assert.equal(filters.show_in_out, 1)
