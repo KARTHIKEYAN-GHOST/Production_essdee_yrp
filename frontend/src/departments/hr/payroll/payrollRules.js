@@ -402,7 +402,7 @@ export const ISSUE_TYPES = [
 	{ type: "From Pay Later more than balance", why: "The amount taken from pay later is more than the pay later balance.", fields: ["from_pay_later"], target: "row" },
 	{ type: "Default Salary Slip Method not set", why: "Every salary slip needs a method. Choose it for this payroll.", fields: ["method"], target: "row" },
 	{ type: "Net amount is 0 or less", why: "Deductions are more than the wages, so there is nothing to pay. Reduce a deduction or skip this employee.", fields: ["advance", "canteen_amount", "other_deductions", "pf", "esi"], target: "row" },
-	{ type: "Already has salary slip", why: "This employee already has a salary slip on the slip date (the To Date). Skip them at submit, so nobody is paid twice." },
+	{ type: "Already has salary slip", why: "This employee already has a salary slip dated today, the date new slips get. Skip them at submit, so nobody is paid twice." },
 ]
 const BANK_LABELS = { "Bank Name": "bank_name", "Bank Account No": "bank_ac_no", "Bank Account Name": "sd_bank_account_name", "IFSC Code": "ifsc_code" }
 
