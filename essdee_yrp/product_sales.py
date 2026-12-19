@@ -103,7 +103,12 @@ def ensure_size_variants(item, method=None):
     item.clear_cache()
     add_missing_size_values(item, settings.primary, definition['cells'])
     return [
-        get_or_create_variant(item.name, build_variant_attributes({settings.primary: cell['value']}, settings.stage, item))
+        get_or_create_variant(
+            item.name,
+            build_variant_attributes({settings.primary: cell['value']}, settings.stage, item)
+            if item.get('dependent_attribute')
+            else {settings.primary: cell['value']},
+        )
         for cell in definition['cells']
     ]
 

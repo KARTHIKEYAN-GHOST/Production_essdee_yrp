@@ -269,3 +269,33 @@ class TestSizeContracts(unittest.TestCase):
                 ([{'attribute_value': 'l'}], {'s'}), ([{'attribute_value': 'colour'}], {'colour'})):
             with self.assertRaises(ValueError):
                 validate_range_rows(rows, {'s': 'Size', 'l': 'Size', 'colour': 'Colour'}, covered)
+
+    def test_ensure_size_variants_skips_dependent_stage_when_template_has_none(self):
+        from unittest.mock import MagicMock, patch
+        from essdee_yrp.product_sales import ensure_size_variants
+
+        item = MagicMock(
+            variant_of=None,
+            has_variants=1,
+            disabled=0,
+        )
+        item.name = 'Scheme - Free Size'
+        item.get.side_effect = lambda key, default=None: {
+            'custom_size_range': 'FREE SIZE',
+            'disabled': 0,
+            'dependent_attribute': None,
+        }.get(key, default)
+
+        with (
+            patch('essdee_yrp.product_sales.load_sales_definition', return_value={'cells': [{'value': 'Free Size'}]}),
+            patch('essdee_yrp.product_sales.get_pack_out_settings', return_value=SETTINGS),
+            patch('essdee_yrp.product_sales.frappe.has_permission'),
+            patch('essdee_yrp.product_sales.add_missing_size_values'),
+            patch('yrp.yrp.doctype.yrp_item.yrp_item.build_variant_attributes') as mock_build,
+            patch('yrp.yrp.doctype.yrp_item.yrp_item.get_or_create_variant', return_value='Scheme - Free Size-Free Size') as mock_create,
+        ):
+            result = ensure_size_variants(item)
+
+        self.assertEqual(result, ['Scheme - Free Size-Free Size'])
+        mock_build.assert_not_called()
+        mock_create.assert_called_once_with('Scheme - Free Size', {'Size': 'Free Size'})
