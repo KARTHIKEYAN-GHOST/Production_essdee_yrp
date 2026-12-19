@@ -27,8 +27,7 @@ class SDYRPFGStockEntry(Document):
 		apply_item_uom(row, item_field="item_variant")
 		row.stock_qty = flt(row.qty) * flt(row.conversion_factor)
 		if not flt(row.rate):
-			fg_lot = get_default_fg_lot()
-			sle_rate = get_last_sle_valuation_rate(row.item_variant, self.warehouse, fg_lot)
+			sle_rate = get_last_sle_valuation_rate(row.item_variant)
 			row.rate = flt(sle_rate) * (flt(row.conversion_factor) or 1)
 		if not self.consumed and flt(row.rate) <= 0 and not row.allow_zero_valuation_rate:
 			frappe.throw(
@@ -137,67 +136,45 @@ class SDYRPFGStockEntry(Document):
 		make_sl_entries(entries, cancel=True)
 
 
-def get_last_sle_valuation_rate(item_variant: str, warehouse: str | None, fg_lot: str) -> float:
+def get_last_sle_valuation_rate(item_variant: str) -> float:
 	"""Return the latest non-zero valuation_rate (per stock UOM) from YRP Stock Ledger Entry.
 
-	Lookup priority:
-	  1. Exact (item_variant, warehouse, fg_lot)
-	  2. Exact (item_variant, fg_lot) across any warehouse
-	  3. Exact item_variant across any warehouse / lot
-	  4. Any sibling variant of the same Item template in fg_lot
-	Returns 0.0 when no positive valuation rate exists in the stock ledger.
+	Does not filter by lot or warehouse — takes the latest positive valuation_rate
+	recorded in the stock ledger for this item (falling back to sibling variants of
+	the same Item template if this size variant has none yet), or 0.0 if none exists.
 	"""
 	if not item_variant:
 		return 0.0
 
-	def _latest(where_sql: str, params: dict) -> float:
-		row = frappe.db.sql(
-			f"""
-			SELECT valuation_rate
-			FROM `tabYRP Stock Ledger Entry`
-			WHERE is_cancelled = 0
-			  AND IFNULL(valuation_rate, 0) > 0
-			  AND {where_sql}
-			ORDER BY posting_datetime DESC, creation DESC
-			LIMIT 1
-			""",
-			params,
-		)
-		return flt(row[0][0]) if row else 0.0
-
-	if warehouse and fg_lot:
-		rate = _latest("item = %(item)s AND warehouse = %(warehouse)s AND lot = %(lot)s", {
-			"item": item_variant,
-			"warehouse": warehouse,
-			"lot": fg_lot,
-		})
-		if rate > 0:
-			return rate
-
-	if fg_lot:
-		rate = _latest("item = %(item)s AND lot = %(lot)s", {"item": item_variant, "lot": fg_lot})
-		if rate > 0:
-			return rate
-
-	rate = _latest("item = %(item)s", {"item": item_variant})
-	if rate > 0:
-		return rate
+	row = frappe.db.sql(
+		"""
+		SELECT valuation_rate
+		FROM `tabYRP Stock Ledger Entry`
+		WHERE is_cancelled = 0
+		  AND item = %(item)s
+		  AND IFNULL(valuation_rate, 0) > 0
+		ORDER BY posting_datetime DESC, creation DESC
+		LIMIT 1
+		""",
+		{"item": item_variant},
+	)
+	if row and flt(row[0][0]) > 0:
+		return flt(row[0][0])
 
 	template = frappe.db.get_value("Item", item_variant, "variant_of")
-	if template and fg_lot:
+	if template:
 		row = frappe.db.sql(
 			"""
 			SELECT sle.valuation_rate
 			FROM `tabYRP Stock Ledger Entry` sle
 			INNER JOIN `tabItem` i ON i.name = sle.item
 			WHERE sle.is_cancelled = 0
-			  AND sle.lot = %(lot)s
 			  AND i.variant_of = %(template)s
 			  AND IFNULL(sle.valuation_rate, 0) > 0
 			ORDER BY sle.posting_datetime DESC, sle.creation DESC
 			LIMIT 1
 			""",
-			{"lot": fg_lot, "template": template},
+			{"template": template},
 		)
 		if row and flt(row[0][0]) > 0:
 			return flt(row[0][0])
