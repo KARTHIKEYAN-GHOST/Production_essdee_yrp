@@ -10,7 +10,7 @@ realtime.setSocketClientLoader(async () => ({ io: () => ({ connected: false, act
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 test("an edit typed while a save runs is saved too, so flush does not report unsaved edits", async () => {
-	const doc = { name: "P", modified: "m0", status: "Draft", docstatus: 0, employees: [{ name: "r1", employee: "E1", canteen_amount: 0, hostel_amount: 0 }] }
+	const doc = { name: "P", modified: "m0", status: "Draft", docstatus: 0, employees: [{ name: "r1", employee: "E1", canteen_amount: 0, advance: 0 }] }
 	const puts = []
 	let releaseFirst
 	globalThis.window = { csrf_token: "t", location: {}, frappe: { boot: { user: { name: "Administrator", roles: [] } } } }
@@ -31,13 +31,13 @@ test("an edit typed while a save runs is saved too, so flush does not report uns
 	p.edit("r1", { canteen_amount: 100 })
 	const first = p.flush()
 	await tick()
-	p.edit("r1", { hostel_amount: 50 })
+	p.edit("r1", { canteen_amount: 150 })
 	const second = p.flush()
 	releaseFirst()
 	assert.equal(await first, true)
 	assert.equal(await second, true)
 	assert.equal(puts.length, 2)
-	assert.equal(puts[1].hostel_amount, 50)
+	assert.equal(puts[1].canteen_amount, 150)
 	assert.equal(p.isDirty.value, false)
 	scope.stop()
 })

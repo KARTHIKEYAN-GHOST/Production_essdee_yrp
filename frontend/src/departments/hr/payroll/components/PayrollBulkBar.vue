@@ -28,8 +28,8 @@ defineProps({
 	busy: { type: Boolean, default: false },
 })
 const emit = defineEmits(["apply", "clear", "missing-amount"])
-const AMOUNT_ACTIONS = new Set(["canteen", "hostel", "advance", "viaCash", "other"])
-const BUTTON_LABELS = { canteen: "Canteen", hostel: "Hostel", advance: "Advance", viaCash: "Via cash", other: "Other", advanceFull: "Full balance", approveBank: "Approve bank accounts", advanceToBalance: "Set advance to balance" }
+const AMOUNT_ACTIONS = new Set(["canteen", "advance", "viaCash", "other"])
+const BUTTON_LABELS = { canteen: "Canteen", advance: "Advance", viaCash: "Via cash", other: "Other", advanceFull: "Full balance", approveBank: "Approve bank accounts", advanceToBalance: "Set advance to balance" }
 const TITLES = {
 	advanceFull: "Deduct the full advance balance, capped at salary",
 	approveBank: "Mark the bank account Approved on each selected Employee", advanceToBalance: "Lower each selected advance to the advance balance",

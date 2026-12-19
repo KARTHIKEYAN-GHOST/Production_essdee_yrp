@@ -1,6 +1,6 @@
 export const WAGE_FIELDS = ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "payable_days", "gross_salary", "pf", "esi", "welfare_fund"]
-export const DRAFT_DEDUCTION_FIELDS = ["canteen", "canteen_amount", "hostel_amount"]
-export const DEDUCTION_FIELDS = ["salary_mode", "method", "canteen", "canteen_amount", "hostel_amount", "advance", "leave", "other_deductions", "via_cash", "add_to_pay_later", "deduction_remarks", "ot_addition", "other_additions", "advance_addition", "from_pay_later"]
+export const DRAFT_DEDUCTION_FIELDS = ["canteen", "canteen_amount"]
+export const DEDUCTION_FIELDS = ["salary_mode", "method", "canteen", "canteen_amount", "advance", "leave", "other_deductions", "via_cash", "add_to_pay_later", "deduction_remarks", "ot_addition", "other_additions", "advance_addition", "from_pay_later"]
 export const TEXT_FIELDS = new Set(["salary_mode", "method", "deduction_remarks"])
 export const CHECK_FIELDS = new Set(["canteen"])
 export const SALARY_MODES = ["", "Cash", "Bank", "Cheque"]
@@ -57,7 +57,7 @@ export function toPaise(value) {
 /** Same as the server calculate_row: totals and net for one row. */
 export function calculateRow(row) {
 	const canteen = Number(row.canteen) ? toNumber(row.canteen_amount) : 0
-	const totalDeductions = toNumber(row.advance) + canteen + toNumber(row.hostel_amount) + toNumber(row.pf) + toNumber(row.esi)
+	const totalDeductions = toNumber(row.advance) + canteen + toNumber(row.pf) + toNumber(row.esi)
 		+ toNumber(row.welfare_fund) + toNumber(row.leave) + toNumber(row.other_deductions) + toNumber(row.via_cash) + toNumber(row.add_to_pay_later)
 	const totalAdditions = toNumber(row.other_additions) + toNumber(row.advance_addition) + toNumber(row.ot_addition) + toNumber(row.from_pay_later)
 	return { ...row, total_deductions: toPaise(totalDeductions), total_additions: toPaise(totalAdditions), net_amount: toPaise(toNumber(row.salary_amount) + totalAdditions - totalDeductions) }
@@ -117,7 +117,6 @@ export function getTotals(rows) {
 		welfare: sumBy(rows, (row) => row.welfare_fund),
 		leave: sumBy(rows, (row) => row.leave),
 		canteen: sumBy(rows, canteenOf),
-		hostel: sumBy(rows, (row) => row.hostel_amount),
 		advance: sumBy(rows, (row) => row.advance),
 		viaCash: sumBy(rows, (row) => row.via_cash),
 		other: sumBy(rows, (row) => row.other_deductions),
@@ -160,7 +159,7 @@ const CHIP_TESTS = {
 	piece: (row) => toNumber(row.piece_amount) > 0,
 	issues: (row) => row.issueList.length > 0,
 	canteen: (row) => Boolean(Number(row.canteen)),
-	hostel: (row) => toNumber(row.hostel_amount) > 0,
+	hostel: isHostel,
 	migrant: (row) => isHostel(row) && isMigrant(row),
 	nonmigrant: (row) => isHostel(row) && !isMigrant(row),
 	edited: (row, context) => Boolean(context.editedNames?.has(row.name)),
@@ -213,7 +212,6 @@ export function filterRows(rows, { search = "", department = "", view = "all", c
 /** Each applier returns the values to set, or null to skip the row. */
 export const BULK_APPLIERS = {
 	canteen: (row, amount) => (Number(row.canteen) ? { canteen_amount: amount } : null),
-	hostel: (row, amount) => ({ hostel_amount: amount }),
 	advance: (row, amount) => (amount > toNumber(row.advance_balance) || amount > toNumber(row.net_amount) + toNumber(row.advance) ? null : { advance: amount }),
 	advanceFull: (row) => {
 		const amount = Math.min(toNumber(row.advance_balance), toNumber(row.net_amount) + toNumber(row.advance))
@@ -223,7 +221,7 @@ export const BULK_APPLIERS = {
 	other: (_row, amount) => ({ other_deductions: amount }),
 	advanceToBalance: (row) => ({ advance: Math.max(Math.min(toNumber(row.advance_balance), toNumber(row.net_amount) + toNumber(row.advance)), 0) }),
 }
-export const BULK_LABELS = { canteen: "Canteen", hostel: "Hostel", advance: "Advance", advanceFull: "Advance (full balance)", viaCash: "Via cash", other: "Other deduction", advanceToBalance: "Advance set to balance", approveBank: "Bank accounts approved" }
+export const BULK_LABELS = { canteen: "Canteen", advance: "Advance", advanceFull: "Advance (full balance)", viaCash: "Via cash", other: "Other deduction", advanceToBalance: "Advance set to balance", approveBank: "Bank accounts approved" }
 
 /** Splits rows into changes and skipped rows; fields the status does not allow skip the row too. */
 export function applyBulk(rows, action, amount, { status, isApprover = false } = {}) {
@@ -238,7 +236,7 @@ export function applyBulk(rows, action, amount, { status, isApprover = false } =
 	return { changes, skipped }
 }
 
-/** Deductions bulk actions follow the active filter, like Canteen and Hostel in Wages. */
+/** Deductions bulk actions follow the active filter, like Canteen in Wages. */
 const DEDUCTION_VIEW_ACTIONS = { advanceBalance: ["advance", "advanceFull"], viaCash: ["viaCash"], otherAmount: ["other"] }
 
 /** Issue-type views offer the matching bulk fix, or say why it is not available here. */
@@ -256,7 +254,7 @@ function issueBulkActions(step, issueType, status, isApprover) {
 /** Bulk bar content for the step: `{ actions, hint }`, where an empty bar means it stays hidden. */
 export function bulkActionsFor(step, view, status, { isApprover = false, issueType = "" } = {}) {
 	if (view === "issues") return issueBulkActions(step, issueType, status, isApprover)
-	const amountActions = view === "canteen" ? ["canteen"] : view === "hostel" || MIGRANT_CHIPS.has(view) ? ["hostel"] : []
+	const amountActions = view === "canteen" || view === "hostel" || MIGRANT_CHIPS.has(view) ? ["canteen"] : []
 	const deductionActions = DEDUCTION_VIEW_ACTIONS[view] || amountActions
 	if (step === "wages" && status === "Draft") {
 		return { actions: amountActions, hint: "" }
@@ -322,7 +320,7 @@ const STEP_COLUMNS = {
 		column("shift_count", "Shifts", { kind: "edit", step: 0.25 }), column("shift_rate", "Shift rate", { short: "Rate", kind: "edit" }),
 		column("shift_amount", "Shift pay"), column("piece_amount", "Piece ₹", { short: "Piece" }), column("salary_amount", "Salary"),
 		column("canteen", "Canteen", { kind: "check", locked: true, title: "From the Employee; not editable here" }),
-		column("canteen_amount", "Canteen ₹", { short: "Canteen", kind: "edit" }), column("hostel_amount", "Hostel ₹", { short: "Hostel", kind: "edit" }),
+		column("canteen_amount", "Canteen ₹", { short: "Canteen", kind: "edit", title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
 		column("pf", "PF"), column("esi", "ESI"), column("via_cash", "Via cash"), OPTIONAL.welfare_fund, NET,
 	],
 	pf: [
@@ -334,11 +332,11 @@ const STEP_COLUMNS = {
 		column("piece_amount", "Piece ₹", { short: "Piece", blankZero: true }), column("salary_amount", "Salary"),
 		column("sd_uan", "UAN", { kind: "yes-no", title: "From Employee" }), column("sd_esic", "ESIC", { kind: "yes-no", title: "From Employee" }),
 		column("pf", "PF", { kind: "edit" }), column("esi", "ESI", { kind: "edit" }),
-		column("canteen_amount", "Canteen", { blankZero: true, deducted: true }), column("hostel_amount", "Hostel", { blankZero: true }), NET,
+		column("canteen_amount", "Canteen", { blankZero: true, deducted: true }), NET,
 	],
 	deductions: [
 		column("salary_amount", "Salary"), column("pf", "PF"), column("esi", "ESI"), OPTIONAL.welfare_fund,
-		column("canteen_amount", "Canteen", { kind: "edit" }), column("hostel_amount", "Hostel", { kind: "edit" }),
+		column("canteen_amount", "Canteen", { kind: "edit", title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
 		column("advance_balance", "Advance balance", { short: "Balance", muted: true }), column("advance", "Advance", { kind: "edit" }),
 		column("via_cash", "Via cash", { kind: "edit" }), column("other_deductions", "Other", { kind: "edit" }), NET,
 	],
@@ -348,9 +346,9 @@ const VIEW_COLUMNS = {
 	shift: { keys: ["shift_rate", "shift_count", "salary_amount", "net_amount"] },
 	piece: { keys: ["piece_amount", "salary_amount", "net_amount"] },
 	canteen: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
-	hostel: { keys: ["salary_amount", "hostel_amount", "net_amount"] },
-	migrant: { keys: ["salary_amount", "canteen_amount", "hostel_amount", "net_amount"] },
-	nonmigrant: { keys: ["salary_amount", "canteen_amount", "hostel_amount", "net_amount"] },
+	hostel: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
+	migrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
+	nonmigrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	pf: { keys: ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"] },
 	nopf: { keys: ["salary_amount", "sd_uan", "sd_esic", "net_amount"] },
 	advanceBalance: { keys: ["salary_amount", "advance_balance", "advance", "net_amount"], mode: true },
@@ -403,7 +401,7 @@ export const ISSUE_TYPES = [
 	{ type: "Advance deduction more than balance", why: "The advance cut is more than what the employee still owes.", fields: ["advance"], target: "row" },
 	{ type: "From Pay Later more than balance", why: "The amount taken from pay later is more than the pay later balance.", fields: ["from_pay_later"], target: "row" },
 	{ type: "Default Salary Slip Method not set", why: "Every salary slip needs a method. Choose it for this payroll.", fields: ["method"], target: "row" },
-	{ type: "Net amount is 0 or less", why: "Deductions are more than the wages, so there is nothing to pay. Reduce a deduction or skip this employee.", fields: ["advance", "canteen_amount", "hostel_amount", "other_deductions", "pf", "esi"], target: "row" },
+	{ type: "Net amount is 0 or less", why: "Deductions are more than the wages, so there is nothing to pay. Reduce a deduction or skip this employee.", fields: ["advance", "canteen_amount", "other_deductions", "pf", "esi"], target: "row" },
 	{ type: "Already has salary slip", why: "This employee already has a salary slip on the slip date (the To Date). Skip them at submit, so nobody is paid twice." },
 ]
 const BANK_LABELS = { "Bank Name": "bank_name", "Bank Account No": "bank_ac_no", "Bank Account Name": "sd_bank_account_name", "IFSC Code": "ifsc_code" }
