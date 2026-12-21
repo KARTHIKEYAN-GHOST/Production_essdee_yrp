@@ -6,9 +6,11 @@ from frappe.model.document import Document
 
 
 class SDYRPCuttingPlanStockTransfer(Document):
-	def get_invalid_links(self, is_submittable=False):
+	def get_invalid_links(self, is_submittable=False, prefetched=None):
 		"""Rows are audit history, so a cancelled transaction stays listed."""
-		invalid_links, _cancelled_links = super().get_invalid_links(is_submittable=is_submittable)
+		invalid_links, _cancelled_links = super().get_invalid_links(
+			is_submittable=is_submittable, prefetched=prefetched
+		)
 		return invalid_links, []
 
 
