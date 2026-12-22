@@ -55,9 +55,13 @@ def strip_generated_invalid_zero_placeholders(doc):
 class EssdeeDeliveryChallan(DeliveryChallan):
 	def validate(self):
 		super().validate()
-		from essdee_yrp.delivery_challan_hooks import validate_exact_source_limits
+		from essdee_yrp.delivery_challan_hooks import (
+			validate_exact_source_limits,
+			validate_other_lot_fetch,
+		)
 
 		validate_exact_source_limits(self)
+		validate_other_lot_fetch(self)
 
 	def submit(self):
 		from essdee_yrp import delivery_challan_hooks
@@ -86,6 +90,8 @@ class EssdeeDeliveryChallan(DeliveryChallan):
 				frappe.throw(_("Versioned cloth Delivery Challan submit requires the Lot lock."))
 			delivery_challan_hooks.validate_exact_source_limits(self)
 			self._lock_current_work_order()
+		delivery_challan_hooks.validate_other_lot_fetch(self)
+		delivery_challan_hooks.execute_other_lot_transfer(self)
 		return super().before_submit()
 
 	def before_cancel(self):

@@ -32,6 +32,8 @@ export const PLANNING_ROUTES = {
 	workOrderNew: "planning-work-order-new",
 	workOrder: "planning-work-order",
 	workOrderEdit: "planning-work-order-edit",
+	deliveryChallan: "planning-delivery-challan",
+	goodsReceivedNote: "planning-goods-received-note",
 	bulkClose: "planning-bulk-close",
 	stockTransfers: "planning-stock-transfers",
 	reworkDetails: "planning-rework-details",

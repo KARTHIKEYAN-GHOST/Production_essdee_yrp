@@ -19429,5 +19429,53 @@
   "description": "Defaults from Item Production Detail / OB Detail. Override per Stitching WO if needed.",
   "module": "Essdee YRP",
   "name": "YRP Work Order-sewing_sam"
+ },
+ {
+  "default": "0",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Delivery Challan",
+  "fieldname": "fetch_from_other_lot",
+  "fieldtype": "Check",
+  "insert_after": "comments",
+  "label": "Fetch from other Lot",
+  "module": "Essdee YRP",
+  "name": "YRP Delivery Challan-fetch_from_other_lot",
+  "no_copy": 1,
+  "print_hide": 1,
+  "read_only_depends_on": "eval:doc.other_lot_transfer"
+ },
+ {
+  "depends_on": "eval:doc.fetch_from_other_lot",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Delivery Challan",
+  "fieldname": "source_lot",
+  "fieldtype": "Link",
+  "insert_after": "fetch_from_other_lot",
+  "label": "Source Lot",
+  "mandatory_depends_on": "eval:doc.fetch_from_other_lot",
+  "module": "Essdee YRP",
+  "name": "YRP Delivery Challan-source_lot",
+  "no_copy": 1,
+  "options": "SD YRP Lot",
+  "print_hide": 1,
+  "read_only_depends_on": "eval:doc.other_lot_transfer"
+ },
+ {
+  "depends_on": "eval:doc.other_lot_transfer",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Delivery Challan",
+  "fieldname": "other_lot_transfer",
+  "fieldtype": "Link",
+  "insert_after": "source_lot",
+  "label": "Lot Transfer",
+  "module": "Essdee YRP",
+  "name": "YRP Delivery Challan-other_lot_transfer",
+  "no_copy": 1,
+  "options": "SD YRP Lot Transfer",
+  "print_hide": 1,
+  "read_only": 1
  }
 ]

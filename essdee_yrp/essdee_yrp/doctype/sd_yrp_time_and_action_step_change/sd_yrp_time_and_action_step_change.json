@@ -25,7 +25,7 @@
    "fieldname": "change_type",
    "fieldtype": "Select",
    "label": "Change Type",
-   "options": "Add Step\nRemove Step\nEdit Dependencies",
+   "options": "Add Step\nRemove Step\nEdit Dependencies\nEdit Lead Time",
    "in_list_view": 1,
    "read_only": 1
   },

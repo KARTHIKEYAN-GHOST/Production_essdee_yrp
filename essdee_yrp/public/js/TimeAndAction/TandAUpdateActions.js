@@ -29,6 +29,7 @@ export function open_update_actions(data, on_saved) {
         const $rows = dialog.fields_dict.rows_html.$wrapper.html(rows_table(rows(), state));
         $rows.find("[data-action]").on("click", (event) => toggle_row(event.currentTarget.dataset.action));
         $rows.find("[data-edit-dependencies]").on("click", (event) => edit_dependencies(event.currentTarget.dataset.editDependencies));
+        $rows.find("[data-edit-lead-time]").on("change", (event) => edit_lead_time(event.currentTarget.dataset.editLeadTime, event.currentTarget.value));
         dialog.fields_dict.impact_html.$wrapper.html(impact_html(state));
         const options = slots();
         dialog.set_df_property("after_action", "options", options);
@@ -73,6 +74,20 @@ export function open_update_actions(data, on_saved) {
         });
         prompt.show();
         prompt.set_value("depends_on", depends_on_of(rows()[index]));
+    }
+
+    function edit_lead_time(action, value) {
+        const lead_time = cint(value);
+        if (lead_time < 1) {
+            frappe.msgprint(__("Lead Time must be at least 1."));
+            return render();
+        }
+        if (state.adds.some((item) => item.action === action)) {
+            const adds = state.adds.map((item) => (item.action === action ? { ...item, lead_time } : item));
+            return refresh(adds, state.removes, state.edits);
+        }
+        const edits = set_lead_time_edit(state.edits, data.rows, action, lead_time);
+        refresh(state.adds, state.removes, edits);
     }
 
     function add_row() {
@@ -141,16 +156,43 @@ function depends_on_of(row) {
     return Object.keys(row?.depends_on || {});
 }
 
-/** Upsert the edit for `action`; drop it when it matches the saved list. */
+/** Upsert the dependency edit for `action`; drop it when it matches the saved list. */
 function set_edit(edits, original_rows, action, depends_on) {
+    const existing = edits.find((edit) => edit.action === action);
     const others = edits.filter((edit) => edit.action !== action);
     const original = depends_on_of(original_rows.find((row) => row.action === action));
     const unchanged = original.length === depends_on.length && original.every((name) => depends_on.includes(name));
-    return unchanged ? others : [...others, { action, depends_on }];
+    const next = { ...(existing || { action }) };
+    if (unchanged) delete next.depends_on;
+    else next.depends_on = [...depends_on];
+    return next.depends_on !== undefined || next.lead_time !== undefined ? [...others, next] : others;
+}
+
+/** Upsert the lead-time edit for `action`; drop it when it matches the saved lead time. */
+function set_lead_time_edit(edits, original_rows, action, lead_time) {
+    const existing = edits.find((edit) => edit.action === action);
+    const others = edits.filter((edit) => edit.action !== action);
+    const original = cint(original_rows.find((row) => row.action === action)?.lead_time);
+    const next = { ...(existing || { action }) };
+    if (lead_time === original) delete next.lead_time;
+    else next.lead_time = lead_time;
+    return next.depends_on !== undefined || next.lead_time !== undefined ? [...others, next] : others;
 }
 
 function prune_edits(edits, action) {
-    return edits.filter((edit) => edit.action !== action).map((edit) => ({ ...edit, depends_on: edit.depends_on.filter((name) => name !== action) }));
+    return edits
+        .filter((edit) => edit.action !== action)
+        .map((edit) => (
+            edit.depends_on !== undefined
+                ? { ...edit, depends_on: edit.depends_on.filter((name) => name !== action) }
+                : edit
+        ));
+}
+
+function lead_time_cell(row) {
+    const value = cint(row.lead_time);
+    if (row.actual_date) return `${value}`;
+    return `<input type="number" min="1" step="1" class="form-control input-xs text-right" style="width:72px;display:inline-block" value="${value}" data-edit-lead-time="${frappe.utils.escape_html(row.action)}" />`;
 }
 
 function dependencies_cell(row, is_new) {
@@ -168,21 +210,31 @@ function rows_table(rows, { adds, removes }) {
             : `<a data-action="${frappe.utils.escape_html(row.action)}" class="${is_new ? "text-muted" : "text-danger"}">${is_new ? __("Undo add") : __("Remove")}</a>`;
         const style = row.actual_date ? "background:#e8f5e9" : is_new ? "background:#fff8e1" : "";
         const tag = is_new ? ` <span class="indicator-pill orange no-indicator-dot">${__("New")}</span>` : "";
-        return `<tr style="${style}"><td>${index + 1}</td><td><b>${frappe.utils.escape_html(row.action)}</b>${tag}</td><td>${row.lead_time}</td><td>${date}</td><td>${dependencies_cell(row, is_new)}</td><td class="text-right">${control}</td></tr>`;
+        return `<tr style="${style}"><td>${index + 1}</td><td><b>${frappe.utils.escape_html(row.action)}</b>${tag}</td><td>${lead_time_cell(row)}</td><td>${date}</td><td>${dependencies_cell(row, is_new)}</td><td class="text-right">${control}</td></tr>`;
     });
     for (const action of removes) {
         const name = frappe.utils.escape_html(action);
         body.push(`<tr class="text-muted"><td></td><td><s>${name}</s></td><td></td><td>${__("Removing")}</td><td></td><td class="text-right"><a data-action="${name}">${__("Undo remove")}</a></td></tr>`);
     }
-    const help = __("Completed actions are locked. Remove actions that are not dated yet, change what they depend on, or add new ones after the last completed action.");
+    const help = __("Completed actions are locked. Edit lead time, change what undated actions depend on, remove actions that are not dated yet, or add new ones after the last completed action.");
     return `<p class="text-muted">${help}</p><div style="max-height:300px;overflow:auto"><table class="table table-bordered table-sm"><thead><tr><th>#</th><th>${__("Action")}</th><th>${__("Lead Time")}</th><th>${__("Rescheduled Date")}</th><th>${__("Depends On")}</th><th></th></tr></thead><tbody>${body.join("")}</tbody></table></div>`;
 }
 
 function impact_html(state) {
+    const edit_lines = state.edits.flatMap((edit) => {
+        const result = [];
+        if (edit.lead_time !== undefined) {
+            result.push(__("Change {0} lead time → {1} {2}", [edit.action, edit.lead_time, edit.lead_time === 1 ? __("day") : __("days")]));
+        }
+        if (edit.depends_on !== undefined) {
+            result.push(__("Change {0} dependencies → {1}", [edit.action, edit.depends_on.join(", ") || __("none")]));
+        }
+        return result;
+    });
     const lines = [
         ...state.removes.map((action) => __("Remove {0}", [action])),
         ...state.adds.map((item) => __("Add {0} ({1} days)", [item.action, item.lead_time])),
-        ...state.edits.map((edit) => __("Change {0} dependencies → {1}", [edit.action, edit.depends_on.join(", ") || __("none")])),
+        ...edit_lines,
     ];
     if (!lines.length) return `<p class="text-muted">${__("Add, remove or re-link actions to see the effect on delivery.")}</p>`;
     const days = state.preview?.delivery_days_moved || 0;

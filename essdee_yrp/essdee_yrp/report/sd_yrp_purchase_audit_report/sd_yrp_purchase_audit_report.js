@@ -26,17 +26,19 @@ frappe.query_reports["SD YRP Purchase Audit Report"] = {
 		{
 			fieldname: "supplier",
 			label: __("Supplier"),
-			fieldtype: "Link",
+			fieldtype: "MultiSelectList",
 			options: "Supplier",
+			get_data: (txt) => frappe.db.get_link_options("Supplier", txt),
 			on_change: async (report) => {
-				const supplier = report.get_filter_value("supplier");
-				const warehouses = supplier
-					? await frappe.db.get_list("Warehouse", {
-							filters: { supplier, disabled: 0 },
-							fields: ["name", "eyp_display_name"],
-							limit: 2,
-						})
-					: [];
+				const suppliers = report.get_filter_value("supplier") || [];
+				const warehouses =
+					suppliers.length === 1
+						? await frappe.db.get_list("Warehouse", {
+								filters: { supplier: suppliers[0], disabled: 0 },
+								fields: ["name", "eyp_display_name"],
+								limit: 2,
+							})
+						: [];
 				const only = warehouses.length === 1 ? warehouses[0] : null;
 				const warehouse = only?.name || "";
 				// Warehouse shows its title in links; an empty title would blank the input.
@@ -54,8 +56,12 @@ frappe.query_reports["SD YRP Purchase Audit Report"] = {
 			fieldtype: "Link",
 			options: "Warehouse",
 			get_query: () => {
-				const supplier = frappe.query_report.get_filter_value("supplier");
-				return { filters: supplier ? { supplier, disabled: 0 } : { disabled: 0 } };
+				const suppliers = frappe.query_report.get_filter_value("supplier") || [];
+				return {
+					filters: suppliers.length
+						? { supplier: suppliers.length === 1 ? suppliers[0] : ["in", suppliers], disabled: 0 }
+						: { disabled: 0 },
+				};
 			},
 		},
 		{

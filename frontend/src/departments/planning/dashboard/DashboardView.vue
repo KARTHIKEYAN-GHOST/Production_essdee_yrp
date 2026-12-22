@@ -24,7 +24,7 @@
 		<template v-else-if="data">
 			<SummaryTiles :tiles="tiles" label="Dashboard summary" clickable @select="emit('drill', tileDrill($event, totals))" />
 			<DashboardStatusCards :totals="totals" :active="filters.status" @toggle="toggleStatus" />
-			<DashboardTable :rows="totals.tableRows" :ppos="data.ppos" :sewing-processes="data.sewing_processes" @drill="emit('drill', $event)" />
+			<DashboardTable :rows="totals.tableRows" :ppos="data.ppos" :purchase-orders="data.purchase_orders || {}" :delivery-challans="data.delivery_challans || {}" :goods-received-notes="data.goods_received_notes || {}" :sewing-processes="data.sewing_processes" :active-statuses="filters.status" @drill="emit('drill', $event)" />
 		</template>
 	</div>
 </template>

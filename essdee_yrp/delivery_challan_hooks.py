@@ -406,3 +406,123 @@ def sync_cutting_plan_received_cloth(doc, method=None):
 		pluck="name",
 	):
 		rebuild_received_cloth(frappe.get_doc("SD YRP Cutting Plan", name))
+
+
+def _get_other_lot_transfer_rows(doc):
+	"""Return DC item & correction rows with positive delivery quantity."""
+	rows = []
+	for row in (doc.get("items") or []) + (doc.get("correction_items") or []):
+		qty = flt(row.get("delivered_quantity") or row.get("qty"))
+		if qty > 0 and row.get("item_variant"):
+			rows.append((row, qty))
+	return rows
+
+
+def _has_submitted_other_lot_transfer(doc):
+	transfer_name = doc.get("other_lot_transfer")
+	if not transfer_name:
+		return False
+	return cint(frappe.db.get_value("SD YRP Lot Transfer", transfer_name, "docstatus")) == 1
+
+
+def validate_other_lot_fetch(doc, method=None):
+	"""Validate Fetch from other Lot inputs on draft save and submit."""
+	del method
+	if cint(doc.get("docstatus")) not in (0, 1):
+		return
+	if not doc.meta.get_field("fetch_from_other_lot"):
+		return
+	if _has_submitted_other_lot_transfer(doc):
+		if doc.name and frappe.db.exists("YRP Delivery Challan", doc.name):
+			saved = frappe.db.get_value(
+				"YRP Delivery Challan",
+				doc.name,
+				["fetch_from_other_lot", "source_lot", "other_lot_transfer"],
+				as_dict=True,
+			)
+			if saved:
+				doc.fetch_from_other_lot = saved.fetch_from_other_lot
+				doc.source_lot = saved.source_lot
+				doc.other_lot_transfer = saved.other_lot_transfer
+		return
+	if not cint(doc.get("fetch_from_other_lot")):
+		doc.source_lot = None
+		return
+
+	source_lot = (doc.get("source_lot") or "").strip()
+	target_lot = (doc.get("lot") or "").strip()
+	if not source_lot:
+		frappe.throw(_("Select a Source Lot to fetch from."))
+	if not frappe.db.exists("SD YRP Lot", source_lot):
+		frappe.throw(_("Source Lot {0} does not exist.").format(source_lot))
+	if not target_lot:
+		frappe.throw(_("Work Order Lot is required before fetching from another Lot."))
+	if source_lot == target_lot:
+		frappe.throw(
+			_("Source Lot must be different from the Work Order Lot ({0}).").format(target_lot)
+		)
+	if not doc.get("from_warehouse"):
+		frappe.throw(_("Select From Warehouse before fetching from another Lot."))
+	if not _get_other_lot_transfer_rows(doc):
+		frappe.throw(
+			_("Enter at least one item quantity greater than zero before transferring from Lot {0}.").format(
+				source_lot
+			)
+		)
+	frappe.has_permission("SD YRP Lot Transfer", ptype="create", throw=True)
+	frappe.has_permission("SD YRP Lot Transfer", ptype="submit", throw=True)
+
+
+def execute_other_lot_transfer(doc, method=None):
+	"""Create and submit an SD YRP Lot Transfer from source_lot to doc.lot on DC submit."""
+	del method
+	if cint(doc.get("docstatus")) != 1:
+		return
+	if not doc.meta.get_field("fetch_from_other_lot") or not cint(doc.get("fetch_from_other_lot")):
+		return
+	source_lot = (doc.get("source_lot") or "").strip()
+	target_lot = (doc.get("lot") or "").strip()
+	if not source_lot or not target_lot or _has_submitted_other_lot_transfer(doc):
+		return
+
+	transfer_rows = _get_other_lot_transfer_rows(doc)
+	if not transfer_rows:
+		return
+
+	from yrp.stock.dimensions import get_dimension_fieldnames
+
+	extra_dimensions = [
+		fieldname
+		for fieldname in get_dimension_fieldnames()
+		if fieldname not in ("lot", "received_type")
+	]
+	transfer = frappe.new_doc("SD YRP Lot Transfer")
+	transfer.edit_posting_date_and_time = 1
+	transfer.posting_date = doc.posting_date
+	transfer.posting_time = doc.posting_time
+	transfer.comments = _("Created from Delivery Challan {0} ({1} -> {2})").format(
+		doc.name, source_lot, target_lot
+	)
+	for row, qty in transfer_rows:
+		item_payload = {
+			"item": row.item_variant,
+			"from_lot": source_lot,
+			"to_lot": target_lot,
+			"warehouse": doc.from_warehouse,
+			"received_type": row.get("received_type") or "Accepted",
+			"qty": qty,
+			"uom": row.uom,
+			"set_combination": row.get("set_combination"),
+			"secondary_qty": flt(row.get("secondary_qty")),
+			"secondary_uom": row.get("secondary_uom"),
+			"secondary_quantities": row.get("secondary_quantities"),
+		}
+		for fieldname in extra_dimensions:
+			if row.get(fieldname) not in (None, ""):
+				item_payload[fieldname] = row.get(fieldname)
+		transfer.append("items", item_payload)
+
+	transfer.insert()
+	transfer.submit()
+	doc.db_set("other_lot_transfer", transfer.name, update_modified=False)
+	doc.other_lot_transfer = transfer.name

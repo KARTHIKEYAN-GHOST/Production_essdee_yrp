@@ -46,7 +46,8 @@ export const deskReportConfig = {
 			if (row?.is_total_row || column.kind === "linked" || column.fieldname !== "suppliers") return undefined
 			return splitWebLinkTargets("Supplier", row.suppliers, currentPath)
 		},
-		filters: [date("from_date", "From Date"), date("to_date", "To Date"), link("supplier", "Supplier", "Supplier"),
+		filters: [date("from_date", "From Date"), date("to_date", "To Date"),
+			{ fieldname: "supplier", label: "Supplier", fieldtype: "MultiSelectList", options: "Supplier" },
 			link("warehouse", "Warehouse", "Warehouse"),
 			{ fieldname: "item", label: "Item", fieldtype: "MultiSelectList", options: "Item", query: PURCHASE_AUDIT_ITEM_QUERY, queryFilters: purchaseAuditItemGroups },
 			{ ...link("item_variant", "Item Variant", "Item"), query: PURCHASE_AUDIT_ITEM_QUERY, queryFilters: filters => ({ ...purchaseAuditItemGroups(filters), variant: 1 }) },

@@ -11,7 +11,7 @@ import {
 } from "../src/departments/planning/time-and-action/timeAndAction.js"
 import {
 	describeActionChanges, getDependsOn, getDependsOnOptions, getEditDependsOnOptions, getInsertSlots, getLastDatedIndex,
-	getRemovableActions, getRequiredByOptions, pruneEditsForRemove, setDependencyEdit,
+	getRemovableActions, getRequiredByOptions, pruneEditsForRemove, setDependencyEdit, setLeadTimeEdit,
 } from "../src/departments/planning/time-and-action/timeAndActionSteps.js"
 import { departments, getWorkspacePaths } from "../src/departments/registry.js"
 
@@ -227,9 +227,9 @@ test("Update Action summary lists every add and remove", () => {
 })
 
 const EDIT_ROWS = [
-	{ action: "CUTTING", actual_date: "2026-11-05", depends_on: {} },
-	{ action: "PRINTING", actual_date: null, depends_on: { CUTTING: "2026-11-05" } },
-	{ action: "SEWING", actual_date: null, depends_on: { CUTTING: "2026-11-05" } },
+	{ action: "CUTTING", actual_date: "2026-11-05", lead_time: 2, depends_on: {} },
+	{ action: "PRINTING", actual_date: null, lead_time: 3, depends_on: { CUTTING: "2026-11-05" } },
+	{ action: "SEWING", actual_date: null, lead_time: 4, depends_on: { CUTTING: "2026-11-05" } },
 ]
 
 test("Edit Dependencies offers only actions above the row", () => {
@@ -251,12 +251,41 @@ test("Removing an action prunes it from pending dependency edits", () => {
 	assert.deepEqual(pruneEditsForRemove(edits, "PRINTING"), [{ action: "SEWING", depends_on: ["CUTTING"] }])
 })
 
-test("Update Action summary lists dependency edits", () => {
-	const edits = [{ action: "SEWING", depends_on: ["CUTTING", "PRINTING"] }, { action: "PACKING", depends_on: [] }]
-	assert.deepEqual(describeActionChanges([], [], edits), ["Change SEWING dependencies → CUTTING, PRINTING", "Change PACKING dependencies → none"])
+test("Update Action summary lists dependency and lead time edits", () => {
+	const edits = [
+		{ action: "SEWING", lead_time: 6, depends_on: ["CUTTING", "PRINTING"] },
+		{ action: "PACKING", depends_on: [] },
+	]
+	assert.deepEqual(describeActionChanges([], [], edits), [
+		"Change SEWING lead time → 6 days",
+		"Change SEWING dependencies → CUTTING, PRINTING",
+		"Change PACKING dependencies → none",
+	])
 	const dialog = readFileSync(new URL("../src/departments/planning/time-and-action/UpdateActionsDialog.vue", import.meta.url), "utf8")
 	assert.match(dialog, /previewUpdateActions\(props\.name, nextAdds, nextRemoves, nextEdits\)/)
 	assert.match(dialog, /updateActions\(props\.name, adds\.value, removes\.value, edits\.value\)/)
+})
+
+test("Edit Lead Time merges with dependency edits, drops unchanged values, and locks dated actions in UI", () => {
+	let edits = setLeadTimeEdit([], EDIT_ROWS, "SEWING", 6)
+	assert.deepEqual(edits, [{ action: "SEWING", lead_time: 6 }])
+	edits = setDependencyEdit(edits, EDIT_ROWS, "SEWING", ["CUTTING", "PRINTING"])
+	assert.deepEqual(edits, [{ action: "SEWING", lead_time: 6, depends_on: ["CUTTING", "PRINTING"] }])
+	// Reverting lead time keeps the dependency edit; reverting dependencies drops the whole entry.
+	edits = setLeadTimeEdit(edits, EDIT_ROWS, "SEWING", 4)
+	assert.deepEqual(edits, [{ action: "SEWING", depends_on: ["CUTTING", "PRINTING"] }])
+	assert.deepEqual(setLeadTimeEdit(edits, EDIT_ROWS, "SEWING", 0), edits)
+	// Removing an unrelated action preserves a lead-time-only edit without crashing.
+	const leadOnly = setLeadTimeEdit([], EDIT_ROWS, "SEWING", 7)
+	assert.deepEqual(pruneEditsForRemove(leadOnly, "PRINTING"), [{ action: "SEWING", lead_time: 7 }])
+	assert.deepEqual(pruneEditsForRemove(leadOnly, "SEWING"), [])
+
+	const dialog = taSource("UpdateActionsDialog.vue")
+	assert.match(dialog, /<InputNumber[\s\S]*?v-if="!row\.actual_date"[\s\S]*?@update:model-value="changeLeadTime\(row\.action, \$event\)"/)
+	assert.match(dialog, /<span v-else>\{\{ row\.lead_time \}\}<\/span>/)
+
+	const desk = readFileSync(new URL("../../essdee_yrp/public/js/TimeAndAction/TandAUpdateActions.js", import.meta.url), "utf8")
+	assert.match(desk, /function lead_time_cell\(row\)[\s\S]*?if \(row\.actual_date\) return `\$\{value\}`;[\s\S]*?data-edit-lead-time=/)
 })
 
 test("Lot T&A tab asks for an Assigned Person when that blocks creating", () => {

@@ -1,7 +1,7 @@
 <template>
 	<Dialog :visible="visible" modal :header="`Update Action · ${name}`" :closable="!busy" :breakpoints="{ '640px': '95vw' }" :style="{ width: 'min(920px, calc(100vw - 32px))' }" @update:visible="emit('update:visible', $event)" @show="reset">
 		<div class="ta-steps">
-			<p class="ta-steps__info">Completed actions are locked. Remove actions that are not dated yet, change what they depend on, or add new ones after the last completed action. Nothing is saved until you confirm.</p>
+			<p class="ta-steps__info">Completed actions are locked. Edit lead time, change dependencies, remove actions that are not dated yet, or add new ones after the last completed action. Nothing is saved until you confirm.</p>
 			<div class="ta-steps__scroll">
 				<table class="erp-data-table ta-steps__table">
 					<thead><tr><th class="erp-number">#</th><th>Action</th><th class="erp-number">Lead Time</th><th>Rescheduled Date</th><th class="ta-steps__depends">Depends On</th><th class="ta-steps__control" /></tr></thead>
@@ -9,7 +9,22 @@
 						<tr v-for="(row, index) in rows" :key="row.action" :class="{ 'is-done': row.actual_date, 'is-new': isNew(row.action) }">
 							<td class="erp-number ta-steps__index">{{ index + 1 }}</td>
 							<td class="ta-steps__action"><b>{{ row.action }}</b><span v-if="isNew(row.action)" class="ta-steps__tag">New</span></td>
-							<td class="erp-number ta-steps__lead" data-label="Lead Time">{{ row.lead_time }}</td>
+							<td class="erp-number ta-steps__lead" data-label="Lead Time">
+								<InputNumber
+									v-if="!row.actual_date"
+									:model-value="leadTimeFor(row)"
+									:min="1"
+									:use-grouping="false"
+									:max-fraction-digits="0"
+									show-buttons
+									size="small"
+									:disabled="busy"
+									:aria-label="`${row.action} lead time`"
+									input-class="ta-steps__lead-input"
+									@update:model-value="changeLeadTime(row.action, $event)"
+								/>
+								<span v-else>{{ row.lead_time }}</span>
+							</td>
 							<td class="ta-steps__date" data-label="Rescheduled Date">
 								<span v-if="row.actual_date"><i class="pi pi-lock" aria-hidden="true" /> Done {{ formatDisplayDate(row.actual_date, "") }}</span>
 								<template v-else>{{ formatDisplayDate(row.rescheduled_date, "") }}</template>
@@ -67,7 +82,7 @@ import { formatDisplayDate } from "../../../utils/dateFormat.js"
 import { getImpact } from "./timeAndAction.js"
 import {
 	describeActionChanges, getDependsOn, getDependsOnOptions, getEditDependsOnOptions, getInsertSlots, getRequiredByOptions,
-	pruneEditsForRemove, setDependencyEdit,
+	pruneEditsForRemove, setDependencyEdit, setLeadTimeEdit,
 } from "./timeAndActionSteps.js"
 
 /** One dialog to add, remove and re-link T&A actions; the server previews every change and Confirm saves them together. */
@@ -124,7 +139,12 @@ watch(() => form.after_action, (after) => {
 
 const asOption = (action) => ({ label: action, value: action })
 const isNew = (action) => adds.value.some((item) => item.action === action)
-const dependsOnFor = (row) => edits.value.find((edit) => edit.action === row.action)?.depends_on || getDependsOn(row)
+const dependsOnFor = (row) => edits.value.find((edit) => edit.action === row.action)?.depends_on ?? getDependsOn(row)
+const leadTimeFor = (row) => {
+	if (isNew(row.action)) return Number(adds.value.find((item) => item.action === row.action)?.lead_time ?? row.lead_time)
+	const edit = edits.value.find((item) => item.action === row.action)
+	return Number(edit?.lead_time ?? row.lead_time)
+}
 
 async function refresh(nextAdds, nextRemoves, nextEdits = edits.value) {
 	const request = ++previewRequest
@@ -150,6 +170,21 @@ async function refresh(nextAdds, nextRemoves, nextEdits = edits.value) {
 async function changeDependsOn(action, dependsOn) {
 	const previous = edits.value
 	edits.value = setDependencyEdit(previous, props.data.rows, action, dependsOn)
+	if (!(await refresh(adds.value, removes.value, edits.value)) && error.value) edits.value = previous
+}
+
+async function changeLeadTime(action, value) {
+	const next = Math.trunc(Number(value))
+	if (!Number.isFinite(next) || next < 1) return
+	if (isNew(action)) {
+		const nextAdds = adds.value.map((item) => (item.action === action ? { ...item, lead_time: next } : item))
+		await refresh(nextAdds, removes.value, edits.value)
+		return
+	}
+	const previous = edits.value
+	const nextEdits = setLeadTimeEdit(previous, props.data.rows, action, next)
+	if (JSON.stringify(nextEdits) === JSON.stringify(previous)) return
+	edits.value = nextEdits
 	if (!(await refresh(adds.value, removes.value, edits.value)) && error.value) edits.value = previous
 }
 
@@ -191,6 +226,9 @@ async function confirm() {
 .ta-steps__table tr.is-done td { color: var(--erp-text-muted); background: color-mix(in srgb, var(--erp-success-soft) 70%, transparent); }
 .ta-steps__table tr.is-new td { background: color-mix(in srgb, var(--erp-attention-soft) 45%, transparent); }
 .ta-steps__control { width: 48px; text-align: right; }
+.ta-steps__lead { width: 112px; }
+.ta-steps__lead :deep(.p-inputnumber) { width: 96px; }
+.ta-steps__lead :deep(.ta-steps__lead-input) { width: 52px; padding: 4px 6px; text-align: right; }
 .ta-steps__depends { width: 280px; min-width: 220px; }
 .ta-steps__depends :deep(.p-multiselect) { max-width: 260px; }
 .ta-steps__date { white-space: nowrap; }

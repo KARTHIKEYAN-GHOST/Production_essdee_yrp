@@ -58,6 +58,7 @@ PURCHASE_AUDIT_COLUMNS = [
 	{"fieldname": "total_inward", "label": "Total Inward", "fieldtype": "Float"},
 	{"fieldname": "total_outward", "label": "Total Outward", "fieldtype": "Float"},
 	{"fieldname": "stock_balance", "label": "Stock Balance", "fieldtype": "Float"},
+	{"fieldname": "valuation_rate", "label": "Valuation Rate", "fieldtype": "Currency"},
 	{"fieldname": "suppliers", "label": "Suppliers", "fieldtype": "Data"},
 ]
 
@@ -204,7 +205,7 @@ def get_reports():
 			dependency_doctypes="essdee_yrp.web_reports.purchase_order_dependency_doctypes",
 			link_sources={"supplier": "Supplier", "delivery_location": "Supplier"}),
 		_desk_entry("purchase-audit-report", "SD YRP Purchase Audit Report", {
-			"from_date": "Date", "to_date": "Date", "supplier": ("Link", "Supplier"),
+			"from_date": "Date", "to_date": "Date", "supplier": ("MultiSelectList", "Supplier"),
 			"warehouse": ("Link", "Warehouse"), "item": ("MultiSelectList", "Item"),
 			"item_variant": ("Link", "Item"), "item_group": ("MultiSelectList", "Item Group"),
 			"received_type": ("Link", "YRP Received Type"), "summarized_view": "Check", "month_wise_report": "Check",

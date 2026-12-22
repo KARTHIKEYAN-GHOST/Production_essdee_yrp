@@ -63,7 +63,7 @@ MONTH = "DATE_FORMAT({date}, '%%Y-%%m')"
 
 FILTER_CONDITIONS = {
 	"warehouse": "sle.warehouse = %(warehouse)s",
-	"supplier": "sle.warehouse IN (SELECT name FROM `tabWarehouse` WHERE supplier = %(supplier)s)",
+	"supplier": "sle.warehouse IN (SELECT name FROM `tabWarehouse` WHERE supplier IN %(supplier)s)",
 	"item": f"{ITEM_EXPRESSION} IN %(item)s",
 	"item_variant": "sle.item = %(item_variant)s",
 	"received_type": "sle.received_type = %(received_type)s",
@@ -73,7 +73,7 @@ FILTER_CONDITIONS = {
 		WHERE child.lft >= parent.lft AND child.rgt <= parent.rgt)""",
 }
 
-MULTI_SELECT_FILTERS = ("item", "item_group")
+MULTI_SELECT_FILTERS = ("supplier", "item", "item_group")
 
 BALANCE_KEY = "sle.item, sle.warehouse, IFNULL(sle.lot, ''), IFNULL(sle.received_type, '')"
 BALANCE_LEDGER = f"""FROM `tabYRP Stock Ledger Entry` sle
@@ -99,6 +99,16 @@ RECONCILED_BALANCE_QUERY = f"""SELECT recon.item, recon.warehouse, recon.lot, re
 		AND (later.posting_datetime, later.creation) > (recon.posting_datetime, recon.creation)
 	WHERE recon.position = 1
 	GROUP BY recon.item, recon.warehouse, recon.lot, recon.received_type, recon.qty_after_transaction"""
+LATEST_VALUATION_RATE_QUERY = f"""SELECT latest.item, latest.warehouse, latest.lot, latest.received_type,
+	latest.valuation_rate, latest.posting_datetime, latest.creation
+	FROM (
+		SELECT sle.item, sle.warehouse, IFNULL(sle.lot, '') AS lot, IFNULL(sle.received_type, '') AS received_type,
+			sle.valuation_rate, sle.posting_datetime, sle.creation,
+			ROW_NUMBER() OVER (PARTITION BY {BALANCE_KEY} ORDER BY sle.posting_datetime DESC, sle.creation DESC)
+				AS position
+		{BALANCE_LEDGER} {{conditions}}
+	) latest
+	WHERE latest.position = 1"""
 RECONCILIATION_DELTA_QUERY = f"""SELECT {", ".join(DIMENSION_ALIASES)}{{period}},
 	IF(delta > 0, 'reconciliation_in', 'reconciliation_out') AS bucket, SUM(ABS(delta)) AS qty, NULL AS suppliers
 	FROM (
@@ -175,10 +185,12 @@ def validate_filters(filters):
 		frappe.throw(_("From Date and To Date are required."))
 	if getdate(filters.from_date) > getdate(filters.to_date):
 		frappe.throw(_("From Date cannot be after To Date."))
-	supplier = filters.get("supplier")
+	suppliers = filters.get("supplier")
 	warehouse = filters.get("warehouse")
-	if supplier and warehouse and frappe.db.get_value("Warehouse", warehouse, "supplier") != supplier:
-		frappe.throw(_("Warehouse {0} does not belong to Supplier {1}.").format(warehouse, supplier))
+	if suppliers and warehouse and frappe.db.get_value("Warehouse", warehouse, "supplier") not in suppliers:
+		frappe.throw(
+			_("Warehouse {0} does not belong to Supplier {1}.").format(warehouse, ", ".join(suppliers))
+		)
 
 
 def get_view(filters):
@@ -297,13 +309,17 @@ def get_data(filters, view, months):
 	rows, unmapped = get_bucket_rows(filters, view)
 	if view == "month_wise":
 		rows = get_month_rows(rows, months)
-	openings, balances = get_stock_balances(filters, add_days(filters.from_date, -1), filters.to_date)
+	openings, balances, closing_lots = get_stock_balances(
+		filters, add_days(filters.from_date, -1), filters.to_date
+	)
+	valuation_rates = get_valuation_rates(filters, filters.to_date, closing_lots)
 	rows += get_static_rows(rows, openings, balances, months, unmapped)
 	for row in rows:
 		key = (row["item_variant"], row["warehouse"], row["received_type"] or "")
 		row["suppliers"] = ", ".join(sorted(row["suppliers"]))
 		row["opening_stock"] = openings.get(key, 0.0)
 		row["stock_balance"] = balances.get(key, 0.0)
+		row["valuation_rate"] = valuation_rates.get(key, 0.0)
 	return sorted(rows, key=lambda row: tuple(row[alias] or "" for alias in DIMENSION_ALIASES)), unmapped
 
 
@@ -355,7 +371,39 @@ def get_stock_balances(filters, opening_date, closing_date):
 		query = RECONCILED_BALANCE_QUERY.format(conditions=conditions)
 		reconciled = frappe.db.sql(query, {**filters, "balance_date": balance_date})
 		lots.update({tuple(row[:4]): flt(row[4]) for row in reconciled})
-	return tuple(get_balances_by_received_type(lots) for lots in lot_balances)
+	openings, balances = (get_balances_by_received_type(lots) for lots in lot_balances)
+	return openings, balances, lot_balances[1]
+
+
+def get_valuation_rates(filters, closing_date, closing_lot_balances):
+	"""Weighted-average closing valuation rate per variant, warehouse and received type.
+
+	Each lot's latest valuation_rate (as of closing_date) is weighted by its closing balance qty.
+	When total closing balance is zero, falls back to the most recent SLE valuation_rate for the row.
+	"""
+	conditions = get_filter_sql(filters)
+	rows = frappe.db.sql(
+		LATEST_VALUATION_RATE_QUERY.format(conditions=conditions),
+		{**filters, "balance_date": closing_date},
+	)
+	weighted = {}
+	latest = {}
+	for variant, warehouse, lot, received_type, rate, posting_datetime, creation in rows:
+		key = (variant, warehouse, received_type)
+		val_rate = flt(rate)
+		order = (str(posting_datetime or ""), str(creation or ""))
+		if key not in latest or order > latest[key][0]:
+			latest[key] = (order, val_rate)
+		lot_qty = closing_lot_balances.get((variant, warehouse, lot, received_type), 0.0)
+		if round(lot_qty, 9):
+			total_qty, total_value = weighted.get(key, (0.0, 0.0))
+			weighted[key] = (total_qty + lot_qty, total_value + lot_qty * val_rate)
+
+	rates = {}
+	for key, (_order, latest_rate) in latest.items():
+		total_qty, total_value = weighted.get(key, (0.0, 0.0))
+		rates[key] = total_value / total_qty if round(total_qty, 9) else latest_rate
+	return rates
 
 
 def get_balances_by_received_type(lot_balances):
@@ -428,6 +476,15 @@ def get_columns(view, months, unmapped, data):
 	columns += get_bucket_columns("outward", unmapped, data) if detailed else []
 	columns.append(qty_column(_("Total Outward"), "total_outward"))
 	columns.append(qty_column(_("Stock Balance"), "stock_balance"))
+	columns.append(
+		{
+			"label": _("Valuation Rate"),
+			"fieldname": "valuation_rate",
+			"fieldtype": "Currency",
+			"width": 120,
+			"disable_total": 1,
+		}
+	)
 	columns.append({"label": _("Suppliers"), "fieldname": "suppliers", "fieldtype": "Data", "width": 160})
 	return columns
 

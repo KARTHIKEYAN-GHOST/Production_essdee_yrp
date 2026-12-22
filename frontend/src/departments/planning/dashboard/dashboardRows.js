@@ -2,6 +2,12 @@ import { csvText, formatQuantity, plural } from "./dashboardFormat.js"
 
 export const NO_WORK_ORDER = "No Work Order yet"
 export const PO_CREATED = "PO Created"
+export const MATERIAL_RECEIVED = "Yarn / Fabric Received"
+export const FABRIC_NOT_RECEIVED = "Fabric not received"
+export const WAITING_FOR_CUTTING = "Waiting for cutting"
+export const WAITING_FOR_SEWING = "Waiting for sewing"
+export const READY_FOR_PACKING = "Ready for packing"
+export const NO_DC_GRN_STATUSES = new Set([NO_WORK_ORDER, FABRIC_NOT_RECEIVED, WAITING_FOR_CUTTING, WAITING_FOR_SEWING, READY_FOR_PACKING])
 export const LOT_NOT_LINKED = "Lot not linked"
 export const LOT_NOT_LINKED_PO_CREATED = "Lot not linked, PO created"
 export const LOTS_CLOSED = "Lots closed, PPO open"
@@ -18,6 +24,14 @@ export const LADDER_TONE = {
 	"Waiting for sewing": "blue", "In sewing": "blue", "Ready for packing": "blue",
 	"Packing in progress": "amber", Dispatched: "green",
 }
+export const TA_STATUS_TONE = {
+	"On Time": "green",
+	Delayed: "red",
+	[TA_NOT_CREATED]: "red",
+	Completed: "green",
+	"In Progress": "blue",
+}
+const TA_STATUS_RANK = { [TA_NOT_CREATED]: 0, Delayed: 1, "In Progress": 2, Frozen: 3, Completed: 4, "On Time": 5 }
 export const SUMMED_FIELDS = ["ppo_qty", "qty", "cut", "stitch", "packed", "dispatch", "balance"]
 export const DASHBOARD_FILTERS = ["ppo", "lot", "item", "product_category", "status"]
 
@@ -29,6 +43,74 @@ const displayRank = (status, rank) => (status === NO_WORK_ORDER ? Infinity : ran
 /** Pill tone; statuses outside the ladder are fabric process names. */
 export function statusTone(status) {
 	return LADDER_TONE[status] || (status === NO_WORK_ORDER ? "neutral" : "process")
+}
+
+/** Pill tone for the PPO-only T&A Status column. */
+export function taStatusTone(status) {
+	return TA_STATUS_TONE[status] || "neutral"
+}
+
+const UNLINKED_PPO_STATUSES = new Set([LOT_NOT_LINKED, LOT_NOT_LINKED_PO_CREATED])
+
+/** True when the active Status filter selects only unlinked PPO statuses (Lot not linked / PO created). */
+export function isPpoOnlyStatusFilter(statuses = []) {
+	return statuses.length > 0 && statuses.every((status) => UNLINKED_PPO_STATUSES.has(status))
+}
+
+/** True when the active Status filter selects only PO Created. */
+export function isPoCreatedStatusFilter(statuses = []) {
+	return statuses.length === 1 && statuses[0] === PO_CREATED
+}
+
+const CUTTING_STAGE_STATUSES = new Set(["In cutting", "Waiting for sewing"])
+const SEWING_STAGE_STATUSES = new Set(["In sewing", "Ready for packing"])
+const PACKING_STAGE_STATUSES = new Set(["Packing in progress"])
+const FULL_STAGE_STATUSES = new Set(["Dispatched", TA_NOT_CREATED, ...Object.keys(PPO_ONLY_CAPTIONS)])
+const NON_PROCESS_STATUSES = new Set([
+	NO_WORK_ORDER,
+	PO_CREATED,
+	MATERIAL_RECEIVED,
+	FABRIC_NOT_RECEIVED,
+	TA_NOT_CREATED,
+	...Object.keys(PPO_ONLY_CAPTIONS),
+])
+
+/** True when every selected status is a production process stage (fabric processes, cutting, sewing, packing, dispatched). */
+export function isProcessStatusFilter(statuses = []) {
+	return statuses.length > 0 && statuses.every((status) => !NON_PROCESS_STATUSES.has(status))
+}
+
+/** True when the Previous Stage column should be shown; omits Knitting when no row has a prior Work Order. */
+export function showPreviousStageColumn(statuses = [], rows = []) {
+	if (!isProcessStatusFilter(statuses)) return false
+	if (statuses.length === 1 && statuses[0] === "Knitting" && !rows.some((row) => row.previous_stage)) return false
+	return true
+}
+
+/** True when every selected status is a production process that tracks Total Delivered / Total Received. */
+export function isProcessTotalsFilter(statuses = []) {
+	return isProcessStatusFilter(statuses) && !statuses.every((status) => status === WAITING_FOR_CUTTING)
+}
+
+function stageLevel(status) {
+	if (CUTTING_STAGE_STATUSES.has(status)) return 1
+	if (SEWING_STAGE_STATUSES.has(status)) return 2
+	if (PACKING_STAGE_STATUSES.has(status)) return 3
+	if (FULL_STAGE_STATUSES.has(status)) return 4
+	return 0
+}
+
+/** Table column layout for the active Status filter; drops guaranteed-zero downstream columns and surfaces relevant docs. */
+export function dashboardTableMode(statuses = []) {
+	if (!statuses.length) return "default"
+	if (isPpoOnlyStatusFilter(statuses)) return "ppo-only"
+	if (isPoCreatedStatusFilter(statuses)) return "po-created"
+	const maxLevel = Math.max(...statuses.map(stageLevel))
+	if (maxLevel === 0) return "pre-cutting"
+	if (maxLevel === 1) return "cutting"
+	if (maxLevel === 2) return "sewing"
+	if (maxLevel === 3) return "packing"
+	return "default"
 }
 
 /** `{ status, status_rank, pieces }` a lot counts under (Cut pieces, else Lot Qty): its status, plus its PO Created share while still on PO. */
@@ -203,6 +285,16 @@ function furthestBehind(lots) {
 	return open.reduce((behind, row) => ((row.status_rank ?? 0) < (behind.status_rank ?? 0) ? row : behind))
 }
 
+function latestDocument(lots, field) {
+	const docs = lots.map((row) => row[field]).filter(Boolean)
+	if (!docs.length) return null
+	return docs.reduce((best, doc) => (
+		String(doc.posting_date || "").localeCompare(String(best.posting_date || "")) > 0
+		|| (doc.posting_date === best.posting_date && String(doc.name).localeCompare(String(best.name), undefined, { numeric: true }) > 0)
+			? doc : best
+	))
+}
+
 /** One row per PPO from the filtered lots: quantities summed, PPO Qty once, status = furthest-behind open lot. */
 export function groupDashboardRows(rows) {
 	const groups = new Map()
@@ -212,17 +304,40 @@ export function groupDashboardRows(rows) {
 		const categories = [...new Set(lots.map((row) => row.product_category).filter(Boolean))]
 		const mix = {}
 		lots.flatMap(rowStatuses).forEach((name) => { mix[name] = (mix[name] || 0) + 1 })
-		const { status, status_rank } = furthestBehind(lots)
-		const sums = Object.fromEntries([...SUMMED_FIELDS, "to_alternative"].map((field) => [field, sum(lots, (row) => row[field])]))
+		const behind = furthestBehind(lots)
+		const { status, status_rank } = behind
+		const sums = Object.fromEntries(
+			[...SUMMED_FIELDS, "to_alternative", "process_delivered", "process_received"].map((field) => [field, sum(lots, (row) => row[field])]),
+		)
+		const uniqueUom = (field) => {
+			const uoms = [...new Set(lots.map((row) => row[field]).filter(Boolean))]
+			return uoms.length === 1 ? uoms[0] : null
+		}
+		const worstTa = lots.reduce(
+			(best, row) => ((TA_STATUS_RANK[row.ta_status] ?? 99) < (TA_STATUS_RANK[best.ta_status] ?? 99) ? row : best),
+			lots[0],
+		)
 		return {
-			ppo, isGroup: true, lots, items, mix, status, status_rank, ...sums,
+			ppo, isGroup: true, lots, items, mix, status, status_rank, previous_stage: behind?.previous_stage || null, ...sums,
+			process_delivered_uom: uniqueUom("process_delivered_uom"),
+			process_received_uom: uniqueUom("process_received_uom"),
 			is_set: lots.some((row) => row.is_set),
 			lot: lots.map((row) => row.lot).filter(Boolean).join(", "),
 			closed_lots: lots.map((row) => row.closed_lots).filter(Boolean).join(", ") || null,
-			purchase_orders: lots.flatMap((row) => row.purchase_orders || []),
+			purchase_orders: [...new Map(lots.flatMap((row) => row.purchase_orders || []).map((order) => [order.name, order])).values()],
+			last_dc: latestDocument(lots, "last_dc"),
+			last_grn: latestDocument(lots, "last_grn"),
+			delivery: worstTa?.delivery || lots[0]?.delivery || null,
+			ta_name: worstTa?.ta_name || null,
+			ta_status: worstTa?.ta_status || null,
+			ta_last_action: worstTa?.ta_last_action || null,
+			ta_last_rescheduled_date: worstTa?.ta_last_rescheduled_date || null,
+			ta_last_actual_date: worstTa?.ta_last_actual_date || null,
+			ta_expected_delivery: worstTa?.ta_expected_delivery || null,
 			lotCount: lots.filter((row) => row.lot).length,
 			item: items.length === 1 ? items[0] : `${items.length} items`,
 			product_category: categories.length > 1 ? `${categories.length} categories` : categories[0] || null,
+			statuses: orderStatuses(lots),
 			otherStatuses: Object.keys(mix).length - 1,
 			has_work_order: status !== NO_WORK_ORDER,
 			breakdown: orderStatuses(lots).map((name) => `${name}: ${mix[name]}`).join("\n"),
@@ -236,13 +351,23 @@ const SORT_VALUES = {
 	item: (row) => row.item,
 	product_category: (row) => row.product_category,
 	status: (row) => displayRank(row.status, row.status_rank),
-	ppo_qty: (row) => row.ppo_qty,
+	previous_stage: (row) => row.previous_stage || "",
+	ppo_qty: (row, ppos = {}) => (isPpoOnlyRow(row) && row.ppo_qty == null ? ppos[row.ppo]?.boxes ?? row.ppo_qty : row.ppo_qty),
 	qty: (row) => row.qty,
 	cut: (row) => row.cut,
 	stitch: (row) => row.stitch,
 	packed: (row) => row.packed,
 	dispatch: (row) => row.dispatch,
 	balance: (row) => row.balance,
+	process_delivered: (row) => Number(row.process_delivered) || 0,
+	process_received: (row) => Number(row.process_received) || 0,
+	purchase_orders: (row) => purchaseOrderNames(row),
+	last_dc: (row) => row.last_dc?.name || "",
+	last_grn: (row) => row.last_grn?.name || "",
+	ta_status: (row) => TA_STATUS_RANK[row.ta_status] ?? 99,
+	ta_last_action: (row) => row.ta_last_action || "",
+	ta_last_rescheduled_date: (row) => row.ta_last_rescheduled_date || "",
+	delivery: (row) => row.delivery || "",
 }
 
 function compareValues(first, second) {
@@ -259,11 +384,84 @@ export function sortDashboardRows(rows, sort, ppos = {}) {
 
 export const purchaseOrderNames = (row) => (row.purchase_orders || []).map((order) => order.name).join(", ")
 
-export function dashboardCsv(rows, grouped, ppos = {}) {
-	const header = ["#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status", "PPO Qty", "Lot Qty", "Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative", "Balance"]
+export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options = {}) {
+	const { hideTaActions = false } = options
+	const taHeaders = hideTaActions
+		? ["T&A Status", "Delivery Date (PPO)"]
+		: ["T&A Status", "Last Action", "Last Rescheduled Date", "Delivery Date (PPO)"]
+	const taValues = (row) => (
+		hideTaActions
+			? [row.ta_status || "", row.delivery || ""]
+			: [row.ta_status || "", row.ta_last_action || "", row.ta_last_rescheduled_date || "", row.delivery || ""]
+	)
+	if (viewMode === true || viewMode === "ppo-only") {
+		const { hideLot = false, lotLabel = null } = options
+		const header = [
+			"#", "PPO",
+			...(hideLot ? [] : [lotLabel || (grouped ? "Lots" : "Lot")]),
+			"Item", "Product Category", "Status", "PPO Qty", ...taHeaders,
+		]
+		const lines = rows.map((row, index) => [
+			index + 1, row.ppo,
+			...(hideLot ? [] : [row.lot || row.closed_lots || purchaseOrderNames(row)]),
+			row.item, row.product_category || "", row.status,
+			ppos[row.ppo]?.boxes ?? row.ppo_qty ?? "", ...taValues(row),
+		])
+		return csvText([header, ...lines])
+	}
+	if (viewMode === "po-created") {
+		const header = ["#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status", "PPO Qty", "Lot Qty", "Purchase Order", "Balance", ...taHeaders]
+		const lines = rows.map((row, index) => [
+			index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
+			row.ppo_qty, row.qty, purchaseOrderNames(row), row.balance, ...taValues(row),
+		])
+		return csvText([header, ...lines])
+	}
+	if (viewMode === "pre-cutting" || viewMode === "cutting" || viewMode === "sewing" || viewMode === "packing") {
+		const { hideDc = false, hideGrn = false, showPreviousStage = false, showProcessTotals = false } = options
+		const hasCut = viewMode === "cutting" || viewMode === "sewing" || viewMode === "packing"
+		const hasStitch = viewMode === "sewing" || viewMode === "packing"
+		const hasPacked = viewMode === "packing"
+		const header = [
+			"#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status",
+			...(showPreviousStage ? ["Previous Stage"] : []),
+			"PPO Qty", "Lot Qty",
+			...(showProcessTotals ? ["Total Delivered", "Total Received"] : []),
+			...(hasCut ? ["Cut Qty"] : []),
+			...(hasStitch ? ["Stitching Qty"] : []),
+			...(hasPacked ? ["Packed Qty", "Dispatched Qty", "Moved to alternative"] : []),
+			...(hideDc ? [] : ["Last DC"]),
+			...(hideGrn ? [] : ["Last GRN"]),
+			"Balance", ...taHeaders,
+		]
+		const lines = rows.map((row, index) => [
+			index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
+			...(showPreviousStage ? [row.previous_stage || ""] : []),
+			row.ppo_qty, row.qty,
+			...(showProcessTotals ? [row.process_delivered || 0, row.process_received || 0] : []),
+			...(hasCut ? [row.cut] : []),
+			...(hasStitch ? [row.stitch] : []),
+			...(hasPacked ? [row.packed, row.dispatch, row.to_alternative || 0] : []),
+			...(hideDc ? [] : [row.last_dc?.name || ""]),
+			...(hideGrn ? [] : [row.last_grn?.name || ""]),
+			row.balance, ...taValues(row),
+		])
+		return csvText([header, ...lines])
+	}
+	const { showPreviousStage = false, showProcessTotals = false } = options
+	const header = [
+		"#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status",
+		...(showPreviousStage ? ["Previous Stage"] : []),
+		"PPO Qty", "Lot Qty",
+		...(showProcessTotals ? ["Total Delivered", "Total Received"] : []),
+		"Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative", "Balance", ...taHeaders,
+	]
 	const lines = rows.map((row, index) => [
-		index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status, row.ppo_qty,
-		row.qty, row.cut, row.stitch, row.packed, row.dispatch, row.to_alternative || 0, row.balance,
+		index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
+		...(showPreviousStage ? [row.previous_stage || ""] : []),
+		row.ppo_qty, row.qty,
+		...(showProcessTotals ? [row.process_delivered || 0, row.process_received || 0] : []),
+		row.cut, row.stitch, row.packed, row.dispatch, row.to_alternative || 0, row.balance, ...taValues(row),
 	])
 	return csvText([header, ...lines])
 }

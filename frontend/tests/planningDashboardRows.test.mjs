@@ -2,14 +2,21 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import {
+	NO_DC_GRN_STATUSES,
 	NO_WORK_ORDER,
 	PO_CREATED,
+	TA_NOT_CREATED,
 	dashboardCsv,
 	dashboardOptions,
+	dashboardTableMode,
 	dashboardTotals,
 	filterDashboardRows,
 	groupDashboardRows,
+	isPoCreatedStatusFilter,
+	isProcessStatusFilter,
+	isProcessTotalsFilter,
 	rowDrill,
+	showPreviousStageColumn,
 	sortDashboardRows,
 	statusCards,
 	statusTone,
@@ -142,10 +149,10 @@ test("sorting is numeric-aware and reversible; rows render in scroll chunks", ()
 	assert.deepEqual([windowRows(many, 60).rows.length, windowRows(many, 60).hasMore, windowRows(many, 180).rows.length, windowRows(many, 180).hasMore], [60, true, 120, false])
 })
 
-test("CSV writes every row with the lot's PPO share and Balance", () => {
+test("CSV writes every row with the lot's PPO share, Balance and T&A columns", () => {
 	const text = dashboardCsv(sortDashboardRows(rows, { key: "ppo", direction: 1 }, ppos), false, ppos)
 	const lines = text.split("\n")
-	assert.equal(lines[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance")
+	assert.equal(lines[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
 	assert.equal(lines.length, 5)
 	assert.ok(lines.some((line) => line.includes("PPO-2,L-10,B,,Fabric not received,0,300")))
 	const grouped = dashboardCsv(groupDashboardRows(rows), true, ppos).split("\n")
@@ -178,4 +185,213 @@ test("tiles say their formula in a hover card, name unconverted and over-planned
 	const lotQty = withSet.find((tile) => tile.key === "lotQty")
 	assert.ok(lotQty.help.lines.some((line) => line.includes("1 set-item lot counted in sets")))
 	assert.ok(withSet.find((tile) => tile.key === "ppoQty").help.lines.some((line) => line.includes("PPO-3 (1,000 → 1,000 pcs, stored in pieces)")))
+})
+
+test("PO Created view swaps cut/stitching/packed/dispatched for Purchase Order in sorting, grouping and CSV", () => {
+	assert.equal(isPoCreatedStatusFilter([PO_CREATED]), true)
+	assert.equal(isPoCreatedStatusFilter([]), false)
+	assert.equal(isPoCreatedStatusFilter([PO_CREATED, "In sewing"]), false)
+	assert.equal(isPoCreatedStatusFilter(["In sewing"]), false)
+
+	const poRows = [
+		lot({ lot: "P-2", ppo: "PPO-1", item: "A", status: PO_CREATED, status_rank: 400, has_work_order: false, qty: 300, ppo_qty: 300, balance: 300, purchase_orders: [{ name: "PO-020", status: "To Receive" }] }),
+		lot({ lot: "P-1", ppo: "PPO-1", item: "A", status: PO_CREATED, status_rank: 400, has_work_order: false, qty: 200, ppo_qty: 200, balance: 200, purchase_orders: [{ name: "PO-005", status: "To Receive" }, { name: "PO-020", status: "To Receive" }] }),
+	]
+	assert.deepEqual(sortDashboardRows(poRows, { key: "purchase_orders", direction: 1 }, ppos).map((row) => row.lot), ["P-1", "P-2"])
+
+	const grouped = groupDashboardRows(poRows)
+	assert.deepEqual(grouped[0].purchase_orders.map((order) => order.name), ["PO-020", "PO-005"])
+
+	const csv = dashboardCsv(poRows, false, ppos, "po-created").split("\n")
+	assert.equal(csv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Purchase Order,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(csv[1].includes("PPO-1,P-2,A,,PO Created,300,300,PO-020,300"), csv[1])
+	assert.ok(csv[2].includes('PPO-1,P-1,A,,PO Created,200,200,"PO-005, PO-020",200'), csv[2])
+})
+
+test("stage-aware table modes drop always-zero downstream columns and surface Last DC and Last GRN", () => {
+	assert.equal(dashboardTableMode([]), "default")
+	assert.equal(dashboardTableMode(["Lot not linked"]), "ppo-only")
+	assert.equal(dashboardTableMode(["Lots closed, PPO open"]), "default")
+	assert.equal(dashboardTableMode([PO_CREATED]), "po-created")
+	assert.equal(dashboardTableMode(["Knitting"]), "pre-cutting")
+	assert.equal(dashboardTableMode(["Knitting", "Dyeing"]), "pre-cutting")
+	assert.equal(dashboardTableMode(["Yarn / Fabric Received"]), "pre-cutting")
+	assert.equal(dashboardTableMode(["Fabric not received"]), "pre-cutting")
+	assert.equal(dashboardTableMode(["Waiting for cutting"]), "pre-cutting")
+	assert.equal(dashboardTableMode([NO_WORK_ORDER]), "pre-cutting")
+	assert.equal(dashboardTableMode(["In cutting"]), "cutting")
+	assert.equal(dashboardTableMode(["Waiting for sewing"]), "cutting")
+	assert.equal(dashboardTableMode(["Knitting", "In cutting"]), "cutting")
+	assert.equal(dashboardTableMode(["In sewing"]), "sewing")
+	assert.equal(dashboardTableMode(["Ready for packing"]), "sewing")
+	assert.equal(dashboardTableMode(["In cutting", "In sewing"]), "sewing")
+	assert.equal(dashboardTableMode(["Packing in progress"]), "packing")
+	assert.equal(dashboardTableMode(["Dispatched"]), "default")
+	assert.equal(dashboardTableMode([TA_NOT_CREATED]), "default")
+	assert.equal(dashboardTableMode(["Knitting", "Dispatched"]), "default")
+
+	const stageRows = [
+		lot({
+			lot: "D-2", ppo: "PPO-1", item: "A", status: "Dyeing", status_rank: 602, qty: 300, ppo_qty: 300, cut: 250, stitch: 100, balance: 300,
+			last_dc: { name: "DC-020", posting_date: "2026-12-18", process_name: "Knitting" },
+			last_grn: { name: "GRN-015", posting_date: "2026-12-17", process_name: "Knitting" },
+		}),
+		lot({
+			lot: "D-1", ppo: "PPO-1", item: "A", status: "Dyeing", status_rank: 602, qty: 200, ppo_qty: 200, cut: 150, stitch: 50, balance: 200,
+			last_dc: { name: "DC-005", posting_date: "2026-12-12", process_name: "Knitting" },
+			last_grn: { name: "GRN-021", posting_date: "2026-12-19", process_name: "Dyeing" },
+		}),
+	]
+	assert.deepEqual(sortDashboardRows(stageRows, { key: "last_dc", direction: 1 }, ppos).map((row) => row.lot), ["D-1", "D-2"])
+	assert.deepEqual(sortDashboardRows(stageRows, { key: "last_grn", direction: -1 }, ppos).map((row) => row.lot), ["D-1", "D-2"])
+
+	const grouped = groupDashboardRows(stageRows)
+	assert.equal(grouped[0].last_dc.name, "DC-020")
+	assert.equal(grouped[0].last_grn.name, "GRN-021")
+
+	const preCutCsv = dashboardCsv(stageRows, false, ppos, "pre-cutting").split("\n")
+	assert.equal(preCutCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Last DC,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(preCutCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,DC-020,GRN-015,300"), preCutCsv[1])
+
+	const materialCsv = dashboardCsv(stageRows, false, ppos, "pre-cutting", { hideDc: true }).split("\n")
+	assert.equal(materialCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(materialCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,GRN-015,300"), materialCsv[1])
+
+	assert.deepEqual([...NO_DC_GRN_STATUSES], [NO_WORK_ORDER, "Fabric not received", "Waiting for cutting", "Waiting for sewing", "Ready for packing"])
+	const noFabricCsv = dashboardCsv(stageRows, false, ppos, "pre-cutting", { hideDc: true, hideGrn: true }).split("\n")
+	assert.equal(noFabricCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+
+	assert.equal(isProcessStatusFilter(["Knitting"]), true)
+	assert.equal(showPreviousStageColumn(["Knitting"], [lot({ lot: "K-1", status: "Knitting", previous_stage: null })]), false)
+	assert.equal(showPreviousStageColumn(["Knitting"], [lot({ lot: "K-2", status: "Knitting", previous_stage: "Yarn Dyeing" })]), true)
+	assert.equal(showPreviousStageColumn(["Dyeing"], [lot({ lot: "D-1", status: "Dyeing", previous_stage: "Knitting" })]), true)
+	assert.equal(isProcessStatusFilter(["Knitting", "Dyeing"]), true)
+	assert.equal(isProcessStatusFilter(["Fabric not received"]), false)
+	assert.equal(isProcessStatusFilter(["Waiting for cutting"]), true)
+	assert.equal(isProcessStatusFilter(["In cutting"]), true)
+	assert.equal(isProcessStatusFilter(["In sewing"]), true)
+	assert.equal(isProcessStatusFilter(["Ready for packing"]), true)
+	assert.equal(isProcessStatusFilter(["Packing in progress"]), true)
+	assert.equal(isProcessStatusFilter(["Dispatched"]), true)
+	assert.equal(isProcessStatusFilter(["Knitting", "In cutting"]), true)
+	assert.equal(isProcessStatusFilter([]), false)
+	assert.equal(isProcessStatusFilter([NO_WORK_ORDER]), false)
+	assert.equal(isProcessStatusFilter([PO_CREATED]), false)
+	assert.equal(isProcessStatusFilter(["Yarn / Fabric Received"]), false)
+	assert.equal(isProcessStatusFilter([TA_NOT_CREATED]), false)
+	assert.equal(isProcessStatusFilter(["Lot not linked"]), false)
+
+	const withPrev = stageRows.map((row, idx) => ({ ...row, previous_stage: idx === 0 ? "Knitting" : "No Work Order yet" }))
+	assert.deepEqual(sortDashboardRows(withPrev, { key: "previous_stage", direction: 1 }, ppos).map((row) => row.lot), ["D-2", "D-1"])
+	assert.equal(groupDashboardRows(withPrev)[0].previous_stage, "Knitting")
+	const prevCsv = dashboardCsv(withPrev, false, ppos, "pre-cutting", { showPreviousStage: true }).split("\n")
+	assert.equal(prevCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Last DC,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(prevCsv[1].includes("PPO-1,D-2,A,,Dyeing,Knitting,300,300,DC-020,GRN-015,300"), prevCsv[1])
+
+	const defaultPrevCsv = dashboardCsv(withPrev, false, ppos, "default", { showPreviousStage: true }).split("\n")
+	assert.equal(defaultPrevCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+
+	assert.equal(isProcessTotalsFilter(["Knitting"]), true)
+	assert.equal(isProcessTotalsFilter(["Dyeing", "Washing"]), true)
+	assert.equal(isProcessTotalsFilter(["In cutting"]), true)
+	assert.equal(isProcessTotalsFilter(["In sewing"]), true)
+	assert.equal(isProcessTotalsFilter(["Packing in progress"]), true)
+	assert.equal(isProcessTotalsFilter(["Dispatched"]), true)
+	assert.equal(isProcessTotalsFilter(["Waiting for cutting"]), false)
+	assert.equal(isProcessTotalsFilter(["Fabric not received"]), false)
+	assert.equal(isProcessTotalsFilter([PO_CREATED]), false)
+	assert.equal(isProcessTotalsFilter([]), false)
+
+	const knitRows = [
+		{ ...withPrev[0], status: "Knitting", process_delivered: 40, process_received: 20, process_delivered_uom: "Kg", process_received_uom: "Kg" },
+		{ ...withPrev[1], status: "Knitting", process_delivered: 35, process_received: 15, process_delivered_uom: "Kg", process_received_uom: "Kg" },
+	]
+	assert.deepEqual(sortDashboardRows(knitRows, { key: "process_delivered", direction: 1 }, ppos).map((row) => row.lot), ["D-1", "D-2"])
+	assert.deepEqual(sortDashboardRows(knitRows, { key: "process_received", direction: -1 }, ppos).map((row) => row.lot), ["D-2", "D-1"])
+	assert.equal(groupDashboardRows(knitRows)[0].process_delivered, 75)
+	assert.equal(groupDashboardRows(knitRows)[0].process_received, 35)
+	assert.equal(groupDashboardRows(knitRows)[0].process_delivered_uom, "Kg")
+	assert.equal(groupDashboardRows(knitRows)[0].process_received_uom, "Kg")
+	const mixedUom = groupDashboardRows([
+		{ ...knitRows[0], process_delivered_uom: "Kg", process_received_uom: "Kg" },
+		{ ...knitRows[1], process_delivered_uom: "pcs", process_received_uom: "pcs" },
+	])[0]
+	assert.equal(mixedUom.process_delivered_uom, null)
+	assert.equal(mixedUom.process_received_uom, null)
+	const knitCsv = dashboardCsv(knitRows, false, ppos, "pre-cutting", { showPreviousStage: true, showProcessTotals: true }).split("\n")
+	assert.equal(knitCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Total Delivered,Total Received,Last DC,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(knitCsv[1].includes("PPO-1,D-2,A,,Knitting,Knitting,300,300,40,20,DC-020,GRN-015,300"), knitCsv[1])
+
+	const packCsv = dashboardCsv(knitRows, false, ppos, "packing", { showPreviousStage: true, showProcessTotals: true }).split("\n")
+	assert.equal(packCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Total Delivered,Total Received,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Last DC,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(packCsv[1].includes("PPO-1,D-2,A,,Knitting,Knitting,300,300,40,20,250,100,0,0,0,DC-020,GRN-015,300"), packCsv[1])
+
+	const cutCsv = dashboardCsv(stageRows, false, ppos, "cutting").split("\n")
+	assert.equal(cutCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Last DC,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(cutCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,250,DC-020,GRN-015,300"), cutCsv[1])
+
+	const sewCsv = dashboardCsv(stageRows, false, ppos, "sewing").split("\n")
+	assert.equal(sewCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Last DC,Last GRN,Balance,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.ok(sewCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,250,100,DC-020,GRN-015,300"), sewCsv[1])
+
+	const groupedTa = groupDashboardRows([
+		{ ...knitRows[0], ta_status: "On Time", ta_last_action: "KNITTING", ta_last_rescheduled_date: "2026-12-10", delivery: "2027-01-10" },
+		{ ...knitRows[1], ta_status: "Delayed", ta_last_action: "DYEING", ta_last_rescheduled_date: "2026-12-12", delivery: "2027-01-10" },
+	])[0]
+	assert.equal(groupedTa.ta_status, "Delayed")
+	assert.equal(groupedTa.ta_last_action, "DYEING")
+
+	const taMissingCsv = dashboardCsv(
+		[{ ...rows[0], ta_status: TA_NOT_CREATED, ta_last_action: null, ta_last_rescheduled_date: null }],
+		false,
+		ppos,
+		"default",
+		{ hideTaActions: true },
+	).split("\n")
+	assert.equal(taMissingCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status,Delivery Date (PPO)")
+	assert.ok(taMissingCsv[1].endsWith(",T&A Not Created,2026-10-01"), taMissingCsv[1])
+})
+
+test("every status filter preserves the exact same canonical column order", () => {
+	const canonical = [
+		"#", "PPO", "Lot", "Item", "Product Category", "Status", "Previous Stage",
+		"PPO Qty", "Lot Qty", "Purchase Order",
+		"Total Delivered", "Total Received",
+		"Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative",
+		"Last DC", "Last GRN", "Balance",
+		"T&A Status", "Last Action", "Last Rescheduled Date", "Delivery Date (PPO)",
+	]
+	const sampleRow = [lot({ lot: "L-1", ppo: "PPO-1", item: "A", status: "Dyeing", previous_stage: "Knitting" })]
+	const cases = [
+		[[], {}],
+		[["Lot not linked"], { hideLot: true }],
+		[["Lot not linked, PO created"], { lotLabel: "PO" }],
+		[["Lots closed, PPO open"], {}],
+		[[TA_NOT_CREATED], { hideTaActions: true }],
+		[[NO_WORK_ORDER], { hideDc: true, hideGrn: true }],
+		[[PO_CREATED], {}],
+		[["Yarn / Fabric Received"], { hideDc: true }],
+		[["Fabric not received"], { hideDc: true, hideGrn: true }],
+		[["Knitting"], { showPreviousStage: false, showProcessTotals: true }],
+		[["Dyeing"], { showPreviousStage: true, showProcessTotals: true }],
+		[["Washing"], { showPreviousStage: true, showProcessTotals: true }],
+		[["Waiting for cutting"], { hideDc: true, hideGrn: true, showPreviousStage: true, showProcessTotals: false }],
+		[["In cutting"], { showPreviousStage: true, showProcessTotals: true }],
+		[["Waiting for sewing"], { hideDc: true, hideGrn: true, showPreviousStage: true, showProcessTotals: true }],
+		[["In sewing"], { showPreviousStage: true, showProcessTotals: true }],
+		[["Ready for packing"], { hideDc: true, hideGrn: true, showPreviousStage: true, showProcessTotals: true }],
+		[["Packing in progress"], { showPreviousStage: true, showProcessTotals: true }],
+		[["Dispatched"], { showPreviousStage: true, showProcessTotals: true }],
+	]
+	for (const [statuses, options] of cases) {
+		const mode = dashboardTableMode(statuses)
+		const headers = dashboardCsv(sampleRow, false, ppos, mode, options).split("\n")[0].split(",")
+		// In "Lot not linked, PO created", "PO" intentionally occupies the "Lot" slot.
+		const normalized = headers.map((h) => (h === "PO" ? "Lot" : h))
+		const indices = normalized.map((h) => canonical.indexOf(h))
+		assert.ok(indices.every((idx) => idx >= 0), `Unknown header in ${statuses}: ${headers}`)
+		for (let i = 1; i < indices.length; i += 1) {
+			assert.ok(indices[i] > indices[i - 1], `Out-of-order columns in ${statuses}: ${headers}`)
+		}
+	}
 })

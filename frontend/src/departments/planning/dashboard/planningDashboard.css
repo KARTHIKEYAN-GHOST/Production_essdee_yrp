@@ -107,25 +107,30 @@
 .pd-sort i { margin-left: 4px; color: var(--erp-text-subtle); font-size: 9px; font-style: normal; }
 th[aria-sort="ascending"] .pd-sort i, th[aria-sort="descending"] .pd-sort i { color: var(--erp-accent); }
 
-.pd-dash-table { table-layout: fixed; min-width: 1260px; }
-.pd-dash-table th { padding: 7px 8px; font-size: 10.5px; letter-spacing: .04em; line-height: 1.3; text-transform: uppercase; white-space: normal; }
-.pd-dash-table td { padding: 7px 8px; overflow: hidden; text-overflow: ellipsis; }
-.pd-dash-table th:nth-child(1) { width: 3.5%; } .pd-dash-table th:nth-child(2) { width: 9%; } .pd-dash-table th:nth-child(3) { width: 9.5%; }
-.pd-dash-table th:nth-child(4) { width: 11.5%; } .pd-dash-table th:nth-child(5) { width: 8%; } .pd-dash-table th:nth-child(6) { width: 11.5%; }
-.pd-dash-table th:nth-child(n+7) { width: 5.9%; }
-.pd-dash-table.is-grouped th:nth-child(3) { width: 16%; } .pd-dash-table.is-grouped th:nth-child(4) { width: 9%; } .pd-dash-table.is-grouped th:nth-child(6) { width: 12%; }
-.pd-dash-table .pd-ellipsis-cell { white-space: nowrap; }
+.pd-dash-table { table-layout: auto; width: 100%; min-width: 0; }
+.pd-dash-table th { padding: 9px 12px; font-size: 10.5px; letter-spacing: .04em; line-height: 1.3; text-align: left; text-transform: uppercase; vertical-align: middle; white-space: nowrap; }
+.pd-dash-table td { padding: 8px 12px; text-align: left; vertical-align: middle; white-space: nowrap; }
+.pd-dash-table th.pd-number, .pd-dash-table td.pd-number,
+.pd-dash-table th.pd-date, .pd-dash-table td.pd-date { text-align: left; }
+.pd-dash-table th:first-child, .pd-dash-table td:first-child { width: 1%; padding-left: 14px; padding-right: 10px; }
+.pd-dash-table th:last-child, .pd-dash-table td:last-child { padding-right: 14px; }
+.pd-dash-table .pd-sort { display: inline-flex; align-items: center; gap: 4px; }
+.pd-dash-table .pd-sort i { margin-left: 0; }
+.pd-dash-table .pd-sub { margin-top: 2px; line-height: 1.25; }
+.pd-dash-table .pd-ellipsis-cell { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-dash-table tbody tr:nth-child(even) td { background: var(--erp-surface-soft); }
 .pd-dash-table tbody tr:hover td { background: var(--erp-surface-hover); }
 .pd-dash-table tr.is-dispatched td { color: var(--erp-text-muted); }
 .pd-dash-table .pd-status { gap: 5px; padding: .15rem .45rem; font-size: 11px; }
-.pd-dash-table .pd-item-cell { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
-.pd-dash-table .pd-ellipsis { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.pd-dash-table .pd-lots-cell { overflow: visible; line-height: 1.6; white-space: normal; }
+.pd-dash-table .pd-item-cell { white-space: nowrap; }
+.pd-dash-table .pd-item-cell .pd-sub { white-space: nowrap; }
+.pd-dash-table .pd-action-cell { max-width: 220px; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.pd-dash-table .pd-ellipsis { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.pd-dash-table .pd-lots-cell { max-width: 220px; overflow: visible; line-height: 1.5; white-space: normal; }
 .pd-dash-table .pd-lots-cell .pd-link { white-space: nowrap; }
 .pd-purchase-orders .pd-link { display: block; }
 .pd-dash-table.is-grouped td { vertical-align: top; }
-.pd-status-mix { display: inline-flex; align-items: center; gap: 4px; }
+.pd-status-mix { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .pd-status-mix em { color: var(--erp-text-muted); font-size: 11px; font-style: normal; font-weight: 700; cursor: help; }
 
 .pd-lots-table { table-layout: fixed; min-width: 960px; }
