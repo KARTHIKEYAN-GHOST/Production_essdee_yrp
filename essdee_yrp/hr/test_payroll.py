@@ -508,18 +508,14 @@ class TestPayrollRoles(PayrollTestCase):
 				payroll.run_process_action(PROCESS, method, args)
 		mocks["post"].assert_not_called()
 
-	def test_hr_user_cannot_cancel_processes_but_can_delete_draft(self):
-		mocks = self.mock_requests(
-			response({"message": [{"name": PROCESS, "docstatus": 0, "status": "Draft"}]}),
-			response({"data": "ok"}),
-		)
+	def test_hr_user_cannot_cancel_or_delete_processes(self):
+		mocks = self.mock_requests()
 		with self.assertRaisesRegex(frappe.PermissionError, "Only an HR Manager"):
 			payroll.cancel_processes([PROCESS])
+		with self.assertRaisesRegex(frappe.PermissionError, "Only an HR Manager"):
+			payroll.delete_processes([PROCESS])
 		mocks["post"].assert_not_called()
-
-		result = payroll.delete_processes([PROCESS])
-		self.assertEqual(result, {"deleted": [PROCESS], "skipped": []})
-		self.assertEqual(mocks["delete"].call_count, 1)
+		mocks["delete"].assert_not_called()
 
 	def test_users_without_hr_role_are_refused_everywhere(self):
 		self.roles = ("Employee",)

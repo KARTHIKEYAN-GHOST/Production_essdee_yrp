@@ -152,7 +152,7 @@
 				/>
 			</label>
 
-			<div v-if="selectedCount > 0" class="list-selection-bar" role="region" aria-label="Selected payroll processes">
+			<div v-if="canBulkManage && selectedCount > 0" class="list-selection-bar" role="region" aria-label="Selected payroll processes">
 				<span class="list-selection-bar__count">
 					<strong>{{ selectedCount }}</strong> selected
 				</span>
@@ -219,7 +219,7 @@
 					@sort="onTableSort"
 					@row-click="onRowClick"
 				>
-					<Column header-class="list-select-column" body-class="list-select-column">
+					<Column v-if="canBulkManage" header-class="list-select-column" body-class="list-select-column">
 						<template #header>
 							<label class="list-select-hit" @click.stop>
 								<input
@@ -329,7 +329,7 @@
 						@click="openProcess(row)"
 					>
 						<header class="mobile-list-record__header">
-							<label class="mobile-list-record__select" @click.stop>
+							<label v-if="canBulkManage" class="mobile-list-record__select" @click.stop>
 								<input
 									type="checkbox"
 									class="list-select-checkbox"
@@ -513,9 +513,11 @@ const hasActiveFilters = computed(() =>
 )
 const totalDisplay = computed(() => Math.max(total.value, rows.value.length))
 
+const canBulkManage = computed(() => Boolean(capability.value.can_submit))
 const bulkSelection = computed(() =>
 	classifyBulkSelection(rows.value, selectedNames.value, {
-		canCancel: Boolean(capability.value.can_submit),
+		canCancel: canBulkManage.value,
+		canDelete: canBulkManage.value,
 	}),
 )
 const selectedCount = computed(() => bulkSelection.value.selectedRows.length)

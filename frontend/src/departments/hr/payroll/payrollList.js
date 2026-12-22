@@ -103,11 +103,15 @@ export function listFingerprint(state = {}) {
 	})
 }
 
-export function classifyBulkSelection(rows = [], selectedNames = [], { canCancel = true } = {}) {
+export function classifyBulkSelection(
+	rows = [],
+	selectedNames = [],
+	{ canCancel = true, canDelete = true } = {},
+) {
 	const selectedSet = selectedNames instanceof Set ? selectedNames : new Set(selectedNames || [])
 	const selectedRows = (rows || []).filter((row) => row && selectedSet.has(row.name))
 	const isSubmitted = (row) => Number(row.docstatus) === 1 || row.status === "Submitted"
 	const cancellableIds = canCancel ? selectedRows.filter(isSubmitted).map((row) => row.name) : []
-	const deletableIds = selectedRows.filter((row) => !isSubmitted(row)).map((row) => row.name)
+	const deletableIds = canDelete ? selectedRows.filter((row) => !isSubmitted(row)).map((row) => row.name) : []
 	return { selectedRows, cancellableIds, deletableIds }
 }

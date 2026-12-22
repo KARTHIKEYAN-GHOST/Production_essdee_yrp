@@ -125,6 +125,13 @@ test("classifyBulkSelection splits submitted and non-submitted selected rows and
 	const withoutCancel = classifyBulkSelection(rows, ["SD-PP-1", "SD-PP-2", "SD-PP-4"], { canCancel: false })
 	assert.deepEqual(withoutCancel.cancellableIds, [])
 	assert.deepEqual(withoutCancel.deletableIds, ["SD-PP-1", "SD-PP-4"])
+
+	const withoutManager = classifyBulkSelection(rows, ["SD-PP-1", "SD-PP-2", "SD-PP-4"], {
+		canCancel: false,
+		canDelete: false,
+	})
+	assert.deepEqual(withoutManager.cancellableIds, [])
+	assert.deepEqual(withoutManager.deletableIds, [])
 })
 
 test("PayrollProcessesListPage quick filters include only Branch (Unit), not Employment Type or Period", async () => {

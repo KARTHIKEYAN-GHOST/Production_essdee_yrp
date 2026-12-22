@@ -414,7 +414,9 @@ def _parse_process_names(names):
 
 @frappe.whitelist(methods=["POST"])
 def delete_processes(names):
-	site = connect_as_user()
+	check_payroll_user()
+	check_payroll_manager(_("delete the payroll"))
+	site = PayrollHrSite.connect()
 	names = _parse_process_names(names)
 	docs = (
 		site.call(
