@@ -5,7 +5,7 @@ import { useLiveDocument } from "../../../composables/useLiveDocument.js"
 import { getEmployeeProfiles, getPayrollProcess, PAYROLL_DOCTYPE, savePayrollRows, updateEmployeeDetails } from "./payrollApi.js"
 import { applyBulk, canEdit, mergeRow, rowIssues } from "./payrollRules.js"
 
-const SAVE_DELAY_MS = 700
+const SAVE_DELAY_MS = 50
 
 function sameValue(left, right) {
 	if (typeof left === "number" || typeof right === "number") return Number(left || 0) === Number(right || 0)

@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import {
-	createPayrollProcess, findExistingProcess, getEmployeeProfiles, getPayrollProcess, getSalarySlipCount, listRecentProcesses,
-	processDeskUrl, rejectPf, runProcessAction, runWeeklyEmployeeReport, salarySlipsDeskUrl, savePayrollRows, searchPayrollLink,
-	submitPayrollProcess,
+	cancelPayrollProcesses, createPayrollProcess, deletePayrollProcesses, findExistingProcess, getEmployeeProfiles, getPayrollProcess,
+	getSalarySlipCount, listPayrollProcesses, listRecentProcesses, processDeskUrl, rejectPf, runProcessAction, runWeeklyEmployeeReport,
+	salarySlipsDeskUrl, savePayrollRows, searchPayrollLink, submitPayrollProcess,
 } from "../src/departments/hr/payroll/payrollApi.js"
 import { canOpenList, getListDoctype } from "../src/router/listPermission.js"
 
@@ -33,21 +33,27 @@ test("runWeeklyEmployeeReport goes through the proxy and returns columns and row
 	})
 })
 
-test("findExistingProcess asks the proxy, which applies the unit rule on the server", async () => {
+test("findExistingProcess asks the proxy, which applies the unit and employment type rule on the server", async () => {
 	await withFetch((_, count) => ({ payload: { message: count === 1 ? { name: "SD-PP-U1" } : null } }), async (requests) => {
-		assert.equal((await findExistingProcess({ company: "Essdee", branch: "Unit - 1", fromDate: "2026-12-04", toDate: "2026-12-10" })).name, "SD-PP-U1")
+		assert.equal((await findExistingProcess({ company: "Essdee", branch: "Unit - 1", employmentType: "Shift", fromDate: "2026-12-04", toDate: "2026-12-10" })).name, "SD-PP-U1")
 		assert.equal(requests[0].url, `${PROXY}.find_existing_process`)
-		assert.deepEqual(requests[0].body, { company: "Essdee", branch: "Unit - 1", from_date: "2026-12-04", to_date: "2026-12-10" })
+		assert.deepEqual(requests[0].body, { company: "Essdee", branch: "Unit - 1", employment_type: "Shift", from_date: "2026-12-04", to_date: "2026-12-10" })
 		assert.equal(await findExistingProcess({ company: "Essdee", fromDate: "a", toDate: "b" }), null)
 		assert.equal(requests[1].body.branch, null, "all units sends no branch")
+		assert.equal(requests[1].body.employment_type, null, "all employment types sends no employment_type")
+		assert.equal("employees" in requests[1].body, false, "omits employees when not provided")
+		await findExistingProcess({ company: "Essdee", branch: "Unit - 1", fromDate: "a", toDate: "b", employees: ["EMP-1", "EMP-2"] })
+		assert.deepEqual(requests[2].body.employees, ["EMP-1", "EMP-2"])
+		await findExistingProcess({ company: "Essdee", fromDate: "a", toDate: "b", employees: [] })
+		assert.equal("employees" in requests[3].body, false, "omits employees when empty")
 	})
 })
 
 test("createPayrollProcess sends report filters and returns the new name", async () => {
 	await withFetch(() => ({ payload: { message: "SD-PP-2026-00019" } }), async (requests) => {
-		assert.equal(await createPayrollProcess({ company: "Essdee", branch: "", fromDate: "f", toDate: "t", employeeStatus: "Active" }), "SD-PP-2026-00019")
+		assert.equal(await createPayrollProcess({ company: "Essdee", branch: "", employmentType: "Piece Rate", fromDate: "f", toDate: "t", employeeStatus: "Active" }), "SD-PP-2026-00019")
 		assert.equal(requests[0].url, `${PROXY}.create_process`)
-		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null, status: "Active" } })
+		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null, employment_type: "Piece Rate", status: "Active" } })
 	})
 })
 
@@ -141,9 +147,41 @@ test("desk urls open on the HR site and encode the process name", () => {
 	assert.equal(processDeskUrl("SD-PP-1"), "/app/sd-payroll-process/SD-PP-1")
 })
 
+test("listPayrollProcesses reads paginated processes and status counts through the proxy", async () => {
+	const payload = { rows: [{ name: "SD-PP-1" }], total: 120, status_counts: { __all__: 120, Draft: 40 }, has_more: true }
+	await withFetch(() => ({ payload: { message: payload } }), async (requests) => {
+		const params = { start: 0, page_length: 50, status: "Draft", order_by: "modified desc", include_counts: 1 }
+		assert.deepEqual(await listPayrollProcesses(params), payload)
+		assert.equal(requests[0].url, `${PROXY}.list_processes`)
+		assert.deepEqual(requests[0].body, params)
+	})
+})
+
+test("deletePayrollProcesses and cancelPayrollProcesses post selected names through the proxy", async () => {
+	await withFetch(
+		({ url }) => ({
+			payload: {
+				message: url.endsWith("delete_processes")
+					? { deleted: ["SD-PP-1"], skipped: [] }
+					: { cancelled: ["SD-PP-2"], skipped: [] },
+			},
+		}),
+		async (requests) => {
+			assert.deepEqual(await deletePayrollProcesses(["SD-PP-1"]), { deleted: ["SD-PP-1"], skipped: [] })
+			assert.deepEqual(await cancelPayrollProcesses(["SD-PP-2"]), { cancelled: ["SD-PP-2"], skipped: [] })
+			assert.equal(requests[0].url, `${PROXY}.delete_processes`)
+			assert.equal(requests[0].method, "POST")
+			assert.deepEqual(requests[0].body, { names: ["SD-PP-1"] })
+			assert.equal(requests[1].url, `${PROXY}.cancel_processes`)
+			assert.equal(requests[1].method, "POST")
+			assert.deepEqual(requests[1].body, { names: ["SD-PP-2"] })
+		},
+	)
+})
+
 test("the payroll routes are gated by the HR capability, not by a local DocType", () => {
 	const boot = { user: { can_read: [] } }
-	for (const path of ["/hr/payroll-process", "/hr/payroll-process/SD-PP-1"]) {
+	for (const path of ["/hr/payroll-process", "/hr/payroll-process/list", "/hr/payroll-process/SD-PP-1"]) {
 		assert.equal(getListDoctype(path), null)
 		assert.equal(canOpenList(path, boot), true)
 	}

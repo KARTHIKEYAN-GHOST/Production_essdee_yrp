@@ -5,13 +5,15 @@
 		<div v-else-if="doc" class="payroll-page">
 			<header class="payroll-header">
 				<h1><DocumentNameCopy :name="doc.name" /></h1>
-				<span class="payroll-header__period">{{ formatDisplayDate(doc.from_date) }} → {{ formatDisplayDate(doc.to_date) }} · {{ doc.branch || "All units" }} · {{ doc.company }}<template v-if="doc.employee_status"> · {{ doc.employee_status }} employees only</template></span>
+				<span class="payroll-header__period">{{ formatDisplayDate(doc.from_date) }} → {{ formatDisplayDate(doc.to_date) }} · {{ doc.branch || "All units" }}<template v-if="doc.employment_type"> · {{ doc.employment_type }}</template> · {{ doc.company }}<template v-if="doc.employee_status"> · {{ doc.employee_status }} employees only</template></span>
 				<span class="payroll-pill" :class="`payroll-pill--${statusTone(status)}`">{{ status }}</span>
 				<span v-if="p.saving.value" class="payroll-hint"><i class="pi pi-spin pi-spinner" aria-hidden="true" /> Saving…</span>
 				<span v-else-if="p.localEdits.value.size" class="payroll-hint">Unsaved changes</span>
 				<div class="payroll-header__actions">
 					<Button v-if="status === 'Draft'" label="Refetch from report" icon="pi pi-refresh" severity="secondary" outlined size="small" :disabled="busy" :loading="p.acting.value === 'refetch'" @click="confirmRefetch" />
 					<Button as="a" :href="processDeskUrl(doc.name, p.access.value.deskUrl)" target="_blank" rel="noopener" label="Open in Desk" icon="pi pi-external-link" severity="secondary" text size="small" />
+					<Button type="button" icon="pi pi-ellipsis-v" severity="secondary" text size="small" class="payroll-header__more" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-controls="payroll-header-menu" :loading="exporting" :disabled="exporting" @click="toggleHeaderMenu" />
+					<Menu id="payroll-header-menu" ref="headerMenu" :model="headerMenuItems" popup />
 				</div>
 			</header>
 			<DocumentLiveBar :state="p.live.state.value" :modified-at="p.live.remoteModified.value" :dirty="p.isDirty.value" :reloading="p.live.reloading.value" @reload="p.live.refresh()" />
@@ -40,6 +42,8 @@
 						v-model:employment-type="employmentType"
 						v-model:view="view"
 						v-model:issue-type="issueType"
+						v-model:sort-field="sortField"
+						v-model:sort-order="sortOrder"
 						:step="activeStep"
 						:branch="doc.branch || ''"
 						:rows="visibleRows"
@@ -77,7 +81,7 @@
 		<PayrollEmployeeDialog v-model:visible="employeeVisible" :row="employeeRow" :status="status" :edit-context="p.editContext.value" :profiles="p.profiles.value" :branch="doc?.branch || ''" :saving="p.saving.value || p.acting.value === 'update_employee_details'" :issue="employeeIssue" :issue-position="issuePosition" :has-next-issue="Boolean(employeeIssue && nextIssueRow())" :error="employeeError" @save="saveEmployee" />
 		<PayrollRejectDialog v-model:visible="rejectVisible" :busy="p.acting.value === 'reject_pf'" @confirm="reject" />
 		<PayrollSubmitDialog v-model:visible="submitVisible" :busy="p.acting.value === 'submit'" :employees="slipRows.length" :issue-count="rows.length - slipRows.length" :net="slipNet" :initial-draft="Boolean(Number(doc?.slips_as_draft))" @confirm="submit" />
-		<DocumentConfirmationDialog v-model:visible="confirmVisible" :title="confirmation.title" :message="confirmation.message" :confirm-label="confirmation.label" :confirm-icon="confirmation.icon" :severity="confirmation.severity" cancel-label="Cancel" :busy="busy" @confirm="runConfirmation" />
+		<DocumentConfirmationDialog v-model:visible="confirmVisible" :title="confirmation.title" :message="confirmation.message" :confirm-label="confirmation.label" :confirm-icon="confirmation.icon" :severity="confirmation.severity" :cancel-label="confirmation.cancelLabel || 'Cancel'" :busy="busy" @confirm="runConfirmation" />
 		<DocumentErrorDialog :message="actionError" title="Payroll action could not be completed" @dismiss="actionError = ''" />
 		<Toast group="payroll" position="bottom-right">
 			<template #message="{ message }">
@@ -89,6 +93,7 @@
 
 <script setup>
 import Button from "primevue/button"
+import Menu from "primevue/menu"
 import Skeleton from "primevue/skeleton"
 import Toast from "primevue/toast"
 import { useToast } from "primevue/usetoast"
@@ -113,24 +118,28 @@ import PayrollReview from "./components/PayrollReview.vue"
 import PayrollStepper from "./components/PayrollStepper.vue"
 import PayrollSubmitDialog from "./components/PayrollSubmitDialog.vue"
 import PayrollTable from "./components/PayrollTable.vue"
-import { approvePf, backToEdit, openReview, processDeskUrl, refetchProcess, rejectPf, requestPfApproval, submitPayrollProcess } from "./payrollApi.js"
-import { BULK_LABELS, bulkActionsFor, filterRows, formatMoney, getTotals, hasIssueType, issueInfo, keepShownSelection, reachableSteps, statusTone, stepForStatus } from "./payrollRules.js"
+import { approvePf, backToEdit, exportPayrollProcessExcel, openReview, processDeskUrl, refetchProcess, rejectPf, requestPfApproval, submitPayrollProcess } from "./payrollApi.js"
+import { BULK_LABELS, buildPayrollExportRows, bulkActionsFor, columnsFor, filterRows, formatMoney, getTotals, hasIssueType, issueInfo, keepShownSelection, reachableSteps, sortRows, statusTone, stepForStatus } from "./payrollRules.js"
 import { usePayrollProcess } from "./usePayrollProcess.js"
 import "./payroll.css"
 
 const props = defineProps({ processId: { type: String, required: true } })
-const FILTER_DEFAULTS = { view: "all", search: "", department: "", employmentType: "", issueType: "" }
+const FILTER_DEFAULTS = { view: "all", search: "", department: "", employmentType: "", issueType: "", sortField: "", sortOrder: 0 }
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const p = usePayrollProcess(() => props.processId)
 const table = ref(null)
+const headerMenu = ref(null)
+const exporting = ref(false)
 const activeStep = ref("wages")
 const search = ref("")
 const department = ref("")
 const employmentType = ref("")
 const view = ref("all")
 const issueType = ref("")
+const sortField = ref("")
+const sortOrder = ref(0)
 const stepFilters = new Map()
 const selected = ref(new Set())
 const employeeVisible = ref(false)
@@ -149,6 +158,20 @@ const rows = computed(() => p.rows.value)
 const status = computed(() => p.status.value)
 const reachable = computed(() => reachableSteps(status.value))
 const busy = computed(() => Boolean(p.acting.value))
+const headerMenuItems = computed(() => [
+	{
+		label: "Export Excel",
+		icon: "pi pi-file-excel",
+		disabled: !rows.value.length || exporting.value,
+		command: () => exportExcel(),
+	},
+	{
+		label: "Back",
+		icon: "pi pi-arrow-left",
+		disabled: busy.value || exporting.value,
+		command: () => confirmLeaveToReport(),
+	},
+])
 const canDeleteRows = computed(() => activeStep.value === "wages" && status.value === "Draft" && tableEditable.value)
 const totals = computed(() => getTotals(rows.value))
 const slipRows = computed(() => rows.value.filter((row) => !row.issueList.length))
@@ -159,8 +182,17 @@ const lockedNote = computed(() => {
 })
 const filterContext = computed(() => ({ profiles: p.profiles.value, editedNames: p.editedNames.value }))
 const poolRows = computed(() => rows.value.filter((row) => (!department.value || row.department === department.value) && (!employmentType.value || row.employment_type === employmentType.value)))
-const visibleRows = computed(() => filterRows(poolRows.value, { search: search.value, view: view.value, context: filterContext.value })
-	.filter((row) => view.value !== "issues" || !issueType.value || hasIssueType(row, issueType.value)))
+const activeSortColumn = computed(() => {
+	if (!sortField.value) return null
+	return columnsFor(activeStep.value, view.value, { rows: rows.value }).columns.find((item) => item.key === sortField.value && item.sortable) || null
+})
+const visibleRows = computed(() => {
+	const filtered = filterRows(poolRows.value, { search: search.value, view: view.value, context: filterContext.value })
+		.filter((row) => view.value !== "issues" || !issueType.value || hasIssueType(row, issueType.value))
+	return activeSortColumn.value && sortOrder.value
+		? sortRows(filtered, { field: sortField.value, order: sortOrder.value }, { column: activeSortColumn.value, profiles: p.profiles.value })
+		: filtered
+})
 const tableEditable = computed(() => activeStep.value === stepForStatus(status.value))
 const bulkConfig = computed(() => (tableEditable.value || view.value === "issues"
 	? bulkActionsFor(activeStep.value, view.value, status.value, { ...p.editContext.value, issueType: issueType.value })
@@ -213,6 +245,8 @@ watch(() => props.processId, () => {
 	department.value = FILTER_DEFAULTS.department
 	employmentType.value = FILTER_DEFAULTS.employmentType
 	issueType.value = FILTER_DEFAULTS.issueType
+	sortField.value = FILTER_DEFAULTS.sortField
+	sortOrder.value = FILTER_DEFAULTS.sortOrder
 	clearSelection()
 	employeeVisible.value = false
 	rejectVisible.value = false
@@ -225,7 +259,7 @@ watch(visibleRows, (shown) => { selected.value = keepShownSelection(selected.val
 /** Each step keeps its own chip, search and filters, so coming back finds them as left. */
 function goToStep(step) {
 	if (step !== "done" && !reachable.value.includes(step)) return
-	stepFilters.set(activeStep.value, { view: view.value, search: search.value, department: department.value, employmentType: employmentType.value, issueType: issueType.value })
+	stepFilters.set(activeStep.value, { view: view.value, search: search.value, department: department.value, employmentType: employmentType.value, issueType: issueType.value, sortField: sortField.value, sortOrder: sortOrder.value })
 	const saved = { ...FILTER_DEFAULTS, ...stepFilters.get(step) }
 	activeStep.value = step
 	clearSelection()
@@ -234,6 +268,8 @@ function goToStep(step) {
 	department.value = saved.department
 	employmentType.value = saved.employmentType
 	issueType.value = saved.issueType
+	sortField.value = saved.sortField
+	sortOrder.value = saved.sortOrder
 	window.scrollTo?.({ top: 0 })
 }
 
@@ -393,6 +429,39 @@ function goBack() {
 
 async function submit({ slipsAsDraft, skipIssues }) {
 	if (await runAction("submit", (name) => submitPayrollProcess(name, { slipsAsDraft, skipIssues }), { nextStep: "done" })) submitVisible.value = false
+}
+
+function confirmLeaveToReport() {
+	askConfirmation({
+		title: "Return to Weekly Employee Report?",
+		message: "This payroll process will stay saved as-is. Do you want to leave and return to the report screen?",
+		label: "Confirm",
+		cancelLabel: "Stay",
+		icon: "pi pi-arrow-left",
+		severity: "warn",
+		run: async () => {
+			if (p.isDirty.value) await p.flush()
+			router.push({ name: "hr-payroll-process" })
+		},
+	})
+}
+
+function toggleHeaderMenu(event) {
+	headerMenu.value?.toggle(event)
+}
+
+async function exportExcel() {
+	if (exporting.value || !doc.value || !rows.value.length) return
+	exporting.value = true
+	try {
+		if (p.isDirty.value) await p.flush()
+		const exportRows = buildPayrollExportRows(rows.value, { branch: doc.value.branch || "", profiles: p.profiles.value })
+		await exportPayrollProcessExcel(doc.value.name, exportRows)
+	} catch (reason) {
+		actionError.value = reason?.message || "Unable to export the payroll process."
+	} finally {
+		exporting.value = false
+	}
 }
 
 function startAnother() {

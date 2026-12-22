@@ -1,4 +1,4 @@
-import { callMethod, callRead } from "../../../api/frappe.js"
+import { callMethod, callRead, downloadMethodFile } from "../../../api/frappe.js"
 
 export const PAYROLL_DOCTYPE = "SD Payroll Process"
 export const PAYROLL_ROW_DOCTYPE = "SD Payroll Process Employee"
@@ -19,19 +19,43 @@ export async function runWeeklyEmployeeReport(filters) {
 	return { columns: message?.columns || [], rows: message?.rows || [] }
 }
 
-/** The server mirrors validate_duplicate: any open or submitted process sharing a day, same unit or all units. */
-export async function findExistingProcess({ company, branch, fromDate, toDate }) {
-	return (await callRead(`${PAYROLL}.find_existing_process`, { company, branch: branch || null, from_date: fromDate, to_date: toDate })) || null
+/** The server mirrors validate_duplicate: any open or submitted process sharing a day, same unit and employment type (empty = all), checked at the employee level when `employees` is given. */
+export async function findExistingProcess({ company, branch, employmentType, fromDate, toDate, employees }) {
+	const args = {
+		company, branch: branch || null, employment_type: employmentType || null, from_date: fromDate, to_date: toDate,
+	}
+	if (Array.isArray(employees) && employees.length) args.employees = employees
+	return (await callRead(`${PAYROLL}.find_existing_process`, args)) || null
 }
 
-export function createPayrollProcess({ company, branch, fromDate, toDate, employeeStatus = "" }) {
+export function createPayrollProcess({ company, branch, employmentType, fromDate, toDate, employeeStatus = "" }) {
 	return callMethod(`${PAYROLL}.create_process`, {
-		filters: { from_date: fromDate, to_date: toDate, company, branch: branch || null, status: employeeStatus },
+		filters: {
+			from_date: fromDate, to_date: toDate, company, branch: branch || null,
+			employment_type: employmentType || null, status: employeeStatus,
+		},
 	})
 }
 
 export async function listRecentProcesses({ limit = 10 } = {}) {
 	return (await callRead(`${PAYROLL}.get_recent_processes`, { limit })) || []
+}
+
+export function listPayrollProcesses(params = {}) {
+	return callRead(`${PAYROLL}.list_processes`, params)
+}
+
+export function deletePayrollProcesses(names) {
+	return callMethod(`${PAYROLL}.delete_processes`, { names })
+}
+
+export function cancelPayrollProcesses(names) {
+	return callMethod(`${PAYROLL}.cancel_processes`, { names })
+}
+
+export function exportPayrollProcessExcel(title, rows) {
+	const safeTitle = String(title || "Payroll Process").trim() || "Payroll Process"
+	return downloadMethodFile(`${PAYROLL}.export_process_excel`, { title: safeTitle, rows }, `${safeTitle}.xlsx`)
 }
 
 export function getPayrollProcess(name) {

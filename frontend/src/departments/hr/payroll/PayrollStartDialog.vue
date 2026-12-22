@@ -18,10 +18,21 @@
 				<dt>Employment Status</dt><dd>{{ STATUS_LABELS[form.employeeStatus] || "All employees" }}</dd>
 				<dt>Employees in report</dt><dd>{{ employeeCount }}</dd>
 			</dl>
-			<small v-if="form.employmentType" class="payroll-start-dialog__note">A Payroll Process covers every employment type of the unit (same as Desk). It uses company, branch, employment status and dates.</small>
 			<Message v-if="validationError" severity="error" :closable="false">{{ validationError }}</Message>
-			<Message v-if="existing" severity="warn" :closable="false">
-				<span>Payroll Process {{ existing.name }} ({{ existing.branch || "all units" }}, {{ formatDate(existing.from_date) }} → {{ formatDate(existing.to_date) }}, {{ existing.status }}) already covers these dates.</span>
+			<Message v-if="existing && existing.all_covered !== false" severity="warn" :closable="false">
+				<span v-if="existing.covered_count">
+					{{ existing.covered_count === 1 ? "1 employee is" : `All ${existing.covered_count} employees are` }} already in Payroll Process {{ processNames }} ({{ existingScope }}, {{ formatDate(existing.from_date) }} → {{ formatDate(existing.to_date) }}, {{ existing.status }}).
+				</span>
+				<span v-else>
+					Payroll Process {{ existing.name }} ({{ existingScope }}, {{ formatDate(existing.from_date) }} → {{ formatDate(existing.to_date) }}, {{ existing.status }}) already covers these dates.
+				</span>
+				<Button label="Open" icon="pi pi-external-link" size="small" text @click="openProcess(existing.name)" />
+			</Message>
+			<Message v-else-if="existing" severity="info" :closable="false">
+				<span>
+					{{ existing.covered_count }} {{ existing.covered_count === 1 ? "employee is" : "employees are" }} already in {{ processNames }} (will be skipped).
+					{{ existing.remaining_count }} remaining {{ existing.remaining_count === 1 ? "employee" : "employees" }} will be added.
+				</span>
 				<Button label="Open" icon="pi pi-external-link" size="small" text @click="openProcess(existing.name)" />
 			</Message>
 			<Message v-if="serverError" severity="error" :closable="false">
@@ -40,7 +51,7 @@ import Button from "primevue/button"
 import Dialog from "primevue/dialog"
 import Message from "primevue/message"
 import { useToast } from "primevue/usetoast"
-import { reactive, ref, watch } from "vue"
+import { computed, reactive, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 
 import { messageSegments } from "../../../api/messageLinks.js"
@@ -53,6 +64,7 @@ const props = defineProps({
 	/** `{ fromDate, toDate, company, branch, employmentType, employeeStatus }` from the report filters. */
 	initial: { type: Object, default: () => ({}) },
 	employeeCount: { type: Number, default: 0 },
+	employees: { type: Array, default: () => [] },
 })
 const emit = defineEmits(["update:visible"])
 const router = useRouter()
@@ -64,17 +76,60 @@ const busyLabel = ref("")
 const validationError = ref("")
 const existing = ref(null)
 const serverError = ref("")
+let coverageCheckId = 0
+let coverageDone = false
+let coveragePromise = null
+
+const processNames = computed(() => {
+	if (!existing.value) return ""
+	const processes = existing.value.processes
+	if (Array.isArray(processes) && processes.length) return processes.map((process) => process.name).join(", ")
+	return existing.value.name || ""
+})
+
+const existingScope = computed(() => {
+	if (!existing.value) return ""
+	return [existing.value.branch || "all units", existing.value.employment_type].filter(Boolean).join(", ")
+})
+
+function currentPeriod() {
+	return { company: form.company, branch: form.branch, employmentType: form.employmentType, fromDate: form.fromDate, toDate: form.toDate }
+}
 
 function clearMessages() {
+	coverageCheckId += 1
+	coverageDone = false
+	coveragePromise = null
 	validationError.value = ""
 	existing.value = null
 	serverError.value = ""
 }
 
+async function checkCoverage() {
+	const period = currentPeriod()
+	if (!props.employees.length || validatePeriod(period)) return
+	const checkId = ++coverageCheckId
+	const request = findExistingProcess({ ...period, employees: props.employees })
+	coveragePromise = request
+	try {
+		const result = await request
+		if (checkId === coverageCheckId && props.visible) {
+			existing.value = result
+			coverageDone = true
+		}
+	} catch {
+		// Non-blocking pre-check; Start will run the authoritative check.
+	} finally {
+		if (coveragePromise === request) coveragePromise = null
+	}
+}
+
 watch(() => props.visible, (visible) => {
+	coverageCheckId += 1
 	if (!visible) return
 	Object.assign(form, { fromDate: "", toDate: "", company: "", branch: "", employmentType: "", employeeStatus: "" }, props.initial)
 	clearMessages()
+	checkCoverage()
 })
 
 function setVisible(visible) {
@@ -87,14 +142,22 @@ function openProcess(name) {
 }
 
 async function hasBlockingProcess(period) {
-	busyLabel.value = "Checking…"
-	existing.value = await findExistingProcess(period)
-	return Boolean(existing.value)
+	if (coveragePromise) {
+		busyLabel.value = "Checking…"
+		await coveragePromise
+	}
+	if (!coverageDone) {
+		busyLabel.value = "Checking…"
+		existing.value = await findExistingProcess({ ...period, employees: props.employees })
+		coverageDone = true
+	}
+	return Boolean(existing.value && existing.value.all_covered !== false)
 }
 
 async function start() {
-	clearMessages()
-	const period = { company: form.company, branch: form.branch, fromDate: form.fromDate, toDate: form.toDate }
+	validationError.value = ""
+	serverError.value = ""
+	const period = currentPeriod()
 	validationError.value = validatePeriod(period)
 	if (validationError.value || busy.value) return
 	busy.value = true

@@ -101,6 +101,66 @@ test("a negative typed into a cell already at 0 is reset to 0 in the cell", () =
 	assert.deepEqual(edits.at(-1), ["r1", { canteen_amount: 0 }])
 })
 
+test("in-flight typed value survives a re-render and commits once when exiting the field", async () => {
+	const rows = [tableRow({ shift_rate: 350, pf: 0, esi: 0 })]
+	const edits = []
+	const component = loadComponent(componentPath("PayrollTable.vue"), {
+		"primevue/button": stub("button"), "primevue/select": stub("select"), "primevue/inputtext": stub("input"), "primevue/checkbox": stub("input"),
+		"primevue/iconfield": stub("span"), "primevue/inputicon": stub("span"), "primevue/multiselect": stub("select"),
+		"../payrollRules.js": rules,
+	})
+	const state = Vue.reactive({ rows, poolRows: rows, allRows: rows, profiles: new Map([["E1", { name: "E1", sd_uan: "1", sd_esic: "2" }]]) })
+	const wrapper = Vue.defineComponent({
+		setup() {
+			return () => Vue.h(component, {
+				step: "wages", rows: state.rows, poolRows: state.poolRows, allRows: state.allRows,
+				status: "Draft", editable: true, profiles: state.profiles,
+				onEdit: (...args) => edits.push(args),
+			})
+		},
+	})
+	const root = mountComponent(wrapper, {})
+	const rateInput = () => findNodes(root, (node) => node.type === "input" && node.props?.["data-key"] === "shift_rate")[0]
+	const pfInput = () => findNodes(root, (node) => node.type === "input" && node.props?.["data-key"] === "pf")[0]
+	const target = { value: "420", title: "", classList: { remove() {}, toggle() {} } }
+	// User types 420 without exiting yet
+	rateInput().props.onInput({ target })
+	// Simulate a background save or profile reload replacing rows/profiles before the user exits
+	state.rows = [tableRow({ shift_rate: 350, pf: 0, esi: 0 })]
+	state.profiles = new Map([["E1", { name: "E1", sd_uan: "1", sd_esic: "2", branch: "Unit - 2" }]])
+	await Vue.nextTick()
+	assert.equal(rateInput().props.value, "420", "re-render must not reset active cell back to old rate 350")
+	// User exits field (blur commits even if change did not fire; subsequent change/blur does not double-emit)
+	rateInput().props.onBlur({ target })
+	await Vue.nextTick()
+	assert.deepEqual(edits, [["r1", { shift_rate: 420 }]])
+	// Simulate row updated after edit; a follow-up blur without new input is a no-op
+	state.rows = [tableRow({ shift_rate: 420, pf: 0, esi: 0 })]
+	await Vue.nextTick()
+	rateInput().props.onBlur({ target: { value: "420", title: "", classList: { remove() {}, toggle() {} } } })
+	assert.equal(edits.length, 1, "exiting without typing again must not double-emit")
+	// Same for PF in the PF step while a previous cell's save completes
+	const pfState = Vue.reactive({ rows: [tableRow({ shift_rate: 420, pf: 0, esi: 0 })], profiles: state.profiles })
+	const pfWrapper = Vue.defineComponent({
+		setup() {
+			return () => Vue.h(component, {
+				step: "pf", rows: pfState.rows, poolRows: pfState.rows, allRows: pfState.rows,
+				status: "PF Pending", editContext: { isApprover: true }, editable: true, profiles: pfState.profiles,
+				onEdit: (...args) => edits.push(args),
+			})
+		},
+	})
+	const pfRoot = mountComponent(pfWrapper, {})
+	const pfCell = () => findNodes(pfRoot, (node) => node.type === "input" && node.props?.["data-key"] === "pf")[0]
+	const pfTarget = { value: "180", title: "", classList: { remove() {}, toggle() {} } }
+	pfCell().props.onInput({ target: pfTarget })
+	pfState.rows = [tableRow({ shift_rate: 420, pf: 0, esi: 0 })]
+	await Vue.nextTick()
+	assert.equal(pfCell().props.value, "180", "re-render must not reset active PF cell back to 0")
+	pfCell().props.onBlur({ target: pfTarget })
+	assert.deepEqual(edits.at(-1), ["r1", { pf: 180 }])
+})
+
 test("employee dialog says OT shifts and shows the employee's unit", () => {
 	const slots = (tag) => (props, { slots: given }) => Vue.h(tag, props, Object.values(given || {}).map((slot) => slot?.()))
 	const component = loadComponent(componentPath("PayrollEmployeeDialog.vue"), {
@@ -109,10 +169,11 @@ test("employee dialog says OT shifts and shows the employee's unit", () => {
 		"../payrollRules.js": rules,
 	})
 	const row = { name: "r1", employee: "E1", employee_name: "Arun", issueList: [], shift_count: 6, payable_days: 5 }
-	const text = textOf(mountComponent(component, { visible: true, row, status: "Draft", profiles: new Map([["E1", { name: "E1", branch: "Unit 2" }]]) }))
+	const text = textOf(mountComponent(component, { visible: true, row, status: "Draft", profiles: new Map([["E1", { name: "E1", branch: "Unit 2", sd_minimum_wages: 450 }]]) }))
 	assert.match(text, /OT shifts/)
 	assert.ok(!text.includes("Other shifts"))
 	assert.match(text, /Unit 2/)
+	assert.match(text, /Minimum wages\s+₹450/)
 })
 
 test("employee popup keeps Canteen amount closed when Canteen is not ticked, like the table", () => {
@@ -132,4 +193,306 @@ test("employee popup keeps Canteen amount closed when Canteen is not ticked, lik
 	assert.equal(closed.length, 1, "Canteen ₹ input found")
 	assert.ok(closed[0].props.disabled, "closed when Canteen is not ticked")
 	assert.ok(!canteenInput(1)[0].props.disabled, "open when Canteen is ticked")
+})
+
+function wireTableDom(root) {
+	const wrap = findNodes(root, hasClass("payroll-table-wrap"))[0]
+	const tbody = findNodes(root, (node) => node.type === "tbody")[0]
+	const trs = findNodes(tbody, (node) => node.type === "tr")
+	for (const tr of trs) {
+		const rowInputs = findNodes(tr, (node) => node.type === "input")
+		for (const input of rowInputs) {
+			input.value = String(input.props.value ?? "")
+			input.title = input.props.title || ""
+			input.focused = 0
+			input.selected = 0
+			input.blurred = 0
+			input.classList = {
+				remove() {},
+				toggle() {},
+				contains: (name) => String(input.props?.class || "").split(/\s+/).includes(name),
+			}
+			input.focus = () => { input.focused += 1 }
+			input.select = () => { input.selected += 1 }
+			input.blur = () => { input.blurred += 1 }
+			input.closest = (selector) => (selector === "tr" ? tr : null)
+		}
+		tr.querySelectorAll = (selector) => {
+			if (selector === "input.payroll-cell-input:not(:disabled)") {
+				return rowInputs.filter((input) => hasClass("payroll-cell-input")(input) && !input.props.disabled)
+			}
+			return []
+		}
+	}
+	const allInputs = findNodes(wrap, (node) => node.type === "input")
+	wrap.querySelectorAll = (selector) => {
+		const match = /^input\[data-key="([^"]+)"\]:not\(:disabled\)$/.exec(selector)
+		if (match) return allInputs.filter((input) => input.props?.["data-key"] === match[1] && !input.props.disabled)
+		return []
+	}
+	return { wrap, trs, allInputs }
+}
+
+function keyEvent(key, target, extra = {}) {
+	return {
+		key,
+		target,
+		prevented: false,
+		preventDefault() { this.prevented = true },
+		...extra,
+	}
+}
+
+test("ArrowDown and ArrowUp prevent default, commit the entered value, and focus+select the same column on the adjacent enabled row", () => {
+	const rows = [
+		tableRow({ name: "r1", employee: "E1", employee_name: "Arun", shift_count: 5, canteen: 1, canteen_amount: 100 }),
+		tableRow({ name: "r2", employee: "E2", employee_name: "Bala", shift_count: 6, canteen: 0, canteen_amount: 0 }),
+		tableRow({ name: "r3", employee: "E3", employee_name: "Charan", shift_count: 4, canteen: 1, canteen_amount: 120 }),
+	]
+	const edits = []
+	const root = mountTable({ step: "wages", rows, poolRows: rows, allRows: rows, status: "Draft", editable: true, onEdit: (...args) => edits.push(args) })
+	const { wrap, allInputs } = wireTableDom(root)
+	assert.notEqual(wrap.props["data-arrow-nav"], undefined, "table wrapper opts out of global stopPropagation guard")
+
+	const shiftInputs = allInputs.filter((input) => input.props?.["data-key"] === "shift_count")
+	assert.equal(shiftInputs.length, 3)
+
+	// ArrowDown on row 1 commits entered value and focuses+selects row 2 same column
+	shiftInputs[0].value = "7.5"
+	shiftInputs[0].props.onInput({ target: shiftInputs[0] })
+	const down = keyEvent("ArrowDown", shiftInputs[0])
+	shiftInputs[0].props.onKeydown(down)
+	assert.equal(down.prevented, true, "ArrowDown prevents default number decrement")
+	assert.deepEqual(edits.at(-1), ["r1", { shift_count: 7.5 }])
+	assert.equal(shiftInputs[1].focused, 1)
+	assert.equal(shiftInputs[1].selected, 1)
+
+	// ArrowUp on row 2 commits entered value and focuses+selects row 1 same column
+	shiftInputs[1].value = "8"
+	shiftInputs[1].props.onInput({ target: shiftInputs[1] })
+	const up = keyEvent("ArrowUp", shiftInputs[1])
+	shiftInputs[1].props.onKeydown(up)
+	assert.equal(up.prevented, true, "ArrowUp prevents default number increment")
+	assert.deepEqual(edits.at(-1), ["r2", { shift_count: 8 }])
+	assert.equal(shiftInputs[0].focused, 1)
+	assert.equal(shiftInputs[0].selected, 1)
+
+	// Boundary ArrowUp on first row still prevents default and commits without blurring
+	shiftInputs[0].value = "9"
+	shiftInputs[0].props.onInput({ target: shiftInputs[0] })
+	const topUp = keyEvent("ArrowUp", shiftInputs[0])
+	shiftInputs[0].props.onKeydown(topUp)
+	assert.equal(topUp.prevented, true)
+	assert.deepEqual(edits.at(-1), ["r1", { shift_count: 9 }])
+	assert.equal(shiftInputs[0].blurred, 0)
+
+	// Vertical navigation skips disabled cells in the same column (row 2 canteen_amount is disabled)
+	const canteenInputs = allInputs.filter((input) => input.props?.["data-key"] === "canteen_amount")
+	assert.ok(canteenInputs[1].props.disabled)
+	canteenInputs[0].value = "150"
+	canteenInputs[0].props.onInput({ target: canteenInputs[0] })
+	const skipDown = keyEvent("ArrowDown", canteenInputs[0])
+	canteenInputs[0].props.onKeydown(skipDown)
+	assert.equal(skipDown.prevented, true)
+	assert.deepEqual(edits.at(-1), ["r1", { canteen_amount: 150 }])
+	assert.equal(canteenInputs[1].focused, 0)
+	assert.equal(canteenInputs[2].focused, 1)
+	assert.equal(canteenInputs[2].selected, 1)
+})
+
+test("ArrowRight and ArrowLeft commit the entered value and jump across enabled editable cells on the same row, skipping disabled cells", () => {
+	const rows = [
+		tableRow({ name: "r1", employee: "E1", employee_name: "Arun", canteen: 1, canteen_amount: 100, advance_balance: 500, advance: 0, employee_via_cash: 0, via_cash: 0, other_deductions: 0 }),
+	]
+	const edits = []
+	const root = mountTable({ step: "deductions", rows, poolRows: rows, allRows: rows, status: "PF Approved", editable: true, onEdit: (...args) => edits.push(args) })
+	const { allInputs } = wireTableDom(root)
+
+	const byKey = Object.fromEntries(allInputs.filter((input) => input.props?.["data-key"]).map((input) => [input.props["data-key"], input]))
+	assert.ok(!byKey.canteen_amount.props.disabled)
+	assert.ok(!byKey.advance.props.disabled)
+	assert.ok(byKey.via_cash.props.disabled, "via_cash is disabled when employee_via_cash is 0")
+	assert.ok(!byKey.other_deductions.props.disabled)
+
+	// ArrowRight from advance commits advance and jumps over disabled via_cash to other_deductions
+	byKey.advance.value = "250"
+	byKey.advance.props.onInput({ target: byKey.advance })
+	const right = keyEvent("ArrowRight", byKey.advance)
+	byKey.advance.props.onKeydown(right)
+	assert.equal(right.prevented, true)
+	assert.deepEqual(edits.at(-1), ["r1", { advance: 250 }])
+	assert.equal(byKey.via_cash.focused, 0)
+	assert.equal(byKey.other_deductions.focused, 1)
+	assert.equal(byKey.other_deductions.selected, 1)
+
+	// ArrowLeft from other_deductions commits other_deductions and jumps back over disabled via_cash to advance
+	byKey.other_deductions.value = "75"
+	byKey.other_deductions.props.onInput({ target: byKey.other_deductions })
+	const left = keyEvent("ArrowLeft", byKey.other_deductions)
+	byKey.other_deductions.props.onKeydown(left)
+	assert.equal(left.prevented, true)
+	assert.deepEqual(edits.at(-1), ["r1", { other_deductions: 75 }])
+	assert.equal(byKey.via_cash.focused, 0)
+	assert.equal(byKey.advance.focused, 1)
+	assert.equal(byKey.advance.selected, 1)
+
+	// ArrowLeft at the first editable cell commits without throwing or preventing default
+	byKey.canteen_amount.value = "125"
+	byKey.canteen_amount.props.onInput({ target: byKey.canteen_amount })
+	const firstLeft = keyEvent("ArrowLeft", byKey.canteen_amount)
+	byKey.canteen_amount.props.onKeydown(firstLeft)
+	assert.equal(firstLeft.prevented, false)
+	assert.deepEqual(edits.at(-1), ["r1", { canteen_amount: 125 }])
+})
+
+test("table renders sortable header buttons only on configured columns per step", () => {
+	const rows = [tableRow()]
+	const expected = {
+		wages: ["canteen", "canteen_amount", "via_cash"],
+		pf: ["pf", "esi"],
+		deductions: ["advance_balance", "advance", "other_deductions"],
+	}
+	for (const [step, keys] of Object.entries(expected)) {
+		const root = mountTable({ step, rows, poolRows: rows, allRows: rows, status: "Draft" })
+		const buttons = findNodes(root, (node) => node.type === "button" && hasClass("payroll-sort-btn")(node))
+		assert.deepEqual(buttons.map((button) => button.props["data-sort-key"]), keys, `${step} sortable buttons`)
+		if (step === "deductions") {
+			const otherButton = buttons.find((button) => button.props["data-sort-key"] === "other_deductions")
+			assert.match(textOf(otherButton), /Other deduction/)
+		}
+	}
+})
+
+test("clicking a sortable header cycles sort state and updates aria-sort and sort icons", async () => {
+	const rows = [tableRow({ pf: 100, esi: 20 })]
+	const component = loadComponent(componentPath("PayrollTable.vue"), {
+		"primevue/button": stub("button"), "primevue/select": stub("select"), "primevue/inputtext": stub("input"), "primevue/checkbox": stub("input"),
+		"primevue/iconfield": stub("span"), "primevue/inputicon": stub("span"), "primevue/multiselect": stub("select"),
+		"../payrollRules.js": rules,
+	})
+	const state = Vue.reactive({ sortField: "", sortOrder: 0 })
+	const emitted = []
+	const wrapper = Vue.defineComponent({
+		setup() {
+			return () => Vue.h(component, {
+				step: "pf", rows, poolRows: rows, allRows: rows, status: "PF Pending",
+				sortField: state.sortField, sortOrder: state.sortOrder,
+				"onUpdate:sortField": (field) => { emitted.push(["field", field]); state.sortField = field },
+				"onUpdate:sortOrder": (order) => { emitted.push(["order", order]); state.sortOrder = order },
+			})
+		},
+	})
+	const root = mountComponent(wrapper, {})
+	const sortTh = (key) => findNodes(root, (node) => node.type === "th" && findNodes(node, (child) => child.type === "button" && child.props?.["data-sort-key"] === key).length > 0)[0]
+	const sortBtn = (key) => findNodes(root, (node) => node.type === "button" && node.props?.["data-sort-key"] === key)[0]
+	const sortIconNode = (key) => findNodes(sortBtn(key), (node) => node.type === "i")[0]
+
+	assert.equal(sortTh("pf").props["aria-sort"], "none")
+	assert.ok(hasClass("pi-sort-alt")(sortIconNode("pf")))
+	assert.equal(sortTh("esi").props["aria-sort"], "none")
+	assert.ok(hasClass("pi-sort-alt")(sortIconNode("esi")))
+
+	// Click 1 -> ascending (1)
+	sortBtn("pf").props.onClick()
+	await Vue.nextTick()
+	assert.deepEqual(emitted.slice(-2), [["field", "pf"], ["order", 1]])
+	assert.equal(sortTh("pf").props["aria-sort"], "ascending")
+	assert.ok(hasClass("pi-sort-amount-up-alt")(sortIconNode("pf")))
+	assert.equal(sortTh("esi").props["aria-sort"], "none")
+	assert.ok(hasClass("pi-sort-alt")(sortIconNode("esi")))
+
+	// Click 2 -> descending (-1)
+	sortBtn("pf").props.onClick()
+	await Vue.nextTick()
+	assert.deepEqual(emitted.slice(-2), [["field", "pf"], ["order", -1]])
+	assert.equal(sortTh("pf").props["aria-sort"], "descending")
+	assert.ok(hasClass("pi-sort-amount-down")(sortIconNode("pf")))
+
+	// Click 3 -> reset ("", 0)
+	sortBtn("pf").props.onClick()
+	await Vue.nextTick()
+	assert.deepEqual(emitted.slice(-2), [["field", ""], ["order", 0]])
+	assert.equal(sortTh("pf").props["aria-sort"], "none")
+	assert.ok(hasClass("pi-sort-alt")(sortIconNode("pf")))
+})
+
+test("bulk bar, review, and employee dialog use the Other deduction label", () => {
+	const bulkRoot = mountBulkBar({ count: 2, ...rules.bulkActionsFor("deductions", "otherAmount", "PF Approved") })
+	const bulkText = textOf(bulkRoot)
+	assert.match(bulkText, /Other deduction ₹/)
+
+	const reviewComponent = loadComponent(componentPath("PayrollReview.vue"), { "primevue/button": stub("button"), "../payrollRules.js": rules })
+	const reviewRows = [{ name: "r1", employee: "E1", salary_amount: 1000, other_deductions: 50, total_deductions: 50, net_amount: 950, salary_mode: "Cash", issueList: [] }]
+	const reviewRoot = mountComponent(reviewComponent, { doc: {}, rows: reviewRows })
+	const statLabels = findNodes(reviewRoot, hasClass("payroll-stat")).map((stat) => textOf(findNodes(stat, (node) => node.type === "span")[0]).trim())
+	assert.ok(statLabels.includes("Other deduction"))
+	assert.ok(!statLabels.includes("Other"))
+
+	const slots = (tag) => (props, { slots: given }) => Vue.h(tag, props, Object.values(given || {}).map((slot) => slot?.()))
+	const dialogComponent = loadComponent(componentPath("PayrollEmployeeDialog.vue"), {
+		"primevue/dialog": slots("dialog"), "primevue/button": stub("button"), "primevue/select": stub("select"),
+		"primevue/tabs": slots("div"), "primevue/tablist": slots("div"), "primevue/tab": slots("div"), "primevue/tabpanels": slots("div"), "primevue/tabpanel": slots("div"),
+		"../payrollRules.js": rules,
+	})
+	const row = { name: "r1", employee: "E1", employee_name: "Arun", salary_amount: 1000, other_deductions: 50, net_amount: 950, issueList: ["Net amount is 0 or less"] }
+	const payDialogText = textOf(mountComponent(dialogComponent, { visible: true, row, status: "PF Approved" }))
+	assert.match(payDialogText, /Other deduction ₹/)
+	const fixDialogRoot = mountComponent(dialogComponent, { visible: true, row, status: "PF Approved", issue: "Net amount is 0 or less" })
+	const fixFieldLabels = findNodes(fixDialogRoot, hasClass("payroll-fix-field")).map((field) => textOf(findNodes(field, (node) => node.type === "span")[0]).trim())
+	assert.ok(fixFieldLabels.includes("Other deduction"))
+	assert.ok(!fixFieldLabels.includes("Other deductions"))
+})
+
+test("employee dialog Pay & edit has editable Via cash checkbox that unlocks Via cash amount and clears it when unticked", async () => {
+	const slots = (tag) => (props, { slots: given }) => Vue.h(tag, props, Object.values(given || {}).map((slot) => slot?.()))
+	const dialogComponent = loadComponent(componentPath("PayrollEmployeeDialog.vue"), {
+		"primevue/dialog": slots("dialog"), "primevue/button": stub("button"), "primevue/select": stub("select"),
+		"primevue/tabs": slots("div"), "primevue/tablist": slots("div"), "primevue/tab": slots("div"), "primevue/tabpanels": slots("div"), "primevue/tabpanel": slots("div"),
+		"../payrollRules.js": rules,
+	})
+	const saved = []
+	const row = { name: "r1", employee: "E1", employee_name: "Arun", salary_amount: 1000, employee_via_cash: 0, via_cash: 0, net_amount: 1000, issueList: [] }
+	const root = mountComponent(dialogComponent, {
+		visible: true, row, status: "PF Approved", profiles: new Map([["E1", { name: "E1" }]]),
+		onSave: (...args) => saved.push(args),
+	})
+	const fieldInput = (label) => {
+		const lbl = findNodes(root, (node) => node.type === "label" && textOf(findNodes(node, (c) => c.type === "span")[0]).trim() === label)[0]
+		return lbl ? findNodes(lbl, (node) => node.type === "input")[0] : null
+	}
+	const viaCheck = () => fieldInput("Via cash")
+	const viaAmount = () => fieldInput("Via cash ₹")
+	assert.ok(viaCheck(), "Via cash checkbox found")
+	assert.ok(!viaCheck().props.disabled, "Via cash checkbox is editable in PF Approved")
+	assert.ok(viaAmount().props.disabled, "Via cash ₹ starts disabled when Via cash is unticked")
+
+	// Tick Via cash -> Via cash ₹ unlocks immediately so HR can enter an amount and Save
+	viaCheck().props["onUpdate:modelValue"]?.(1)
+	viaCheck().props.onChange?.({ target: { checked: true } })
+	await Vue.nextTick()
+	assert.ok(!viaAmount().props.disabled, "Via cash ₹ unlocks when Via cash is ticked")
+	viaAmount().props.onInput({ target: { value: "250" } })
+	await Vue.nextTick()
+	const saveBtn = findNodes(root, (node) => node.type === "button" && node.props?.label === "Save")[0]
+	saveBtn.props.onClick()
+	assert.deepEqual(saved.at(-1), ["r1", { employee_via_cash: 1, via_cash: 250 }, {}, false])
+
+	// Unticking Via cash clears an existing via_cash amount back to 0 on Save
+	const row2 = { ...row, employee_via_cash: 1, via_cash: 250, net_amount: 750 }
+	const saved2 = []
+	const root2 = mountComponent(dialogComponent, {
+		visible: true, row: row2, status: "PF Approved", profiles: new Map([["E1", { name: "E1" }]]),
+		onSave: (...args) => saved2.push(args),
+	})
+	const fieldInput2 = (label) => {
+		const lbl = findNodes(root2, (node) => node.type === "label" && textOf(findNodes(node, (c) => c.type === "span")[0]).trim() === label)[0]
+		return lbl ? findNodes(lbl, (node) => node.type === "input")[0] : null
+	}
+	fieldInput2("Via cash").props["onUpdate:modelValue"]?.(0)
+	fieldInput2("Via cash").props.onChange?.({ target: { checked: false } })
+	await Vue.nextTick()
+	assert.ok(fieldInput2("Via cash ₹").props.disabled, "Via cash ₹ locks when Via cash is unticked")
+	const saveBtn2 = findNodes(root2, (node) => node.type === "button" && node.props?.label === "Save")[0]
+	saveBtn2.props.onClick()
+	assert.deepEqual(saved2.at(-1), ["r1", { employee_via_cash: 0, via_cash: 0 }, {}, false])
 })

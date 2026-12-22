@@ -189,10 +189,12 @@ function onPointerdown(event) {
 	keyboardFocused.delete(event.target)
 }
 
-/** Document-level keydown guard: ArrowUp/ArrowDown never step a number input; v-entry-table handles its own. */
+/** Document-level keydown guard: ArrowUp/ArrowDown never step a number input; v-entry-table and data-arrow-nav tables handle their own. */
 export function guardNumberArrows(event) {
 	if (!isVertical(event.key) || !isNumberInput(event.target)) return
-	for (let node = event.target; node; node = node.parentElement) if (state.has(node)) return
+	for (let node = event.target; node; node = node.parentElement) {
+		if (state.has(node) || node.dataset?.arrowNav !== undefined) return
+	}
 	blockKey(event)
 }
 
