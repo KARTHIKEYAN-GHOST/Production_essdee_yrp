@@ -15,6 +15,9 @@
 				<dt>Company</dt><dd>{{ form.company || "—" }}</dd>
 				<dt>Branch (Unit)</dt><dd>{{ form.branch || "All units" }}</dd>
 				<dt>Employment Type</dt><dd>{{ form.employmentType || "All" }}</dd>
+				<template v-if="form.department"><dt>Department</dt><dd>{{ form.department }}</dd></template>
+				<template v-if="form.shift"><dt>Shift</dt><dd>{{ form.shift }}</dd></template>
+				<template v-if="form.employee"><dt>Employee</dt><dd>{{ form.employee }}</dd></template>
 				<dt>Employment Status</dt><dd>{{ STATUS_LABELS[form.employeeStatus] || "All employees" }}</dd>
 				<dt>Employees in report</dt><dd>{{ employeeCount }}</dd>
 			</dl>
@@ -61,7 +64,7 @@ import { validatePeriod } from "./weeklyReport.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
-	/** `{ fromDate, toDate, company, branch, employmentType, employeeStatus }` from the report filters. */
+	/** `{ fromDate, toDate, company, branch, employmentType, department, shift, employee, employeeStatus }` from the report filters. */
 	initial: { type: Object, default: () => ({}) },
 	employeeCount: { type: Number, default: 0 },
 	employees: { type: Array, default: () => [] },
@@ -70,7 +73,10 @@ const emit = defineEmits(["update:visible"])
 const router = useRouter()
 const toast = useToast()
 const STATUS_LABELS = { Active: "Active only", Inactive: "Inactive / Left only" }
-const form = reactive({ fromDate: "", toDate: "", company: "", branch: "", employmentType: "", employeeStatus: "" })
+const form = reactive({
+	fromDate: "", toDate: "", company: "", branch: "", employmentType: "",
+	department: "", shift: "", employee: "", employeeStatus: "",
+})
 const busy = ref(false)
 const busyLabel = ref("")
 const validationError = ref("")
@@ -127,7 +133,10 @@ async function checkCoverage() {
 watch(() => props.visible, (visible) => {
 	coverageCheckId += 1
 	if (!visible) return
-	Object.assign(form, { fromDate: "", toDate: "", company: "", branch: "", employmentType: "", employeeStatus: "" }, props.initial)
+	Object.assign(form, {
+		fromDate: "", toDate: "", company: "", branch: "", employmentType: "",
+		department: "", shift: "", employee: "", employeeStatus: "",
+	}, props.initial)
 	clearMessages()
 	checkCoverage()
 })
@@ -164,7 +173,13 @@ async function start() {
 	try {
 		if (await hasBlockingProcess(period)) return
 		busyLabel.value = "Fetching wages…"
-		const name = await createPayrollProcess({ ...period, employeeStatus: form.employeeStatus })
+		const name = await createPayrollProcess({
+			...period,
+			department: form.department,
+			shift: form.shift,
+			employee: form.employee,
+			employeeStatus: form.employeeStatus,
+		})
 		toast.add({ severity: "success", summary: `Created ${name}`, life: 4000 })
 		busy.value = false
 		openProcess(name)

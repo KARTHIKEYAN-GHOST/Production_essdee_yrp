@@ -28,11 +28,14 @@ export async function findExistingProcess({ company, branch, employmentType, fro
 	return (await callRead(`${PAYROLL}.find_existing_process`, args)) || null
 }
 
-export function createPayrollProcess({ company, branch, employmentType, fromDate, toDate, employeeStatus = "" }) {
+export function createPayrollProcess({
+	company, branch, employmentType, department, shift, employee, fromDate, toDate, employeeStatus = "",
+}) {
 	return callMethod(`${PAYROLL}.create_process`, {
 		filters: {
 			from_date: fromDate, to_date: toDate, company, branch: branch || null,
-			employment_type: employmentType || null, status: employeeStatus,
+			employment_type: employmentType || null, department: department || null,
+			shift: shift || null, employee: employee || null, status: employeeStatus,
 		},
 	})
 }

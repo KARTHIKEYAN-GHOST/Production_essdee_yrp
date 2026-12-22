@@ -5,7 +5,7 @@
 		<div v-else-if="doc" class="payroll-page">
 			<header class="payroll-header">
 				<h1><DocumentNameCopy :name="doc.name" /></h1>
-				<span class="payroll-header__period">{{ formatDisplayDate(doc.from_date) }} → {{ formatDisplayDate(doc.to_date) }} · {{ doc.branch || "All units" }}<template v-if="doc.employment_type"> · {{ doc.employment_type }}</template> · {{ doc.company }}<template v-if="doc.employee_status"> · {{ doc.employee_status }} employees only</template></span>
+				<span class="payroll-header__period">{{ formatDisplayDate(doc.from_date) }} → {{ formatDisplayDate(doc.to_date) }} · {{ doc.branch || "All units" }}<template v-if="doc.employment_type"> · {{ doc.employment_type }}</template><template v-if="doc.department"> · {{ doc.department }}</template><template v-if="doc.shift"> · {{ doc.shift }}</template><template v-if="doc.employee"> · {{ doc.employee }}</template> · {{ doc.company }}<template v-if="doc.employee_status"> · {{ doc.employee_status }} employees only</template></span>
 				<span class="payroll-pill" :class="`payroll-pill--${statusTone(status)}`">{{ status }}</span>
 				<span v-if="p.saving.value" class="payroll-hint"><i class="pi pi-spin pi-spinner" aria-hidden="true" /> Saving…</span>
 				<span v-else-if="p.localEdits.value.size" class="payroll-hint">Unsaved changes</span>

@@ -51,9 +51,22 @@ test("findExistingProcess asks the proxy, which applies the unit and employment 
 
 test("createPayrollProcess sends report filters and returns the new name", async () => {
 	await withFetch(() => ({ payload: { message: "SD-PP-2026-00019" } }), async (requests) => {
-		assert.equal(await createPayrollProcess({ company: "Essdee", branch: "", employmentType: "Piece Rate", fromDate: "f", toDate: "t", employeeStatus: "Active" }), "SD-PP-2026-00019")
+		assert.equal(
+			await createPayrollProcess({
+				company: "Essdee", branch: "", employmentType: "Piece Rate",
+				department: "Cutting", shift: "Day Shift", employee: "EMP-01",
+				fromDate: "f", toDate: "t", employeeStatus: "Active",
+			}),
+			"SD-PP-2026-00019",
+		)
 		assert.equal(requests[0].url, `${PROXY}.create_process`)
-		assert.deepEqual(requests[0].body, { filters: { from_date: "f", to_date: "t", company: "Essdee", branch: null, employment_type: "Piece Rate", status: "Active" } })
+		assert.deepEqual(requests[0].body, {
+			filters: {
+				from_date: "f", to_date: "t", company: "Essdee", branch: null,
+				employment_type: "Piece Rate", department: "Cutting", shift: "Day Shift", employee: "EMP-01",
+				status: "Active",
+			},
+		})
 	})
 })
 
