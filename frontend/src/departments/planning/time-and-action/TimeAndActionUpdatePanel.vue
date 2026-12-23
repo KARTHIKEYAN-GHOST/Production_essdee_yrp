@@ -1,6 +1,6 @@
 <template>
 	<section class="ta-update erp-workspace" aria-label="Time and Action Update">
-		<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item" :rows="rows" :selected="selected" :loading="loading" :load-error="loadError" @select="select" @retry="load" />
+		<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item" v-model:action="filters.action" :rows="rows" :selected="selected" :loading="loading" :load-error="loadError" @select="select" @retry="load" />
 		<TimeAndActionEditor v-if="selected" :key="selected" :name="selected" @dirty="setDirty" @saved="saved" @completed="completed" @reverted="reverted" />
 		<div v-else-if="!loading" class="erp-empty-state ta-update__empty">
 			<div><i class="pi pi-calendar-clock" /><strong>Select a Time and Action</strong><span>Pick one from the queue to update its actual dates.</span></div>
@@ -22,10 +22,11 @@ import TimeAndActionQueue from "./TimeAndActionQueue.vue"
 const props = defineProps({
 	lot: { type: String, default: "" },
 	item: { type: String, default: "" },
+	action: { type: String, default: "" },
 	ta: { type: String, default: "" },
 })
 const emit = defineEmits(["navigate", "changed", "dirty"])
-const filters = reactive({ lot: props.lot, item: props.item })
+const filters = reactive({ lot: props.lot, item: props.item, action: props.action })
 const rows = ref([])
 const loading = ref(false)
 const loadError = ref("")
@@ -56,7 +57,7 @@ async function load() {
 	}
 }
 
-const navigate = () => emit("navigate", { lot: filters.lot || undefined, item: filters.item || undefined, ta: selected.value || undefined })
+const navigate = () => emit("navigate", { lot: filters.lot || undefined, item: filters.item || undefined, action: filters.action || undefined, ta: selected.value || undefined })
 
 function setDirty(count) {
 	dirty.value = count
@@ -102,7 +103,7 @@ function completed() {
 	load()
 }
 
-watch(() => [filters.lot, filters.item], () => {
+watch(() => [filters.lot, filters.item, filters.action], () => {
 	selected.value = ""
 	setDirty(0)
 	navigate()

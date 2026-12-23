@@ -33,6 +33,7 @@
 							<Tab v-if="receivables.length" value="receivables">Receivables {{ receivableCount }}</Tab>
 							<Tab v-if="corrections.length" value="corrections">Corrections {{ corrections.length }}</Tab>
 							<Tab v-if="showSummary" value="summary">Summary</Tab>
+							<Tab v-if="showMaterialRequests" value="material-requests">Material Request{{ materialRequests.length ? ` ${materialRequests.length}` : "" }}</Tab>
 						</TabList>
 						<TabPanels class="work-order-panels">
 							<TabPanel value="overview"><WorkOrderOverview :details="visibleFields" /></TabPanel>
@@ -45,6 +46,20 @@
 								</section>
 							</TabPanel>
 							<TabPanel v-if="showSummary" value="summary"><WorkOrderSummary :summary="workspace.summary || {}" :process-cost-view-route-name="processCostViewRouteName" /></TabPanel>
+							<TabPanel v-if="showMaterialRequests" value="material-requests">
+								<WorkOrderMaterialRequests
+									:rows="materialRequests"
+									:can-create="Boolean(capabilities.create_material_request)"
+									:can-create-dc="Boolean(capabilities.create_delivery_challan)"
+									:can-create-stock-entry="Boolean(capabilities.create_stock_entry_from_mr)"
+									@create="mrCreateVisible = true"
+									@open="openMaterialRequestDetail"
+									@create-dc="createDcFromMaterialRequest"
+									@open-dc="openRelated('YRP Delivery Challan', $event)"
+									@create-stock-entry="createStockEntryFromMaterialRequest"
+									@open-stock-entry="openStockEntryFromMaterialRequest"
+								/>
+							</TabPanel>
 						</TabPanels>
 					</Tabs>
 				</template>
@@ -63,6 +78,9 @@
 		<WorkOrderRecalculateDialog v-model:visible="recalculateVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
 		<WorkOrderSecondaryQtyDialog v-model:visible="secondaryQtyVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
 		<WorkOrderMaterialReceiptDialog v-model:visible="materialReceiptVisible" :work-order="workspace.record || {}" @changed="actionChanged" />
+		<WorkOrderMaterialRequestDialog v-model:visible="mrCreateVisible" :work-order="workspace.record || {}" @created="onMaterialRequestCreated" />
+		<WorkOrderMaterialRequestDetailDialog v-model:visible="mrDetailVisible" :request-name="selectedMrName" @changed="refreshWorkspace" @create-dc="createDcFromMaterialRequest" @open-dc="openRelated('YRP Delivery Challan', $event)" @create-stock-entry="createStockEntryFromMaterialRequest" @open-stock-entry="openStockEntryFromMaterialRequest" />
+		<StockDocumentDialog v-model:visible="mrStockEntryVisible" operation="stock_entry" doctype="YRP Stock Entry" :name="mrStockEntryName" :docstatus="mrStockEntryDocstatus" :expected-modified="mrStockEntryModified" :source-context="mrStockEntrySourceContext" @changed="onMrStockEntryChanged" />
 		<RelatedDocumentWorkspaceDialog v-model:visible="relatedVisible" :doctype="relatedDoctype" :name="relatedName" :source-context="relatedSourceContext" @changed="relatedChanged" @closed="relatedClosed" />
 		<DocumentConfirmationDialog v-model:visible="lifecycleConfirmVisible" :title="lifecycleConfirmTitle" :message="lifecycleConfirmMessage" :confirm-label="lifecycleConfirmLabel" :busy="Boolean(acting)" @confirm="confirmLifecycleAction" />
 		<WorkOrderDuplicateDialog ref="duplicateDialog" />
@@ -105,6 +123,7 @@ import { formatDisplayDate } from "../utils/dateFormat.js"
 import { hasDocumentDisplayValue } from "../utils/documentValues.js"
 import FabricDocumentWorkspace from "./fabric-store/FabricDocumentWorkspace.vue"
 import FabricStockOperationDialog from "./fabric-store/FabricStockOperationDialog.vue"
+import StockDocumentDialog from "./fabric-store/StockDocumentDialog.vue"
 import RelatedDocumentWorkspaceDialog from "./fabric-store/RelatedDocumentWorkspaceDialog.vue"
 import WorkOrderActionPanel from "./fabric-store/WorkOrderActionPanel.vue"
 import WorkOrderActivityRail from "./fabric-store/WorkOrderActivityRail.vue"
@@ -112,6 +131,9 @@ import WorkOrderCorrectionDialog from "./fabric-store/WorkOrderCorrectionDialog.
 import WorkOrderRecalculateDialog from "./fabric-store/WorkOrderRecalculateDialog.vue"
 import WorkOrderSecondaryQtyDialog from "./fabric-store/WorkOrderSecondaryQtyDialog.vue"
 import WorkOrderMaterialReceiptDialog from "./fabric-store/WorkOrderMaterialReceiptDialog.vue"
+import WorkOrderMaterialRequestDetailDialog from "./fabric-store/material-request/WorkOrderMaterialRequestDetailDialog.vue"
+import WorkOrderMaterialRequestDialog from "./fabric-store/material-request/WorkOrderMaterialRequestDialog.vue"
+import WorkOrderMaterialRequests from "./fabric-store/material-request/WorkOrderMaterialRequests.vue"
 import WorkOrderDetails from "./fabric-store/WorkOrderDetails.vue"
 import WorkOrderDuplicateDialog from "./fabric-store/WorkOrderDuplicateDialog.vue"
 import WorkOrderOverview from "./fabric-store/WorkOrderOverview.vue"
@@ -143,6 +165,14 @@ const correctionVisible = ref(false)
 const recalculateVisible = ref(false)
 const secondaryQtyVisible = ref(false)
 const materialReceiptVisible = ref(false)
+const mrCreateVisible = ref(false)
+const mrDetailVisible = ref(false)
+const selectedMrName = ref("")
+const mrStockEntryVisible = ref(false)
+const mrStockEntryName = ref("")
+const mrStockEntryDocstatus = ref(0)
+const mrStockEntryModified = ref("")
+const mrStockEntrySourceContext = ref({})
 const actionMode = ref("")
 const actionEditor = ref({})
 const actionSourceId = ref("")
@@ -190,10 +220,14 @@ const receivableCount = computed(() => itemCount(receivables.value))
 const corrections = computed(() => workspace.value.corrections || [])
 const deliveryChallans = computed(() => workspace.value.related?.delivery_challans || workspace.value.delivery_challans || [])
 const goodsReceivedNotes = computed(() => workspace.value.related?.goods_received_notes || workspace.value.goods_received_notes || [])
+const materialRequests = computed(() => workspace.value.related?.material_requests || [])
 const showSummary = computed(() => Boolean(
 	Number(workspace.value.record?.docstatus) === 1
 	&& !workspace.value.record?.is_rework
 	&& (workspace.value.summary?.item_detail?.length || workspace.value.summary?.deliverables?.length),
+))
+const showMaterialRequests = computed(() => Boolean(
+	materialRequests.value.length || capabilities.value.create_material_request,
 ))
 const QUALITY_HIDDEN_ACTIONS = ["create_delivery_challan", "create_goods_received_note"]
 const relatedPermissions = computed(() => {
@@ -249,6 +283,7 @@ const workOrderActions = computed(() => {
 	add("reopen", "Reopen", "pi pi-lock-open", () => requestLifecycleAction("reopen"), { menuOnly: true })
 	add("create_material_issue", "Material Issue", "pi pi-sign-out", openMaterialIssue, { menuOnly: true })
 	add("create_material_receipt", "Create Material Receipt", "pi pi-sign-in", () => { materialReceiptVisible.value = true }, { menuOnly: true })
+	add("create_material_request", "Create Material Request", "pi pi-list-check", () => { mrCreateVisible.value = true }, { menuOnly: true })
 	add("create_recut", "Create Recut", "pi pi-clone", () => openAction("create_recut"), { menuOnly: true })
 	add("create_sewing_plan", "Create Sewing Plan", "pi pi-plus", () => openAction("create_sewing_plan"), { menuOnly: true })
 	add("open_sewing_plan", "Open Sewing Plan", "pi pi-arrow-up-right", openSewingPlan, { menuOnly: true })
@@ -279,6 +314,9 @@ async function loadWorkspace(refresh = false) {
 		recalculateVisible.value = false
 		secondaryQtyVisible.value = false
 		materialReceiptVisible.value = false
+		mrCreateVisible.value = false
+		mrDetailVisible.value = false
+		selectedMrName.value = ""
 		actionSourceId.value = ""
 		relatedVisible.value = false
 		relatedName.value = ""
@@ -324,9 +362,10 @@ useRelatedDocumentsRealtime(() => {
 	return name ? [
 		{ doctype: "YRP Delivery Challan", filters: { work_order: name } },
 		{ doctype: "YRP Goods Received Note", filters: { against: "YRP Work Order", against_id: name } },
+		{ doctype: "SD YRP Material Request", filters: { against: "YRP Work Order", against_id: name } },
 	] : []
 }, {
-	knownNames: () => [...deliveryChallans.value, ...goodsReceivedNotes.value].map((row) => row.name),
+	knownNames: () => [...deliveryChallans.value, ...goodsReceivedNotes.value, ...materialRequests.value].map((row) => row.name),
 	onChange: refreshWorkspace,
 })
 useRefetchOnReturn(refreshWorkspace)
@@ -415,6 +454,42 @@ function openGoodsReceivedNote() {
 function openSewingPlan() {
 	const capability = capabilities.value.open_sewing_plan || {}
 	if (capability.name) router.push({ path: "/sewing/plans", query: { ...(capability.source_context || {}), tab: "data-entry" } })
+}
+function openMaterialRequestDetail(row) {
+	selectedMrName.value = row?.name || ""
+	if (selectedMrName.value) mrDetailVisible.value = true
+}
+function createDcFromMaterialRequest(mr) {
+	if (!mr?.name || Number(mr.docstatus) !== 1) return
+	const source = {
+		...(capabilities.value.create_delivery_challan?.source_context || { work_order: workspace.value.record.name }),
+		material_request: mr.name,
+	}
+	openRelated("YRP Delivery Challan", "", source)
+}
+function createStockEntryFromMaterialRequest(mr) {
+	if (!mr?.name || Number(mr.docstatus) !== 1) return
+	mrStockEntryName.value = ""
+	mrStockEntryDocstatus.value = 0
+	mrStockEntryModified.value = ""
+	mrStockEntrySourceContext.value = { material_request: mr.name }
+	mrStockEntryVisible.value = true
+}
+function openStockEntryFromMaterialRequest(se) {
+	const name = typeof se === "string" ? se : se?.name
+	if (!name) return
+	mrStockEntryName.value = name
+	mrStockEntryDocstatus.value = typeof se === "string" ? 1 : Number(se?.docstatus ?? 1)
+	mrStockEntryModified.value = typeof se === "string" ? "" : se?.modified || ""
+	mrStockEntrySourceContext.value = {}
+	mrStockEntryVisible.value = true
+}
+async function onMrStockEntryChanged() {
+	await refreshWorkspace()
+}
+async function onMaterialRequestCreated() {
+	activeTab.value = "material-requests"
+	await refreshWorkspace()
 }
 
 watch(() => [route.params.workOrderId, props.quality], () => loadWorkspace(false), { immediate: true })

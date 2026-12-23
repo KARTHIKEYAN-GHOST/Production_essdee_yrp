@@ -19592,5 +19592,37 @@
   "name": "YRP Goods Received Note Item-fabric_type",
   "print_hide": 1,
   "read_only": 1
+ },
+ {
+  "depends_on": "eval:doc.material_request",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Delivery Challan",
+  "fieldname": "material_request",
+  "fieldtype": "Link",
+  "insert_after": "purchase_order",
+  "label": "Material Request",
+  "module": "Essdee YRP",
+  "name": "YRP Delivery Challan-material_request",
+  "no_copy": 1,
+  "options": "SD YRP Material Request",
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "depends_on": "eval:doc.material_request",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Stock Entry",
+  "fieldname": "material_request",
+  "fieldtype": "Link",
+  "insert_after": "against_id",
+  "label": "Material Request",
+  "module": "Essdee YRP",
+  "name": "YRP Stock Entry-material_request",
+  "no_copy": 1,
+  "options": "SD YRP Material Request",
+  "print_hide": 1,
+  "read_only": 1
  }
 ]

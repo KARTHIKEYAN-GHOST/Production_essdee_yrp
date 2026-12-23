@@ -21,6 +21,7 @@
 				:update-type="form.update_type"
 				:editor="editor"
 				:read-only="editor.protected_completion"
+				:inline-editable="operation === 'stock_entry' && !editor.protected_completion"
 				:schema-loader="loadSchema"
 				:row-preparer="prepareRow"
 			/>
@@ -50,6 +51,7 @@ import DocumentDeleteButton from "../../components/documents/DocumentDeleteButto
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import DocumentSaveButton from "../../components/documents/DocumentSaveButton.vue"
 import StockItemComposer from "../../components/stock/StockItemComposer.vue"
+import { hasRequiredSecondaryQuantity, secondaryRule } from "../../engine/stock/secondaryQuantities.js"
 import { mapFieldError, requiredFieldErrors } from "../../utils/fieldErrors.js"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import { prepareStockUpdateRow, refreshStockUpdateGroupRates } from "../../utils/stockItemComposer.js"
@@ -111,6 +113,7 @@ function updateField(fieldname, value) {
 	supplierAutofill.supplierChanged(props.operation, fieldname)
 	stockEntryAutofill.locationChanged(props.operation, fieldname)
 	if (fieldname === "purpose" && value === "Material Receipt") form.from_warehouse = ""
+	if (fieldname === "purpose" && (value === "Material Issue" || value === "Material Consumed")) form.to_warehouse = ""
 	if (fieldname === "warehouse") refreshStockUpdateRates()
 }
 
@@ -171,6 +174,35 @@ async function save(submit) {
 	fieldErrors.value = requiredFieldErrors(headerFields.value, form)
 	if (Object.keys(fieldErrors.value).length) return
 	if (!itemDetails.value.some((group) => group.items?.length)) { error.value = "Add at least one Item."; return }
+	const mandatoryDimensions = (editor.value.dimensions || []).filter((dim) => dim.mandatory)
+	let positiveRows = 0
+	for (const group of itemDetails.value) {
+		for (const row of group.items || []) {
+			const cells = Object.values(row.values || {})
+			const rowHasQty = cells.some((cell) => Number(cell?.qty || 0) > 0)
+			if (!rowHasQty && props.operation !== "stock_reconciliation") continue
+			positiveRows += 1
+			for (const dim of mandatoryDimensions) {
+				if (!row.dimensions?.[dim.fieldname]) {
+					error.value = `${dim.label} is required for ${row.name || "every item"}.`
+					return
+				}
+			}
+			const rule = secondaryRule(row.secondary_uoms, row.secondary_uom)
+			if (props.operation === "stock_entry" && rule.mandatory.length) {
+				for (const cell of cells) {
+					if (Number(cell?.qty || 0) > 0 && !hasRequiredSecondaryQuantity(cell, rule)) {
+						error.value = `Secondary Qty (${rule.mandatory.join(" / ")}) is required for ${row.name || "item"}.`
+						return
+					}
+				}
+			}
+		}
+	}
+	if (props.operation !== "stock_reconciliation" && positiveRows === 0) {
+		error.value = "Enter a quantity greater than zero for at least one Item."
+		return
+	}
 	saving.value = true
 	saveMode.value = submit ? "submit" : "draft"
 	error.value = ""
@@ -221,7 +253,7 @@ function requestVisibility(value) {
 	})
 	emit("update:visible", false)
 }
-function emptyForm() { return { from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, sd_yrp_excess_from_purchase_order: 0, comments: "" } }
+function emptyForm() { return { against: "", against_id: "", material_request: "", from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, sd_yrp_excess_from_purchase_order: 0, comments: "" } }
 function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 </script>
 

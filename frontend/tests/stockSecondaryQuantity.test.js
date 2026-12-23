@@ -17,6 +17,10 @@ test("added items list every secondary rule UOM of a filled cell, zeros included
 	const composer = readFileSync(new URL("../src/components/stock/StockItemComposer.vue", import.meta.url), "utf8")
 	assert.match(composer, /rowSecondaryText\(row, row\.values\?\.default\)/)
 	assert.match(composer, /secondaryEntries\(cell, row\.secondary_uoms\)\.map\(\(entry\) => `\$\{formatQty\(entry\.qty\)\} \$\{entry\.uom\}`\)/)
+	assert.match(composer, /<input v-if="inlineEditable && !readOnly" type="text" inputmode="decimal" class="stock-composer__inline-qty"/)
+	assert.match(composer, /if \(qty !== prevQty && hasSecondaryQuantity\(nextCell\)\)[\s\S]*?clearSecondaryQuantities\(nextCell\)/)
+	assert.match(composer, /function commitInlineQty[\s\S]*?if \(!Object\.prototype\.hasOwnProperty\.call\(inlineQtyDrafts, draftKey\)\) return/)
+	assert.match(composer, /<SecondaryQtyInputs v-if="inlineEditable && !readOnly && rowOffersSecondary\(row\)"/)
 })
 
 test("item conversion asks each side's Manage Stock Secondary Qty and saves every rule UOM", async () => {

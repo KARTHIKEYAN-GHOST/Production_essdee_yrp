@@ -22,13 +22,32 @@ LIST_FIELDS = (
 
 
 @frappe.whitelist()
-def get_open_time_and_actions(lot: str | None = None, item: str | None = None) -> list[dict]:
-	"""In Progress T&As (not Completed or Frozen), newest first, with progress and next action; `lot` keeps only that Lot's T&A."""
+def get_open_time_and_actions(
+	lot: str | None = None,
+	item: str | None = None,
+	action: str | None = None,
+) -> list[dict]:
+	"""In Progress T&As (not Completed or Frozen), newest first, with progress and next action; `lot` keeps only that Lot's T&A and `action` keeps only T&As where that action has no actual date yet."""
 	filters = {"status": "In Progress"}
 	if lot:
 		filters.update({"against": LOT, "against_id": lot})
 	if item:
 		filters["item"] = item
+	if action:
+		matching_parents = frappe.get_all(
+			DETAIL,
+			filters={
+				"parenttype": TIME_AND_ACTION,
+				"action": action,
+				"actual_date": ["is", "not set"],
+			},
+			pluck="parent",
+			distinct=True,
+			limit_page_length=0,
+		)
+		if not matching_parents:
+			return []
+		filters["name"] = ["in", matching_parents]
 	rows = frappe.get_list(TIME_AND_ACTION, filters=filters, fields=list(LIST_FIELDS), order_by="creation desc")
 	add_progress(rows)
 	return rows

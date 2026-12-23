@@ -7,6 +7,7 @@
 		<div class="ta-queue__filters">
 			<LinkField v-model="lot" doctype="SD YRP Lot" label="Lot" :show-open-button="false" show-clear />
 			<LinkField v-model="item" doctype="Item" label="Item" :show-open-button="false" show-clear />
+			<LinkField v-model="action" doctype="SD YRP Action" label="Action" :allow-create="false" :show-open-button="false" show-clear />
 		</div>
 		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="emit('retry')" />
 		<div v-else-if="rows.length" class="ta-queue__list" role="listbox" aria-label="Open Time and Actions">
@@ -22,7 +23,7 @@
 				</span>
 			</button>
 		</div>
-		<div v-else-if="!loading" class="ta-queue__empty"><i class="pi pi-calendar-clock" aria-hidden="true" />No open Time and Action matches the Lot and Item filters.</div>
+		<div v-else-if="!loading" class="ta-queue__empty"><i class="pi pi-calendar-clock" aria-hidden="true" />No open Time and Action matches the Lot, Item and Action filters.</div>
 	</aside>
 </template>
 
@@ -33,7 +34,7 @@ import LinkField from "../../../components/common/LinkField.vue"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
 import { againstShortLabel, getRunningDelay } from "./timeAndAction.js"
 
-/** Master list of the Update page: Lot and Item filters and one card per open T&A. */
+/** Master list of the Update page: Lot, Item and Action filters and one card per open T&A. */
 const props = defineProps({
 	rows: { type: Array, required: true },
 	selected: { type: String, default: "" },
@@ -43,6 +44,7 @@ const props = defineProps({
 const emit = defineEmits(["select", "retry"])
 const lot = defineModel("lot", { type: String, default: "" })
 const item = defineModel("item", { type: String, default: "" })
+const action = defineModel("action", { type: String, default: "" })
 
 const countLabel = computed(() => (props.loading && !props.rows.length ? "Loading…" : `${props.rows.length} open`))
 </script>
@@ -53,7 +55,7 @@ const countLabel = computed(() => (props.loading && !props.rows.length ? "Loadin
 .ta-queue__head h2 { margin: 0; font-size: var(--erp-font-size-body); font-weight: 700; }
 .ta-queue__count { padding: 2px 9px; color: var(--erp-surface); font-size: var(--erp-font-size-caption); font-weight: 700; background: var(--erp-text); border-radius: 999px; }
 .ta-queue__filters { display: grid; gap: var(--erp-space-2); }
-.ta-queue__list { display: grid; gap: 8px; overflow-y: auto; max-height: calc(100vh - 290px); margin: 0 -4px; padding: 0 4px 2px; }
+.ta-queue__list { display: grid; gap: 8px; overflow-y: auto; max-height: calc(100vh - 350px); margin: 0 -4px; padding: 0 4px 2px; }
 .ta-queue__empty { display: flex; gap: 8px; color: var(--erp-text-muted); font-size: 13px; }
 .ta-card { display: grid; gap: 4px; width: 100%; padding: 11px 12px; color: var(--erp-text); font: inherit; text-align: left; background: var(--erp-surface); border: 1px solid var(--erp-border); border-radius: var(--erp-radius-md); cursor: pointer; }
 .ta-card:hover { background: var(--erp-surface-soft); border-color: var(--erp-border-strong); }

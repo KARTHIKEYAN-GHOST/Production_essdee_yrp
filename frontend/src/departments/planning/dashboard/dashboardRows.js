@@ -489,3 +489,9 @@ export function tileDrill(key, totals) {
 export function rowDrill(row, withLot) {
 	return { ppo: [row.ppo], lot: withLot ? [row.lot] : [], dispatched: row.status === "Dispatched" }
 }
+
+/** Plain left-click drills into PPO Tracking; Ctrl/Cmd/Shift/Alt or non-primary clicks let the PPO link open directly. */
+export function shouldDrillPpoClick(event) {
+	if (!event) return true
+	return !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && (event.button ?? 0) === 0
+}
