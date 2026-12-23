@@ -98,8 +98,11 @@ def fill_from_source_grns(
 		current_process=current_process,
 		current_work_order=current_work_order,
 	)
-	positive = {
-		variant: qty for variant, qty in availability["net"].items() if qty > QTY_TOLERANCE
+	net_by_type = availability.get("net_by_type")
+	if net_by_type is None:
+		net_by_type = {(variant, ""): qty for variant, qty in (availability.get("net") or {}).items()}
+	positive_entries = {
+		entry: qty for entry, qty in net_by_type.items() if qty > QTY_TOLERANCE
 	}
 	summary = {
 		"value": selected["value"],
@@ -107,22 +110,60 @@ def fill_from_source_grns(
 		"label": selected["label"],
 		"received": flt(sum(availability["received"].values()), 3),
 		"reserved": flt(sum(availability["reserved"].values()), 3),
-		"available": flt(sum(positive.values()), 3),
+		"available": flt(sum(positive_entries.values()), 3),
 	}
-	if not positive:
+	if not positive_entries:
 		for qty_row in qty_rows:
 			qty_row["prefill"] = 0
 			qty_row["source_available"] = 0
 		return {**summary, "unavailable": True, "unmatched": []}
+	planned_dias_by_type = availability.get("planned_dias_by_type")
+	if planned_dias_by_type is None:
+		planned_dias_by_type = {
+			(variant, ""): dias for variant, dias in (availability.get("planned_dias") or {}).items()
+		}
+	variants = {variant for variant, _fabric_type in positive_entries}
 	unmatched = _fill_variant_rows(
 		qty_rows,
-		positive,
-		_variant_info(positive),
+		positive_entries,
+		_variant_info(variants),
 		current_process,
 		selected,
-		planned_dias=availability.get("planned_dias"),
+		planned_dias=planned_dias_by_type,
 	)
 	return {**summary, "unmatched": unmatched}
+
+
+def _fabric_type_matches(source_fabric_type, row_fabric_type):
+	source_ft = source_fabric_type or ""
+	row_ft = row_fabric_type or ""
+	return not source_ft or not row_ft or source_ft == row_ft
+
+
+def _source_pool_token(variant, fabric_type):
+	return f"{variant}|{fabric_type}" if fabric_type else variant
+
+
+def _normalise_positive_entries(positive):
+	result = {}
+	for key, qty in (positive or {}).items():
+		entry = key if isinstance(key, tuple) else (key, "")
+		result[entry] = flt(result.get(entry)) + flt(qty)
+	return result
+
+
+def _normalise_planned_dias(planned_dias):
+	result = {}
+	for key, dias in (planned_dias or {}).items():
+		entry = key if isinstance(key, tuple) else (key, "")
+		result[entry] = dias
+	return result
+
+
+def _entry_label(entry, variant_info):
+	variant, fabric_type = entry
+	label = _variant_label(variant, variant_info[variant])
+	return f"{label} [{fabric_type}]" if fabric_type else label
 
 
 def _fill_variant_rows(
@@ -134,20 +175,28 @@ def _fill_variant_rows(
 	*,
 	planned_dias=None,
 ):
+	positive_entries = _normalise_positive_entries(positive)
+	planned_entries = _normalise_planned_dias(planned_dias)
 	row_matches = []
 	match_counts = Counter()
 	all_matched = set()
 	for qty_row in qty_rows:
 		output_qty = flt(qty_row.get("output_qty")) or 1
+		row_fabric_type = qty_row.get("fabric_type") or ""
 		capacities = []
 		matched = set()
 		for spec in qty_row.get("input_specs") or []:
 			required = flt(spec.get("qty"))
 			if required <= 0 or not spec.get("item"):
 				continue
-			spec_matches = {variant for variant, info in variant_info.items() if _matches_input(info, spec)}
+			spec_matches = {
+				(variant, source_ft)
+				for (variant, source_ft) in positive_entries
+				if _fabric_type_matches(source_ft, row_fabric_type)
+				and _matches_input(variant_info[variant], spec)
+			}
 			matched.update(spec_matches)
-			available = sum(positive[variant] for variant in spec_matches)
+			available = sum(positive_entries[entry] for entry in spec_matches)
 			capacities.append(available * output_qty / required)
 		capacity = min(capacities) if capacities else 0
 		row_matches.append((qty_row, matched, capacity))
@@ -155,12 +204,14 @@ def _fill_variant_rows(
 		match_counts.update(matched)
 
 	actual_dia_matches = _match_actual_dia_receipts(
-		qty_rows, set(positive) - all_matched, variant_info, planned_dias or {}
+		qty_rows, set(positive_entries) - all_matched, variant_info, planned_entries
 	)
-	all_matched.update(variant for variant, _qty_row, _spec in actual_dia_matches)
+	all_matched.update(entry for entry, _qty_row, _spec in actual_dia_matches)
 
 	if not all_matched:
-		labels = ", ".join(_variant_label(variant, variant_info[variant]) for variant in sorted(positive))
+		labels = ", ".join(
+			_entry_label(entry, variant_info) for entry in sorted(positive_entries)
+		)
 		frappe.throw(
 			_(
 				"Process {0} received {1}, but the current {2} popup has no compatible input row. "
@@ -169,62 +220,79 @@ def _fill_variant_rows(
 		)
 
 	for qty_row, matched, capacity in row_matches:
-		shared = any(match_counts[variant] > 1 for variant in matched)
+		shared = any(match_counts[entry] > 1 for entry in matched)
 		qty_row.update(
 			{
 				"source_process": selected["process_name"],
 				"source_process_step": selected["value"],
 				"source_available": flt(capacity, 3),
 				"source_shared": shared,
-				"source_pool_key": "|".join(sorted(matched)),
+				"source_pool_key": "|".join(
+					sorted(_source_pool_token(variant, ft) for variant, ft in matched)
+				),
 				# Never guess a split when several target rules consume the same
 				# physical GRN variant. Unique matches can be filled completely.
 				"prefill": 0 if shared else flt(capacity, 3),
 			}
 		)
 
-	_insert_actual_dia_rows(qty_rows, actual_dia_matches, positive, variant_info)
+	_insert_actual_dia_rows(qty_rows, actual_dia_matches, positive_entries, variant_info)
 	return [
-		_variant_label(variant, variant_info[variant]) for variant in sorted(set(positive) - all_matched)
+		_entry_label(entry, variant_info)
+		for entry in sorted(set(positive_entries) - all_matched)
 	]
 
 
-def _match_actual_dia_receipts(qty_rows, variants, variant_info, planned_dias):
+def _match_actual_dia_receipts(qty_rows, entries, variant_info, planned_dias):
 	"""Match receipts a GRN recorded at an actual Dia to the rows of their planned Dia."""
 	dia = get_dia_attribute()
 	matches = []
-	for variant in sorted(variants):
-		allowed_dias = planned_dias.get(variant)
+	for entry in sorted(entries):
+		variant, source_ft = entry if isinstance(entry, tuple) else (entry, "")
+		allowed_dias = planned_dias.get((variant, source_ft)) or planned_dias.get((variant, ""))
 		for qty_row in qty_rows:
+			if not _fabric_type_matches(source_ft, qty_row.get("fabric_type")):
+				continue
 			for spec in qty_row.get("input_specs") or []:
 				if flt(spec.get("qty")) <= 0 or not _matches_input(
 					variant_info[variant], spec, allow_dia_variance=True
 				):
 					continue
 				if not allowed_dias or (spec.get("attrs") or {}).get(dia) in allowed_dias:
-					matches.append((variant, qty_row, spec))
+					matches.append(((variant, source_ft), qty_row, spec))
 	return matches
 
 
-def _insert_actual_dia_rows(qty_rows, matches, positive, variant_info):
+def _insert_actual_dia_rows(qty_rows, matches, positive_entries, variant_info):
 	"""Add one popup row per actual-Dia receipt, right after its planned row."""
-	counts = Counter(variant for variant, _qty_row, _spec in matches)
+	counts = Counter(entry for entry, _qty_row, _spec in matches)
 	added = defaultdict(list)
-	for variant, qty_row, spec in matches:
+	for entry, qty_row, spec in matches:
+		variant, source_ft = entry
 		added[id(qty_row)].append(
-			_actual_dia_row(variant, qty_row, spec, positive[variant], variant_info[variant], counts[variant] > 1)
+			_actual_dia_row(
+				variant,
+				qty_row,
+				spec,
+				positive_entries[entry],
+				variant_info[variant],
+				counts[entry] > 1,
+				fabric_type=source_ft,
+			)
 		)
 	qty_rows[:] = [row for qty_row in qty_rows for row in (qty_row, *added[id(qty_row)])]
 
 
-def _actual_dia_row(variant, qty_row, spec, available, info, shared):
+def _actual_dia_row(variant, qty_row, spec, available, info, shared, *, fabric_type=""):
 	actual_attrs = dict(info.get("attrs") or {})
 	capacity = flt(available * (flt(qty_row.get("output_qty")) or 1) / flt(spec.get("qty")), 3)
+	effective_fabric_type = fabric_type or qty_row.get("fabric_type") or ""
 	row = deepcopy(qty_row)
 	row.update(
 		{
 			"key": f"{qty_row.get('key')}|{variant}",
 			"matrix_key": qty_row.get("matrix_key") or qty_row.get("key"),
+			"fabric_type": effective_fabric_type,
 			"source_item_variant": variant,
 			"in_attrs": actual_attrs,
 			"out_attrs": project_output_attributes(
@@ -232,7 +300,7 @@ def _actual_dia_row(variant, qty_row, spec, available, info, shared):
 			),
 			"source_available": capacity,
 			"source_shared": shared,
-			"source_pool_key": variant,
+			"source_pool_key": _source_pool_token(variant, effective_fabric_type),
 			"prefill": 0 if shared else capacity,
 		}
 	)
@@ -403,6 +471,16 @@ def prepare_source_pool(
 			"buckets": {},
 		}
 
+	has_grn_ft = frappe.db.has_column("YRP Goods Received Note Item", "fabric_type")
+	has_recv_ft = frappe.db.has_column("YRP Work Order Receivables", "fabric_type")
+	if has_grn_ft and has_recv_ft:
+		receipt_ft_select = ", COALESCE(NULLIF(item.fabric_type, ''), NULLIF(receivable.fabric_type, ''), '') AS fabric_type"
+	elif has_grn_ft:
+		receipt_ft_select = ", IFNULL(item.fabric_type, '') AS fabric_type"
+	elif has_recv_ft:
+		receipt_ft_select = ", IFNULL(receivable.fabric_type, '') AS fabric_type"
+	else:
+		receipt_ft_select = ", '' AS fabric_type"
 	dimension_select = "".join(
 		f", item.`{fieldname}` AS `{fieldname}`" for fieldname in dimension_fields
 	)
@@ -430,6 +508,7 @@ def prepare_source_pool(
 			receivable.fabric_reference_variant AS reference_item_variant,
 			receivable.fabric_reference_allocations,
 			receivable.additional_parameters
+			{receipt_ft_select}
 			{dimension_select}
 		FROM `tabYRP Goods Received Note Item` item
 		JOIN `tabYRP Goods Received Note` grn ON grn.name = item.parent
@@ -582,11 +661,22 @@ def get_source_availability(
 	current_work_order,
 ):
 	"""Physical Item Variant quantities: submitted source GRNs minus reservations."""
+	has_grn_ft = frappe.db.has_column("YRP Goods Received Note Item", "fabric_type")
+	has_recv_ft = frappe.db.has_column("YRP Work Order Receivables", "fabric_type")
+	if has_grn_ft and has_recv_ft:
+		received_ft_select = "COALESCE(NULLIF(item.fabric_type, ''), NULLIF(receivable.fabric_type, ''), '') AS fabric_type"
+	elif has_grn_ft:
+		received_ft_select = "IFNULL(item.fabric_type, '') AS fabric_type"
+	elif has_recv_ft:
+		received_ft_select = "IFNULL(receivable.fabric_type, '') AS fabric_type"
+	else:
+		received_ft_select = "'' AS fabric_type"
 	received_rows = frappe.db.sql(
-		"""
+		f"""
 		SELECT item.item_variant, item.stock_qty, item.quantity, item.uom,
 			receivable.item_variant AS planned_item,
-			receivable.fabric_reference_variant AS route_item
+			receivable.fabric_reference_variant AS route_item,
+			{received_ft_select}
 		FROM `tabYRP Goods Received Note Item` item
 		JOIN `tabYRP Goods Received Note` grn ON grn.name = item.parent
 		JOIN `tabYRP Work Order` source_wo ON source_wo.name = grn.against_id
@@ -609,6 +699,7 @@ def get_source_availability(
 		as_dict=True,
 	)
 	received = _rows_in_stock_uom(received_rows, quantity_field="quantity")
+	received_by_type = _rows_in_stock_uom_by_type(received_rows, quantity_field="quantity")
 
 	params = {
 		"lot": lot,
@@ -650,9 +741,14 @@ def get_source_availability(
 		"""
 	else:
 		source_filter = "AND target_wo.process_name = %(current_process)s"
+	reserved_ft_select = (
+		"IFNULL(item.fabric_type, '') AS fabric_type"
+		if frappe.db.has_column("YRP Work Order Deliverables", "fabric_type")
+		else "'' AS fabric_type"
+	)
 	reserved_rows = frappe.db.sql(
 		f"""
-		SELECT item.item_variant, item.qty, item.uom
+		SELECT item.item_variant, item.qty, item.uom, {reserved_ft_select}
 		FROM `tabYRP Work Order Deliverables` item
 		JOIN `tabYRP Work Order` target_wo ON target_wo.name = item.parent
 		WHERE item.parenttype = 'YRP Work Order'
@@ -668,7 +764,7 @@ def get_source_availability(
 	)
 	reserved_rows += frappe.db.sql(
 		f"""
-		SELECT item.item_variant, item.qty, item.uom
+		SELECT item.item_variant, item.qty, item.uom, {reserved_ft_select}
 		FROM `tabYRP Work Order Deliverables` item
 		JOIN `tabYRP Work Order Correction` correction ON correction.name = item.parent
 		JOIN `tabYRP Work Order` target_wo ON target_wo.name = correction.work_order
@@ -684,19 +780,27 @@ def get_source_availability(
 		as_dict=True,
 	)
 	reserved = _rows_in_stock_uom(reserved_rows)
+	reserved_by_type = _rows_in_stock_uom_by_type(reserved_rows)
 	variants = set(received) | set(reserved)
+	type_keys = set(received_by_type) | set(reserved_by_type)
 	return {
 		"received": received,
 		"reserved": reserved,
 		"net": {
 			variant: flt(flt(received.get(variant)) - flt(reserved.get(variant)), 3) for variant in variants
 		},
+		"received_by_type": received_by_type,
+		"reserved_by_type": reserved_by_type,
+		"net_by_type": {
+			key: flt(flt(received_by_type.get(key)) - flt(reserved_by_type.get(key)), 3) for key in type_keys
+		},
 		"planned_dias": get_planned_dias(received_rows),
+		"planned_dias_by_type": get_planned_dias(received_rows, by_fabric_type=True),
 	}
 
 
-def get_planned_dias(receipt_rows):
-	"""Planned Dias per received Item whose GRN recorded a different actual Dia."""
+def get_planned_dias(receipt_rows, *, by_fabric_type=False):
+	"""Planned Dias per received Item (or (Item, fabric_type)) whose GRN recorded a different actual Dia."""
 	planned_fields = ("planned_item", "route_item")
 	candidates = [
 		row
@@ -716,10 +820,15 @@ def get_planned_dias(receipt_rows):
 	result = defaultdict(set)
 	for row in candidates:
 		actual = dia_of(row.get("item_variant"))
+		key = (
+			(row.get("item_variant"), row.get("fabric_type") or "")
+			if by_fabric_type
+			else row.get("item_variant")
+		)
 		for field in planned_fields:
 			planned = dia_of(row.get(field))
 			if actual and planned and planned != actual:
-				result[row.get("item_variant")].add(planned)
+				result[key].add(planned)
 	return {item: sorted(dias) for item, dias in result.items()}
 
 
@@ -738,6 +847,24 @@ def _rows_in_stock_uom(rows, quantity_field="qty"):
 			stock_qty = qty * factor
 		result[variant] = result.get(variant, 0) + stock_qty
 	return {variant: flt(qty, 6) for variant, qty in result.items()}
+
+
+def _rows_in_stock_uom_by_type(rows, quantity_field="qty"):
+	from yrp.stock.utils import get_conversion_factor
+
+	result = {}
+	for row in rows or []:
+		variant = row.get("item_variant")
+		if not variant:
+			continue
+		stock_qty = flt(row.get("stock_qty"))
+		if not stock_qty:
+			qty = flt(row.get(quantity_field))
+			factor = flt((get_conversion_factor(variant, row.get("uom")) or {}).get("conversion_factor")) or 1
+			stock_qty = qty * factor
+		key = (variant, row.get("fabric_type") or "")
+		result[key] = result.get(key, 0) + stock_qty
+	return {key: flt(qty, 6) for key, qty in result.items()}
 
 
 def _variant_info(variants):
@@ -902,6 +1029,7 @@ def _build_source_buckets(
 				"posting_date": row.get("posting_date"),
 				"posting_time": row.get("posting_time"),
 				"item_variant": row.get("item_variant"),
+				"fabric_type": row.get("fabric_type") or "",
 				"uom": row.get("uom") or row.get("stock_uom"),
 				"received_type": received_type,
 				"set_combination": row.get("set_combination"),

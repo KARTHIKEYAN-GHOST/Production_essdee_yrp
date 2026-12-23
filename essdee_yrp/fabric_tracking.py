@@ -376,8 +376,8 @@ def get_produced_by_dia(lot, process_name, cloth_item, exclude_wo=None):
 	)
 
 
-def get_produced_by_reference(lot, process_name, cloth_item, exclude_wo=None):
-	"""{reference_item_variant: kg} already ordered on knitting WOs."""
+def get_produced_by_reference(lot, process_name, cloth_item, exclude_wo=None, by_fabric_type=False):
+	"""{reference_item_variant: kg} (or {(reference, fabric_type): kg}) already ordered on knitting WOs."""
 	if not (
 		frappe.db.has_column("YRP Work Order", "lot")
 		and frappe.db.has_column("YRP Work Order Receivables", "fabric_reference_variant")
@@ -397,11 +397,17 @@ def get_produced_by_reference(lot, process_name, cloth_item, exclude_wo=None):
 		if frappe.db.has_column("YRP Work Order Receivables", "fabric_reference_allocations")
 		else "NULL AS fabric_reference_allocations"
 	)
+	fabric_type_select = (
+		"IFNULL(child.fabric_type, '') AS fabric_type"
+		if frappe.db.has_column("YRP Work Order Receivables", "fabric_type")
+		else "'' AS fabric_type"
+	)
 	rows = frappe.db.sql(
 		f"""
 		SELECT child.qty,
 			IFNULL(child.fabric_reference_variant, '') AS fabric_reference_variant,
-			{allocation_select}
+			{allocation_select},
+			{fabric_type_select}
 		FROM `tabYRP Work Order Receivables` child
 		JOIN `tabYRP Work Order` wo ON child.parent = wo.name
 		JOIN `tabItem` iv ON child.item_variant = iv.name
@@ -416,8 +422,10 @@ def get_produced_by_reference(lot, process_name, cloth_item, exclude_wo=None):
 	)
 	result = {}
 	for row in rows:
+		fabric_type = row.get("fabric_type") or ""
 		for reference, qty in get_reference_allocations(row, row.qty).items():
-			result[reference] = result.get(reference, 0) + flt(qty)
+			key = (reference, fabric_type) if by_fabric_type else reference
+			result[key] = result.get(key, 0) + flt(qty)
 	return result
 
 
@@ -427,8 +435,9 @@ def get_produced_by_dia_colour(
 	cloth_item,
 	exclude_wo=None,
 	reference_item_variant=None,
+	by_fabric_type=False,
 ):
-	"""{(dia, colour): kg} of RECEIVABLES — dyed output already ordered (dyeing)."""
+	"""{(dia, colour): kg} (or {(dia, colour, fabric_type): kg}) of RECEIVABLES — dyed output already ordered."""
 	return _sum_by_attributes(
 		"tabYRP Work Order Receivables",
 		lot,
@@ -437,11 +446,12 @@ def get_produced_by_dia_colour(
 		exclude_wo,
 		attributes=(get_dia_attribute(), get_colour_attribute()),
 		reference_item_variant=reference_item_variant,
+		by_fabric_type=by_fabric_type,
 	)
 
 
-def get_submitted_receivables_by_reference(lot, process_name, cloth_item):
-	"""{(final reference or "", dia, colour): kg} of submitted Work Orders' RECEIVABLES."""
+def get_submitted_receivables_by_reference(lot, process_name, cloth_item, by_fabric_type=False):
+	"""{(final reference or "", dia, colour[, fabric_type]): kg} of submitted Work Orders' RECEIVABLES."""
 	return _sum_by_attributes(
 		"tabYRP Work Order Receivables",
 		lot,
@@ -451,6 +461,7 @@ def get_submitted_receivables_by_reference(lot, process_name, cloth_item):
 		attributes=(get_dia_attribute(), get_colour_attribute()),
 		submitted_only=True,
 		split_by_reference=True,
+		by_fabric_type=by_fabric_type,
 	)
 
 
@@ -499,6 +510,7 @@ def _sum_by_attributes(
 	reference_item_variant=None,
 	submitted_only=False,
 	split_by_reference=False,
+	by_fabric_type=False,
 ):
 	# WO.lot is the site-configured stock-dimension Custom Field (created by
 	# yrp.stock.dimensions, never shipped as a fixture) — degrade gracefully
@@ -542,10 +554,15 @@ def _sum_by_attributes(
 		if frappe.db.has_column(child_doctype, "fabric_reference_allocations")
 		else "NULL AS fabric_reference_allocations"
 	)
+	fabric_type_select = (
+		"IFNULL(child.fabric_type, '') AS fabric_type"
+		if frappe.db.has_column(child_doctype, "fabric_type")
+		else "'' AS fabric_type"
+	)
 	rows = frappe.db.sql(
 		f"""
 		SELECT {", ".join(attr_selects)}, child.qty,
-			{reference_select}, {allocation_select}
+			{reference_select}, {allocation_select}, {fabric_type_select}
 		FROM `{child_table}` child
 		JOIN `tabYRP Work Order` wo ON child.parent = wo.name
 		JOIN `tabItem` iv ON child.item_variant = iv.name
@@ -559,9 +576,14 @@ def _sum_by_attributes(
 	)
 	result = {}
 	for row in rows:
+		fabric_type = row.get("fabric_type") or ""
 		if split_by_reference:
 			for reference, qty in (get_reference_allocations(row, row.qty) or {"": row.qty}).items():
-				key = (reference or "", row.v0, row.v1)
+				key = (
+					(reference or "", row.v0, row.v1, fabric_type)
+					if by_fabric_type
+					else (reference or "", row.v0, row.v1)
+				)
 				result[key] = result.get(key, 0) + flt(qty)
 			continue
 		if reference_item_variant is None:
@@ -571,7 +593,9 @@ def _sum_by_attributes(
 		if not qty:
 			continue
 		key = tuple(row.get(f"v{i}") for i in range(len(attributes)))
+		if by_fabric_type:
+			key = (*key, fabric_type)
 		result[key] = result.get(key, 0) + qty
-	if len(attributes) == 1:
+	if len(attributes) == 1 and not by_fabric_type:
 		return {key[0]: flt(total) for key, total in result.items()}
 	return {key: flt(total) for key, total in result.items()}

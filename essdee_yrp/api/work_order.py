@@ -36,6 +36,8 @@ from essdee_yrp.fabric_ipd import (
 from essdee_yrp.fabric_program import (
 	get_greige_colour,
 	get_knitting_output_colour,
+	get_program_fabric_types,
+	split_program_weight,
 )
 from essdee_yrp.fabric_reference import (
 	get_reference_allocations,
@@ -96,7 +98,7 @@ def _step_kind(ipd, step):
 	return None
 
 
-def _apply_cloth_program_fill(qty_rows, row_kind, source_context, lot, cloth_item):
+def _apply_cloth_program_fill(qty_rows, row_kind, source_context, lot, cloth_item, fabric_types=None):
 	"""Dyeing Fill from Knitting: greige stock is shared by every colour, so the
 	needed kg comes from the Lot's saved Cloth Program instead."""
 	if row_kind != "dyeing":
@@ -109,6 +111,7 @@ def _apply_cloth_program_fill(qty_rows, row_kind, source_context, lot, cloth_ite
 		cloth_item,
 		dia_attribute=get_dia_attribute(),
 		colour_attribute=get_colour_attribute(),
+		fabric_types=fabric_types,
 	)
 
 
@@ -128,11 +131,16 @@ def _apply_dyeing_receivable_fill(qty_rows, dyeing_process, lot, cloth_item):
 	"""Fill after Dyeing: each input Dia × Colour takes the full receivable kg of the
 	Lot's submitted Dyeing Work Orders, not the GRN stock left."""
 	dia_attribute, colour_attribute = get_dia_attribute(), get_colour_attribute()
-	receivables = get_submitted_receivables_by_reference(lot, dyeing_process, cloth_item)
+	if any(qr.get("fabric_type") for qr in qty_rows or []):
+		receivables = get_submitted_receivables_by_reference(
+			lot, dyeing_process, cloth_item, by_fabric_type=True
+		)
+	else:
+		receivables = get_submitted_receivables_by_reference(lot, dyeing_process, cloth_item)
 	fill_from_dyeing_receivables(
 		qty_rows,
 		receivables,
-		_variant_dia_colours({reference for reference, _dia, _colour in receivables if reference}),
+		_variant_dia_colours({key[0] for key in receivables if key[0]}),
 		dia_attribute=dia_attribute,
 		colour_attribute=colour_attribute,
 	)
@@ -303,7 +311,7 @@ def _summarise_work_order_movements(source_rows, *, include_source=False):
 			if include_source
 			else ()
 		)
-		key = (variant, uom, *source_identity)
+		key = (variant, uom, source.get("fabric_type") or "", *source_identity)
 		item = item_meta.get(variant) or frappe._dict()
 		row = grouped.setdefault(
 			key,
@@ -311,6 +319,7 @@ def _summarise_work_order_movements(source_rows, *, include_source=False):
 				"item": item.get("variant_of") or item.get("item_name") or variant,
 				"item_name": item.get("item_name") or variant,
 				"item_variant": variant,
+				"fabric_type": source.get("fabric_type") or "",
 				"attributes": attrs_by_variant.get(variant, []),
 				"uom": uom,
 				"source_grn": source.get("source_grn") if include_source else None,
@@ -464,7 +473,11 @@ def _consolidate_fabric_rows(rows, child_doctype, supports_allocations=None):
 		payload.pop("fabric_reference_variant", None)
 		payload.pop("fabric_reference_allocations", None)
 
-		identity_payload = {key: value for key, value in payload.items() if key not in _CHILD_ADDITIVE_FIELDS}
+		identity_payload = {
+			key: value
+			for key, value in payload.items()
+			if key not in _CHILD_ADDITIVE_FIELDS and key != "secondary_uom"
+		}
 		identity = json.dumps(identity_payload, sort_keys=True, default=str, separators=(",", ":"))
 		target = by_identity.get(identity)
 		if target is None:
@@ -476,6 +489,8 @@ def _consolidate_fabric_rows(rows, child_doctype, supports_allocations=None):
 			for fieldname in _CHILD_ADDITIVE_FIELDS:
 				if fieldname in target or fieldname in payload:
 					target[fieldname] = flt(target.get(fieldname)) + flt(payload.get(fieldname))
+			if not target.get("secondary_uom") and payload.get("secondary_uom"):
+				target["secondary_uom"] = payload.get("secondary_uom")
 
 		target_allocations = allocations_by_identity[identity]
 		for reference, qty in allocations.items():
@@ -529,6 +544,7 @@ def _consolidate_default_knitting_rows(rows, child_doctype, supports_allocations
 			row.get("uom"),
 			row.get("received_type"),
 			row.get("set_combination"),
+			row.get("fabric_type"),
 			*references,
 		)
 		row["additional_parameters"] = _execution_parameters(
@@ -638,10 +654,68 @@ def get_fabric_deliverable_context(work_order, source_process=None):
 	return get_fabric_calculate_context(wo, source_process)
 
 
+def _item_secondary_uom(item):
+	if not item or not frappe.db.exists("Item", item):
+		return ""
+	from essdee_yrp.secondary_uom.rule import get_item_secondary_uoms
+
+	return get_item_secondary_uoms(item).primary or ""
+
+
+def _route_fabric_types(qr, cloth_item, fabric_types_map):
+	if not fabric_types_map:
+		return {}
+	dia_attr, colour_attr = get_dia_attribute(), get_colour_attribute()
+	for source in (qr.get("target_attrs"), qr.get("out_attrs"), qr.get("in_attrs")):
+		attrs = source or {}
+		dia = attrs.get(dia_attr)
+		if not dia:
+			continue
+		colour = attrs.get(colour_attr) or None
+		matched = fabric_types_map.get((cloth_item, dia, colour))
+		if matched:
+			return matched
+		if colour is not None:
+			matched = fabric_types_map.get((cloth_item, dia, None))
+			if matched:
+				return matched
+	return {}
+
+
+def _expand_qty_rows_by_fabric_type(qty_rows, cloth_item, fabric_types_map):
+	"""Split each popup route into Main Fabric + one row per cloth accessory."""
+	from copy import deepcopy
+
+	expanded = []
+	for qr in qty_rows:
+		base_key = qr.get("matrix_key") or qr.get("key")
+		route_types = _route_fabric_types(qr, cloth_item, fabric_types_map)
+		if not route_types:
+			qr["matrix_key"] = base_key
+			qr.setdefault("fabric_type", "")
+			expanded.append(qr)
+			continue
+		shares = split_program_weight(1, route_types)
+		if len(shares) == 1:
+			qr["matrix_key"] = base_key
+			qr["fabric_type"] = shares[0]["fabric_type"]
+			expanded.append(qr)
+			continue
+		for share in shares:
+			clone = deepcopy(qr)
+			fabric_type = share["fabric_type"]
+			clone["matrix_key"] = base_key
+			clone["key"] = f"{base_key}::{fabric_type}"
+			clone["fabric_type"] = fabric_type
+			expanded.append(clone)
+	qty_rows[:] = expanded
+
+
 def get_fabric_calculate_context(wo, source_process=None):
 	"""Fabric Calculate popup context for a Work Order doc; an unsaved doc excludes no Work Order."""
 	manual_knitting_process = _is_default_knitting_process(wo.process_name)
 	lot = _get_lot(wo)
+	fabric_types_map = get_program_fabric_types(lot)
 
 	rows = []
 	warnings = []
@@ -673,9 +747,19 @@ def get_fabric_calculate_context(wo, source_process=None):
 			# One stale IPD must not block the other fabrics' calculation.
 			warnings.append(str(e))
 			continue
+		_expand_qty_rows_by_fabric_type(qty_rows, fabric.cloth_item, fabric_types_map)
+		default_secondary_uom = _item_secondary_uom(treated_item)
+		for qr in qty_rows:
+			out_item = qr.get("output_item") or treated_item
+			qr["output_secondary_uom"] = (
+				default_secondary_uom if out_item == treated_item else _item_secondary_uom(out_item)
+			)
+			qr.setdefault("secondary_prefill", 0)
 		has_colour = _item_has_attribute(fabric.cloth_item, get_colour_attribute())
 		if step:
-			_add_planning_data(qty_rows, row_kind, lot, wo, fabric, ipd, step)
+			_add_planning_data(
+				qty_rows, row_kind, lot, wo, fabric, ipd, step, fabric_types_map=fabric_types_map
+			)
 			from essdee_yrp.fabric_source import (
 				fill_from_source_grns,
 				get_source_process_options,
@@ -707,7 +791,14 @@ def get_fabric_calculate_context(wo, source_process=None):
 					source_process=selected_source_step,
 				)
 				selected_source = _merge_source_context(selected_source, filled_source)
-				_apply_cloth_program_fill(qty_rows, row_kind, filled_source, lot, fabric.cloth_item)
+				_apply_cloth_program_fill(
+					qty_rows,
+					row_kind,
+					filled_source,
+					lot,
+					fabric.cloth_item,
+					fabric_types=fabric_types_map,
+				)
 				if dyeing_source:
 					_apply_dyeing_receivable_fill(qty_rows, dyeing_source, lot.name, fabric.cloth_item)
 				if filled_source.get("unmatched"):
@@ -752,6 +843,7 @@ def get_fabric_calculate_context(wo, source_process=None):
 				else [],
 				"cloth_item": fabric.cloth_item,
 				"treated_item": treated_item,
+				"secondary_uom": default_secondary_uom,
 				"production_detail": fabric.production_detail,
 				"kind": row_kind,
 				"manual_io": row_kind == "knitting" and manual_knitting_process,
@@ -813,7 +905,7 @@ def _merge_source_context(current, incoming):
 	return merged
 
 
-def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
+def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step, *, fabric_types_map=None):
 	"""Stamp program/plan/ordered/available/prefill onto each popup qty row.
 
 	Calculate prefills the full program like stitching prefills the full Lot
@@ -836,18 +928,39 @@ def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 			for r in lot.get("lot_fabric_programs") or []
 			if r.cloth_item == cloth
 		}
-		ordered = get_produced_by_reference(lot.name, wo.process_name, cloth, exclude_wo=wo.name)
+		ordered_by_type = get_produced_by_reference(
+			lot.name, wo.process_name, cloth, exclude_wo=wo.name, by_fabric_type=True
+		)
+		ordered_total = {}
+		for (ref, _ft), qty in ordered_by_type.items():
+			ordered_total[ref] = ordered_total.get(ref, 0) + flt(qty)
 		for qr in qty_rows:
 			dia = (qr.get("out_attrs") or {}).get(get_dia_attribute())
 			reference = qr.get("reference_item_variant") or ""
+			fabric_type = qr.get("fabric_type") or ""
 			row = program_rows.get((dia, reference))
 			if not row and not reference:
 				row = next(
 					(r for (row_dia, _ref), r in program_rows.items() if row_dia == dia),
 					None,
 				)
-			program = flt(row.weight) if row else 0
-			already = flt(ordered.get(reference))
+			total_program = flt(row.weight) if row else 0
+			route_types = _route_fabric_types(qr, cloth, fabric_types_map) if fabric_type else {}
+			if fabric_type and route_types:
+				shares = {
+					share["fabric_type"]: flt(share["weight"])
+					for share in split_program_weight(total_program, route_types)
+				}
+				program = flt(shares.get(fabric_type))
+				if (reference, fabric_type) in ordered_by_type:
+					already = flt(ordered_by_type[(reference, fabric_type)])
+				elif len(shares) == 1:
+					already = flt(ordered_total.get(reference))
+				else:
+					already = 0.0
+			else:
+				program = total_program
+				already = flt(ordered_total.get(reference))
 			balance = max(program - already, 0)
 			qr.update(
 				{
@@ -869,6 +982,7 @@ def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 	for qr in qty_rows:
 		alternative_key = (
 			qr.get("reference_item_variant") or "",
+			qr.get("fabric_type") or "",
 			frozenset((qr.get("out_attrs") or {}).items()),
 		)
 		alternative_counts[alternative_key] = alternative_counts.get(alternative_key, 0) + 1
@@ -878,6 +992,7 @@ def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 	for qr in qty_rows:
 		out_attrs = qr.get("out_attrs") or {}
 		reference = qr.get("reference_item_variant") or ""
+		fabric_type = qr.get("fabric_type") or ""
 		reference_filter = reference if reference_aware else None
 		if reference_filter not in planned_cache:
 			planned_cache[reference_filter] = get_step_planned(
@@ -889,17 +1004,43 @@ def _add_planning_data(qty_rows, kind, lot, wo, fabric, ipd, step):
 				cloth,
 				exclude_wo=wo.name,
 				reference_item_variant=reference_filter,
+				by_fabric_type=True,
 			)
 		planned = planned_cache[reference_filter]
 		ordered_out = ordered_cache[reference_filter]
 
 		out_key = (out_attrs.get(get_dia_attribute()) or "", out_attrs.get(get_colour_attribute()) or "")
-		plan = flt(planned.get(out_key))
-		already = flt(ordered_out.get((out_key[0] or None, out_key[1] or None)) or ordered_out.get(out_key))
+		total_plan = flt(planned.get(out_key))
+		route_types = _route_fabric_types(qr, cloth, fabric_types_map) if fabric_type else {}
+		if fabric_type and route_types:
+			shares = {
+				share["fabric_type"]: flt(share["weight"])
+				for share in split_program_weight(total_plan, route_types)
+			}
+			plan = flt(shares.get(fabric_type))
+			already = flt(
+				ordered_out.get((out_key[0] or None, out_key[1] or None, fabric_type))
+				or ordered_out.get((out_key[0], out_key[1], fabric_type))
+			)
+			if not already and len(shares) == 1:
+				already = flt(
+					ordered_out.get((out_key[0] or None, out_key[1] or None, ""))
+					or ordered_out.get((out_key[0], out_key[1], ""))
+				)
+		else:
+			plan = total_plan
+			already = flt(
+				sum(
+					qty
+					for (d, c, _ft), qty in ordered_out.items()
+					if (d or "") == out_key[0] and (c or "") == out_key[1]
+				)
+			)
 		is_alternative = (
 			alternative_counts.get(
 				(
 					reference,
+					fabric_type,
 					frozenset(out_attrs.items()),
 				),
 				0,
@@ -1043,9 +1184,18 @@ def _knitting_input_options(matrix, group, ipd, output_qty):
 def _hydrate_knitting_execution_defaults(qty_rows, wo):
 	"""Restore an untransacted Work Order's saved manual yarn/cloth contract."""
 	output_by_reference = {}
+	secondary_by_reference = {}
 	for row in wo.get("receivables") or []:
-		for reference, qty in get_reference_allocations(row, row.get("qty")).items():
-			output_by_reference[reference] = output_by_reference.get(reference, 0) + flt(qty)
+		fabric_type = row.get("fabric_type") or ""
+		total_qty = flt(row.get("qty"))
+		total_secondary = flt(row.get("secondary_qty"))
+		for reference, qty in get_reference_allocations(row, total_qty).items():
+			key = (reference, fabric_type)
+			output_by_reference[key] = output_by_reference.get(key, 0) + flt(qty)
+			if total_secondary and total_qty:
+				secondary_by_reference[key] = secondary_by_reference.get(key, 0) + flt(
+					total_secondary * flt(qty) / total_qty
+				)
 
 	input_by_reference_and_variant = {}
 	input_references = set()
@@ -1068,11 +1218,27 @@ def _hydrate_knitting_execution_defaults(qty_rows, wo):
 				input_by_reference_and_variant.get(key, 0) + flt(qty)
 			)
 
+	rows_per_reference = {}
+	for qty_row in qty_rows:
+		ref = qty_row.get("reference_item_variant")
+		if ref:
+			rows_per_reference[ref] = rows_per_reference.get(ref, 0) + 1
+
 	for qty_row in qty_rows:
 		reference = qty_row.get("reference_item_variant")
-		qty_row["is_saved"] = bool(reference and reference in output_by_reference)
-		if qty_row["is_saved"]:
-			qty_row["prefill"] = flt(output_by_reference[reference], 3)
+		fabric_type = qty_row.get("fabric_type") or ""
+		exact_key = (reference, fabric_type)
+		legacy_key = (reference, "")
+		if reference and exact_key in output_by_reference:
+			matched_key = exact_key
+		elif reference and legacy_key in output_by_reference and rows_per_reference.get(reference, 1) == 1:
+			matched_key = legacy_key
+		else:
+			matched_key = None
+		qty_row["is_saved"] = bool(matched_key)
+		if matched_key:
+			qty_row["prefill"] = flt(output_by_reference[matched_key], 3)
+			qty_row["secondary_prefill"] = flt(secondary_by_reference.get(matched_key), 3)
 		for option in qty_row.get("knitting_inputs") or []:
 			declared = set(_item_attribute_names(option["item"]))
 			attrs = frozenset(
@@ -1081,7 +1247,7 @@ def _hydrate_knitting_execution_defaults(qty_rows, wo):
 				if key in declared and value
 			)
 			saved_key = (reference, option["item"], attrs)
-			if reference in input_references:
+			if reference in input_references and rows_per_reference.get(reference, 1) == 1:
 				option["prefill"] = flt(input_by_reference_and_variant.get(saved_key), 3)
 			else:
 				option["prefill"] = flt(
@@ -1607,7 +1773,14 @@ def _source_variant(line):
 	key, matrix_key = line.get("key") or "", line.get("matrix_key") or ""
 	if matrix_key and key.startswith(f"{matrix_key}|"):
 		return key[len(matrix_key) + 1 :]
+	if "|" in key:
+		return key.rsplit("|", 1)[1]
 	return None
+
+
+def _base_matrix_key(line):
+	raw = line.get("matrix_key") or line.get("key") or ""
+	return str(raw).split("::", 1)[0].split("|", 1)[0]
 
 
 def _project_actual_dia(group, matrix, ipd, source_variant, out_combo):
@@ -1750,6 +1923,7 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 			# out_attrs are client-sent: accept only combos this IPD derives.
 			treated_item = (identity_row.get("process_item") if identity_row else None) or fabric.cloth_item
 			treated_uom = frappe.db.get_value("Item", treated_item, "stock_uom")
+			treated_secondary_uom = _item_secondary_uom(treated_item)
 			identity_rows = _identity_qty_rows(ipd, treated_item, identity_row)
 			allowed_by_key = {row["key"]: row for row in identity_rows}
 			allowed_by_attrs = {}
@@ -1758,9 +1932,15 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 			identity_bom_demands = []
 			for line in entry.get("entries") or []:
 				qty = flt(line.get("qty"))
+				if qty < 0:
+					frappe.throw(_("Receivable quantity cannot be negative."))
 				if qty <= 0:
 					continue
-				matrix_key = line.get("matrix_key") or line.get("key")
+				secondary_qty = flt(line.get("secondary_qty"))
+				if secondary_qty < 0:
+					frappe.throw(_("Secondary quantity cannot be negative."))
+				fabric_type = cstr(line.get("fabric_type") or "").strip() or None
+				matrix_key = _base_matrix_key(line)
 				out_attrs = dict(line.get("out_attrs") or {})
 				identity_qty_row = allowed_by_key.get(matrix_key)
 				if not identity_qty_row:
@@ -1773,7 +1953,12 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 						)
 					)
 				reference = identity_qty_row.get("reference_item_variant")
-				input_variant = _resolve_variant(treated_item, out_attrs)
+				source_variant = _source_variant(line) if source_process else None
+				if source_variant:
+					input_variant = source_variant
+					out_attrs = _variant_attrs(source_variant)
+				else:
+					input_variant = _resolve_variant(treated_item, out_attrs)
 				output_variant = input_variant
 				principal = {
 					"item_variant": input_variant,
@@ -1784,6 +1969,11 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					"is_calculated": 1,
 					"fabric_reference_variant": reference,
 				}
+				if fabric_type:
+					principal["fabric_type"] = fabric_type
+				if secondary_qty > 0 and treated_secondary_uom:
+					principal["secondary_qty"] = flt(secondary_qty, 3)
+					principal["secondary_uom"] = treated_secondary_uom
 				deliverables.append(principal)
 				recv_qty = flt(qty * recv_factor, 3)
 				receivable = {
@@ -1793,6 +1983,11 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					"pending_quantity": recv_qty,
 					"fabric_reference_variant": reference,
 				}
+				if fabric_type:
+					receivable["fabric_type"] = fabric_type
+				if secondary_qty > 0 and treated_secondary_uom:
+					receivable["secondary_qty"] = flt(secondary_qty, 3)
+					receivable["secondary_uom"] = treated_secondary_uom
 				receivables.append(receivable)
 				identity_bom_demands.append(
 					{
@@ -1838,7 +2033,11 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					)
 				continue
 			line_colour = _attribute_value(line.get("colour")) or colour
-			matrix_key = line.get("matrix_key") or line.get("key")
+			fabric_type = cstr(line.get("fabric_type") or "").strip() or None
+			secondary_qty = flt(line.get("secondary_qty"))
+			if secondary_qty < 0:
+				frappe.throw(_("Secondary quantity cannot be negative."))
+			matrix_key = _base_matrix_key(line)
 			matrix, group = _resolve_matrix_group(matrix_cache, matrix_key, ipd, wo.process_name)
 			if kind == "knitting" and has_colour:
 				if matrix.reference_item_variant:
@@ -1903,6 +2102,7 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 					matrix_key,
 					reference_item_variant,
 					line_colour,
+					*([fabric_type] if fabric_type else []),
 					*([source_variant] if source_variant else []),
 				)
 				parameters = _execution_parameters(execution_key, matrix_key)
@@ -1932,12 +2132,15 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 						inp.get("uom"),
 						reference_item_variant or "",
 						execution_key or "",
+						"",
 					)
 					aggregated.setdefault(
 						key,
 						{
 							"item": inp["item"],
 							"qty": 0.0,
+							"secondary_qty": 0.0,
+							"secondary_uom": None,
 							"additional_parameters": parameters,
 						},
 					)
@@ -1952,22 +2155,35 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 						variant = source_variant
 					else:
 						variant = _resolve_variant(input_item, inp.get("attrs") or {})
+					is_cloth_input = input_item == fabric.cloth_item and kind != "knitting"
+					input_fabric_type = (fabric_type or "") if is_cloth_input else ""
+					input_secondary_uom = _item_secondary_uom(input_item) if is_cloth_input else ""
 					key = (
 						variant,
 						inp.get("uom"),
 						reference_item_variant or "",
 						execution_key or "",
+						input_fabric_type,
 					)
 					aggregated.setdefault(
 						key,
-						{"item": input_item, "qty": 0.0, "additional_parameters": parameters},
+						{
+							"item": input_item,
+							"qty": 0.0,
+							"secondary_qty": 0.0,
+							"secondary_uom": input_secondary_uom or None,
+							"additional_parameters": parameters,
+						},
 					)
 					aggregated[key]["qty"] += inp_qty
+					if is_cloth_input and secondary_qty > 0 and input_secondary_uom:
+						aggregated[key]["secondary_qty"] += secondary_qty
 
 			# The receivable is the STEP's output item (a mid-chain conversion —
 			# grey yarn -> dyed yarn — produces the dyed yarn, NOT the Lot's cloth).
 			# For knitting/dyeing/compacting matrices output_item IS the cloth item.
 			recv_qty = flt(qty * recv_factor, 3)
+			recv_secondary_uom = _item_secondary_uom(recv_item)
 			receivable = {
 				"item_variant": _resolve_variant(recv_item, out_attrs),
 				"qty": recv_qty,
@@ -1975,6 +2191,11 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 				"pending_quantity": recv_qty,
 				"fabric_reference_variant": reference_item_variant,
 			}
+			if fabric_type:
+				receivable["fabric_type"] = fabric_type
+			if secondary_qty > 0 and recv_secondary_uom:
+				receivable["secondary_qty"] = flt(secondary_qty, 3)
+				receivable["secondary_uom"] = recv_secondary_uom
 			if parameters:
 				receivable["additional_parameters"] = parameters
 			fabric_receivables.append(receivable)
@@ -1993,7 +2214,13 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 		):
 			next(iter(aggregated.values()))["qty"] = yarn_override
 
-		for (variant, uom, reference_item_variant, _execution_key_value), data in aggregated.items():
+		for (
+			variant,
+			uom,
+			reference_item_variant,
+			_execution_key_value,
+			input_fabric_type,
+		), data in aggregated.items():
 			qty = flt(data["qty"], 3)
 			principal = {
 				"item_variant": variant,
@@ -2004,6 +2231,11 @@ def calculate_fabric_deliverables(work_order, rows, modified=None, source_proces
 				"is_calculated": 1,
 				"fabric_reference_variant": reference_item_variant or None,
 			}
+			if input_fabric_type:
+				principal["fabric_type"] = input_fabric_type
+			if flt(data.get("secondary_qty")) > 0 and data.get("secondary_uom"):
+				principal["secondary_qty"] = flt(data["secondary_qty"], 3)
+				principal["secondary_uom"] = data["secondary_uom"]
 			if data.get("additional_parameters"):
 				principal["additional_parameters"] = data["additional_parameters"]
 			deliverables.append(principal)

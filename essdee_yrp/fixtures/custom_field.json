@@ -19536,5 +19536,61 @@
   "options": "SD YRP Lot Transfer",
   "print_hide": 1,
   "read_only": 1
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Work Order Deliverables",
+  "fieldname": "fabric_type",
+  "fieldtype": "Data",
+  "hidden": 1,
+  "insert_after": "fabric_reference_allocations",
+  "label": "Fabric Type",
+  "module": "Essdee YRP",
+  "name": "YRP Work Order Deliverables-fabric_type",
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Work Order Receivables",
+  "fieldname": "fabric_type",
+  "fieldtype": "Data",
+  "hidden": 1,
+  "insert_after": "fabric_reference_allocations",
+  "label": "Fabric Type",
+  "module": "Essdee YRP",
+  "name": "YRP Work Order Receivables-fabric_type",
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Delivery Challan Item",
+  "fieldname": "fabric_type",
+  "fieldtype": "Data",
+  "hidden": 1,
+  "insert_after": "ref_docname",
+  "label": "Fabric Type",
+  "module": "Essdee YRP",
+  "name": "YRP Delivery Challan Item-fabric_type",
+  "print_hide": 1,
+  "read_only": 1
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "YRP Goods Received Note Item",
+  "fieldname": "fabric_type",
+  "fieldtype": "Data",
+  "hidden": 1,
+  "insert_after": "ref_docname",
+  "label": "Fabric Type",
+  "module": "Essdee YRP",
+  "name": "YRP Goods Received Note Item-fabric_type",
+  "print_hide": 1,
+  "read_only": 1
  }
 ]

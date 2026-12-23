@@ -121,11 +121,13 @@ def sync_exact_source_contract(doc):
 	]
 	if not rows:
 		return
+	has_fabric_type = frappe.db.has_column("YRP Work Order Deliverables", "fabric_type")
+	ft_select = ", IFNULL(fabric_type, '') AS fabric_type" if has_fabric_type else ", '' AS fabric_type"
 	targets = {
 		row.name: row
 		for row in frappe.db.sql(
-			"""
-			SELECT name, additional_parameters
+			f"""
+			SELECT name, additional_parameters{ft_select}
 			FROM `tabYRP Work Order Deliverables`
 			WHERE parent = %(work_order)s
 				AND name IN %(names)s
@@ -142,6 +144,10 @@ def sync_exact_source_contract(doc):
 		target = targets.get(row.ref_docname)
 		if target:
 			row.additional_parameters = target.get("additional_parameters")
+			if target.get("fabric_type") and hasattr(row, "set"):
+				row.set("fabric_type", target.get("fabric_type"))
+			elif target.get("fabric_type"):
+				row["fabric_type"] = target.get("fabric_type")
 
 
 def requires_exact_source_lifecycle(doc):

@@ -57,6 +57,7 @@ def normalize_item_matrix_row_indexes(rows, *, extra_group_fields=()):
 			# fills every row from the header default.
 			row.get("warehouse") or "",
 			row.get("received_type") or "",
+			row.get("fabric_type") or "",
 			tuple((fieldname, row.get(fieldname)) for fieldname in extra_group_fields),
 		)
 		if key not in logical_indexes:

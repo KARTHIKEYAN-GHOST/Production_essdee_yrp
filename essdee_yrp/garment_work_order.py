@@ -22,7 +22,9 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_ipd_settings.sd_yrp_ipd_settings impor
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot.sd_yrp_lot import get_panel_colour_combination
 from essdee_yrp.fabric_requirement import (
 	calculate_accessory,
+	calculate_cloth,
 	get_cloth_combination,
+	get_fabric_type,
 	get_stich_details,
 	get_stitching_combination,
 )
@@ -508,16 +510,99 @@ def _cutting_inputs(ipd, process_name, demands):
 		[{"item_variant": row["item_variant"], "qty": row["qty"]} for row in demands],
 		process_names=[process_name],
 	)
-	return [
-		{
-			"item_variant": row["item_variant"],
-			"qty": flt(row["required_qty"], 3),
-			"uom": row.get("uom"),
-			"set_combination": "{}",
-		}
-		for row in calculated
-		if flt(row.get("required_qty")) > 0
-	]
+	cloth_splits = _cutting_cloth_fabric_type_splits(ipd, demands)
+	main_label = get_fabric_type("cloth")
+	rows = []
+	for row in calculated:
+		required_qty = flt(row.get("required_qty"), 3)
+		if required_qty <= 0:
+			continue
+		variant = row["item_variant"]
+		splits = cloth_splits.get(variant)
+		if not splits:
+			rows.append(
+				{
+					"item_variant": variant,
+					"qty": required_qty,
+					"uom": row.get("uom"),
+					"set_combination": "{}",
+				}
+			)
+			continue
+		ordered_types = sorted(splits.items(), key=lambda item: (item[0] != main_label, item[0]))
+		total_weight = sum(flt(w) for _ft, w in ordered_types)
+		if len(ordered_types) == 1 or total_weight <= 0:
+			rows.append(
+				{
+					"item_variant": variant,
+					"qty": required_qty,
+					"uom": row.get("uom"),
+					"set_combination": "{}",
+					"fabric_type": ordered_types[0][0],
+				}
+			)
+			continue
+		remaining = required_qty
+		for idx, (fabric_type, weight) in enumerate(ordered_types):
+			if idx == len(ordered_types) - 1:
+				share = flt(remaining, 3)
+			else:
+				share = flt(required_qty * flt(weight) / total_weight, 3)
+				remaining = flt(remaining - share, 3)
+			if share <= 0:
+				continue
+			rows.append(
+				{
+					"item_variant": variant,
+					"qty": share,
+					"uom": row.get("uom"),
+					"set_combination": "{}",
+					"fabric_type": fabric_type,
+				}
+			)
+	return rows
+
+
+def _cutting_cloth_fabric_type_splits(ipd, demands):
+	"""Return {cloth_variant: {fabric_type: weight}} for Cutting deliverables."""
+	if not (ipd.get("cutting_items_json") and ipd.get("cloth_detail")):
+		return {}
+	if not all(demand.get("attrs") for demand in demands):
+		return {}
+	cloth_items = {row.name1: row.cloth for row in ipd.get("cloth_detail") or [] if row.name1 and row.cloth}
+	if not cloth_items:
+		return {}
+	try:
+		cloth_combination = get_cloth_combination(ipd)
+		stitching_combination = get_stitching_combination(ipd)
+	except Exception:
+		return {}
+	splits = {}
+	for demand in demands:
+		attrs = {key: value for key, value in demand["attrs"].items() if key != ipd.dependent_attribute}
+		qty = flt(demand.get("qty"))
+		if qty <= 0:
+			continue
+		try:
+			cloth_rows = calculate_cloth(ipd, attrs, qty, cloth_combination, stitching_combination)
+			accessory_rows = calculate_accessory(ipd, cloth_combination, stitching_combination, attrs, qty)
+		except Exception:
+			return {}
+		for req in (*cloth_rows, *accessory_rows):
+			cloth_item = cloth_items.get(req.get("cloth_type"))
+			if not cloth_item or flt(req.get("quantity")) <= 0:
+				continue
+			variant = get_or_create_variant(
+				cloth_item,
+				{
+					ipd.packing_attribute: _attribute_value(req["colour"]),
+					get_dia_attribute(): _attribute_value(req["dia"]),
+				},
+			)
+			fabric_type = get_fabric_type(req.get("requirement_type"), req.get("accessory_name"))
+			by_type = splits.setdefault(variant, {})
+			by_type[fabric_type] = by_type.get(fabric_type, 0.0) + flt(req["quantity"])
+	return splits
 
 
 def _cutting_accessory_outputs(ipd, demands, precision=3):
@@ -561,16 +646,18 @@ def _cutting_accessory_outputs(ipd, demands, precision=3):
 					"table_index": demand["table_index"],
 					"row_index": demand["row_index"],
 					"is_accessory": 1,
+					"fabric_type": get_fabric_type("accessory", requirement.get("accessory_name")),
 				}
 			)
 	return rows
 
 
 def _stitching_cloth_accessory_deliverables(ipd, demands):
-	"""Return one cloth accessory row per variant, like Production API's Stitching calculation."""
+	"""Return one cloth accessory row per (variant, fabric_type), like Production API's Stitching calculation."""
 	totals = {}
 	for row in _cutting_accessory_outputs(ipd, demands, precision=None):
-		total = totals.setdefault(row["item_variant"], {**row, "qty": 0})
+		key = (row["item_variant"], row.get("fabric_type") or "")
+		total = totals.setdefault(key, {**row, "qty": 0})
 		total["qty"] += flt(row["qty"])
 	return [{**row, "qty": flt(row["qty"], 3)} for row in totals.values()]
 
@@ -744,6 +831,7 @@ def _aggregate_rows(rows):
 			row.get("uom"),
 			row.get("table_index"),
 			cstr(row.get("row_index")),
+			row.get("fabric_type") or "",
 		)
 		if key not in aggregated:
 			aggregated[key] = {
