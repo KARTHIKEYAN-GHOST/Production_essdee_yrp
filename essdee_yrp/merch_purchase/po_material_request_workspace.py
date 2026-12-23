@@ -5,7 +5,7 @@ from frappe.utils import cint, nowdate
 from essdee_yrp.web_common import assert_expected_modified, parse_mapping, permission_flags
 
 DOCTYPE = "SD YRP PO Material Request"
-PERMISSIONS = ("read", "write", "create", "submit", "cancel", "delete")
+PERMISSIONS = ("read", "write", "create", "submit", "cancel", "amend", "delete")
 
 
 def _request_values(values):
@@ -49,6 +49,29 @@ def _program(doc):
 	}
 
 
+def _purchase_orders_by_request(names):
+	names = [name for name in dict.fromkeys(names or []) if name]
+	grouped = {name: [] for name in names}
+	if not names:
+		return grouped
+	rows = frappe.get_all(
+		"Purchase Order",
+		filters={"po_material_request": ["in", names]},
+		fields=["name", "po_material_request", "docstatus", "status", "transaction_date"],
+		order_by="creation desc, name desc",
+	)
+	for row in rows:
+		grouped[row.po_material_request].append(
+			{
+				"name": row.name,
+				"docstatus": cint(row.docstatus),
+				"status": row.status,
+				"transaction_date": row.transaction_date,
+			}
+		)
+	return grouped
+
+
 def _workspace(doc):
 	return {
 		"record": {
@@ -56,6 +79,7 @@ def _workspace(doc):
 			for key in ("name", "posting_date", "supplier", "docstatus", "modified", "owner", "amended_from")
 		},
 		**_program(doc),
+		"purchase_orders": _purchase_orders_by_request([doc.name]).get(doc.name, []) if doc.name else [],
 		"permissions": permission_flags(DOCTYPE, PERMISSIONS, doc),
 	}
 
@@ -68,6 +92,16 @@ def _check_preview_permission():
 @frappe.whitelist()
 def get_po_material_request_list_capabilities():
 	return permission_flags(DOCTYPE, ("read", "create"))
+
+
+@frappe.whitelist()
+def get_po_material_request_purchase_orders(names):
+	frappe.has_permission(DOCTYPE, ptype="read", throw=True)
+	if isinstance(names, str):
+		names = frappe.parse_json(names)
+	if not isinstance(names, (list, tuple)):
+		frappe.throw(_("PO Material Request names must be a list."))
+	return _purchase_orders_by_request([str(name) for name in names if name])
 
 
 @frappe.whitelist()
@@ -136,6 +170,18 @@ def cancel_po_material_request(name, expected_modified):
 		frappe.throw(_("Only Submitted PO Material Requests can be cancelled."), frappe.PermissionError)
 	doc.cancel()
 	return _workspace(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def amend_po_material_request(name, expected_modified):
+	doc = _load_locked(name, "amend", expected_modified)
+	if doc.docstatus != 2:
+		frappe.throw(_("Only Cancelled PO Material Requests can be amended."), frappe.PermissionError)
+	amended = frappe.copy_doc(doc)
+	amended.docstatus = 0
+	amended.amended_from = doc.name
+	amended.insert()
+	return _workspace(amended)
 
 
 @frappe.whitelist(methods=["POST"])
