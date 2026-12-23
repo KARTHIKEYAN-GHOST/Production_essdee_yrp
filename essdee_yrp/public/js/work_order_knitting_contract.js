@@ -16,6 +16,10 @@ function contractFieldname(rowIndex, listIndex, itemIndex) {
 	return `contract_${rowIndex}_${listIndex}_${itemIndex}`
 }
 
+function secondaryFieldname(rowIndex, itemIndex) {
+	return `contract_sec_${rowIndex}_${itemIndex}`
+}
+
 function pickFieldname(rowIndex, itemIndex) {
 	return `contract_pick_${rowIndex}_${itemIndex}`
 }
@@ -41,18 +45,29 @@ function deliverableFields(row, rowIndex) {
 
 function receivableFields(row, rowIndex) {
 	const deliverables = row.manualEntry.manualDeliverables
-	return fabricSortedReceivables(row).map((item, itemIndex) => {
+	return fabricSortedReceivables(row).flatMap((item, itemIndex) => {
 		const picks = deliverables
 			.map((deliverable, deliverableIndex) => (fabricDeliverableReceivables(row, deliverable).includes(item) ? `doc.${pickFieldname(rowIndex, deliverableIndex)}` : null))
 			.filter(Boolean)
-		return {
+		const dependsOn = `eval:${picks.join(" || ") || "0"}`
+		const fields = [{
 			fieldtype: "Float",
 			fieldname: contractFieldname(rowIndex, 1, itemIndex),
 			label: contractItemLabel(item),
 			description: fabricContractItemText(item).subtitle,
 			default: item.qty,
-			depends_on: `eval:${picks.join(" || ") || "0"}`,
+			depends_on: dependsOn,
+		}]
+		if (item.secondary_uom) {
+			fields.push({
+				fieldtype: "Float",
+				fieldname: secondaryFieldname(rowIndex, itemIndex),
+				label: `${fabricContractItemText(item).title} (${item.secondary_uom})`,
+				default: item.secondary_qty || undefined,
+				depends_on: dependsOn,
+			})
 		}
+		return fields
 	})
 }
 
@@ -78,6 +93,9 @@ function applyContractValues(rows, values) {
 		contractLists(row).forEach((list, listIndex) => {
 			list.items.forEach((item, itemIndex) => {
 				item.qty = Number(values[contractFieldname(rowIndex, listIndex, itemIndex)] || 0)
+				if (listIndex === 1 && item.secondary_uom) {
+					item.secondary_qty = Number(values[secondaryFieldname(rowIndex, itemIndex)] || 0) || null
+				}
 			})
 		})
 	})

@@ -5,6 +5,7 @@
 			<table class="fabric-matrix__table">
 				<thead>
 					<tr>
+						<th v-if="matrix.hasFabricType" class="fabric-matrix__type" scope="col">Fabric Type</th>
 						<th class="fabric-matrix__dia" scope="col">
 							<label class="fabric-matrix__tick"><input type="checkbox" :checked="allSelected" aria-label="Select all Dia and colours" @change="setMatrixAllSelected(matrix, $event.target.checked, quantities)" />Dia</label>
 						</th>
@@ -16,32 +17,47 @@
 				</thead>
 				<tbody @keydown="moveFocus">
 					<tr v-for="(matrixRow, rowIndex) in matrix.rows" :key="matrixRow.key" :class="{ 'fabric-matrix__off': !matrixRow.selected }">
+						<th v-if="matrix.hasFabricType" class="fabric-matrix__type" scope="row">{{ matrixRow.fabricType || "—" }}</th>
 						<th class="fabric-matrix__dia" scope="row">
-							<label class="fabric-matrix__tick"><input type="checkbox" :checked="matrixRow.selected" :aria-label="`Use ${matrixRow.label}`" @change="setMatrixRowSelected(matrix, matrixRow.key, $event.target.checked, quantities)" /><span class="fabric-matrix__dia-name">{{ matrixRow.label }}</span></label>
+							<label class="fabric-matrix__tick"><input type="checkbox" :checked="matrixRow.selected" :aria-label="`Use ${matrixRow.fabricType ? `${matrixRow.fabricType} ` : ''}${matrixRow.label}`" @change="setMatrixRowSelected(matrix, matrixRow.key, $event.target.checked, quantities)" /><span class="fabric-matrix__dia-name">{{ matrixRow.label }}</span></label>
 							<small v-if="matrixRow.available > 0" class="fabric-matrix__avail">Avail {{ display(matrixRow.available) }}</small>
 						</th>
 						<td v-for="(column, columnIndex) in matrix.columns" :key="column.key" :class="cellClass(matrixRow, column)">
-							<input
-								v-if="matrixCellIndex(matrix, matrixRow.key, column.key) !== undefined"
-								type="text"
-								inputmode="decimal"
-								placeholder="0"
-								:value="cellText(matrixRow, column)"
-								:disabled="!isMatrixCellEnabled(matrix, matrixRow.key, column.key)"
-								:aria-label="`${column.label}, ${matrixRow.label}, Quantity`"
-								:data-row="rowIndex"
-								:data-column="columnIndex"
-								@focus="$event.target.select()"
-								@input="typeCell(matrixRow, column, $event.target.value)"
-								@blur="drafts[matrixCellIndex(matrix, matrixRow.key, column.key)] = undefined"
-							/>
+							<template v-if="matrixCellIndex(matrix, matrixRow.key, column.key) !== undefined">
+								<input
+									type="text"
+									inputmode="decimal"
+									placeholder="0"
+									:value="cellText(matrixRow, column)"
+									:disabled="!isMatrixCellEnabled(matrix, matrixRow.key, column.key)"
+									:aria-label="`${matrixRow.fabricType ? `${matrixRow.fabricType}, ` : ''}${column.label}, ${matrixRow.label}, Quantity`"
+									:data-row="rowIndex"
+									:data-column="columnIndex"
+									@focus="$event.target.select()"
+									@input="typeCell(matrixRow, column, $event.target.value)"
+									@blur="drafts[matrixCellIndex(matrix, matrixRow.key, column.key)] = undefined"
+								/>
+								<input
+									v-if="cellSecondaryUom(matrixRow, column)"
+									type="text"
+									inputmode="decimal"
+									class="fabric-matrix__secondary-input"
+									:placeholder="cellSecondaryUom(matrixRow, column)"
+									:value="secondaryCellText(matrixRow, column)"
+									:disabled="!isMatrixCellEnabled(matrix, matrixRow.key, column.key)"
+									:aria-label="`${matrixRow.fabricType ? `${matrixRow.fabricType}, ` : ''}${column.label}, ${matrixRow.label}, ${cellSecondaryUom(matrixRow, column)}`"
+									@focus="$event.target.select()"
+									@input="typeSecondaryCell(matrixRow, column, $event.target.value)"
+									@blur="secondaryDrafts[matrixCellIndex(matrix, matrixRow.key, column.key)] = undefined"
+								/>
+							</template>
 						</td>
 						<td class="fabric-matrix__total">{{ display(totals.rows[matrixRow.key]) }}</td>
 					</tr>
 				</tbody>
 				<tfoot>
 					<tr>
-						<th class="fabric-matrix__dia" scope="row">Total</th>
+						<th class="fabric-matrix__dia" :colspan="matrix.hasFabricType ? 2 : 1" scope="row">Total</th>
 						<td v-for="column in matrix.columns" :key="column.key">{{ display(totals.columns[column.key]) }}</td>
 						<td class="fabric-matrix__grand">{{ display(totals.grand) }}</td>
 					</tr>
@@ -54,7 +70,7 @@
 <script setup>
 import { computed, reactive } from "vue"
 
-import { fabricMatrixQuantities } from "./fabricCalculate.js"
+import { fabricMatrixQuantities, fabricMatrixSecondaryQuantities } from "./fabricCalculate.js"
 import {
 	isMatrixAllSelected, isMatrixCellEnabled, matrixCellIndex, matrixTotals, moveMatrixFocus,
 	setMatrixAllSelected, setMatrixColumnSelected, setMatrixRowSelected,
@@ -66,7 +82,9 @@ const props = defineProps({
 	showTitle: { type: Boolean, default: false },
 })
 const drafts = reactive({})
+const secondaryDrafts = reactive({})
 const quantities = computed(() => fabricMatrixQuantities(props.row))
+const secondaryQuantities = computed(() => fabricMatrixSecondaryQuantities(props.row))
 const totals = computed(() => matrixTotals(props.matrix, quantities.value))
 const allSelected = computed(() => isMatrixAllSelected(props.matrix))
 
@@ -81,6 +99,18 @@ function cellText(matrixRow, column) {
 	return qty ? String(qty) : ""
 }
 
+function cellSecondaryUom(matrixRow, column) {
+	const index = matrixCellIndex(props.matrix, matrixRow.key, column.key)
+	return props.row.entries?.[index]?.secondary_uom || props.row.secondary_uom || ""
+}
+
+function secondaryCellText(matrixRow, column) {
+	const index = matrixCellIndex(props.matrix, matrixRow.key, column.key)
+	if (secondaryDrafts[index] !== undefined) return secondaryDrafts[index]
+	const qty = secondaryQuantities.value.get(index)
+	return qty ? String(qty) : ""
+}
+
 function cellClass(matrixRow, column) {
 	if (matrixCellIndex(props.matrix, matrixRow.key, column.key) === undefined) return "fabric-matrix__cell fabric-matrix__cell--na"
 	return isMatrixCellEnabled(props.matrix, matrixRow.key, column.key) ? "fabric-matrix__cell" : "fabric-matrix__cell fabric-matrix__cell--off"
@@ -91,6 +121,13 @@ function typeCell(matrixRow, column, text) {
 	drafts[index] = text
 	const qty = parseFloat(text)
 	quantities.value.set(index, Number.isNaN(qty) || qty < 0 ? 0 : qty)
+}
+
+function typeSecondaryCell(matrixRow, column, text) {
+	const index = matrixCellIndex(props.matrix, matrixRow.key, column.key)
+	secondaryDrafts[index] = text
+	const qty = parseFloat(text)
+	secondaryQuantities.value.set(index, Number.isNaN(qty) || qty < 0 ? 0 : qty)
 }
 
 function isCaretAtEdge(input, key) {
@@ -122,6 +159,7 @@ function moveFocus(event) {
 .fabric-matrix__table th, .fabric-matrix__table td { padding: 0; border-right: 1px solid var(--erp-border); border-bottom: 1px solid var(--erp-border); background: var(--erp-surface); }
 .fabric-matrix__table tr > :last-child { border-right: 0; }
 .fabric-matrix__table thead th { position: sticky; top: 0; z-index: 2; padding: 8px 10px; background: var(--erp-surface-muted); color: var(--erp-text-secondary); font-weight: 600; text-align: right; white-space: nowrap; border-bottom-color: var(--erp-border-strong); }
+.fabric-matrix__table .fabric-matrix__type { min-width: 112px; padding: 6px 10px; background: var(--erp-surface-muted); color: var(--erp-text-secondary); font-weight: 600; text-align: left; white-space: nowrap; }
 .fabric-matrix__table .fabric-matrix__dia { position: sticky; left: 0; z-index: 1; min-width: 104px; padding: 6px 10px; background: var(--erp-surface-muted); text-align: left; border-right-color: var(--erp-border-strong); }
 .fabric-matrix__table thead .fabric-matrix__dia, .fabric-matrix__table tfoot .fabric-matrix__dia { z-index: 3; }
 .fabric-matrix__tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -130,6 +168,7 @@ function moveFocus(event) {
 .fabric-matrix__avail { display: block; margin: 1px 0 0 19px; color: var(--erp-text-muted); font-size: var(--erp-font-size-min); white-space: nowrap; }
 .fabric-matrix__cell { min-width: 92px; }
 .fabric-matrix__cell input { width: 100%; padding: 9px 10px; border: 0; outline: 0; background: transparent; color: var(--erp-text); font: inherit; text-align: right; }
+.fabric-matrix__cell .fabric-matrix__secondary-input { padding: 3px 10px 6px; border-top: 1px dashed var(--erp-border); font-size: var(--erp-font-size-min); color: var(--erp-text-secondary); }
 .fabric-matrix__cell input::placeholder { color: var(--erp-text-muted); opacity: 0.6; }
 .fabric-matrix__cell:hover { background: var(--erp-surface-hover); }
 .fabric-matrix__cell:focus-within { box-shadow: inset 0 0 0 2px var(--erp-accent); }

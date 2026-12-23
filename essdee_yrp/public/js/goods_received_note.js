@@ -104,6 +104,7 @@ essdee_yrp.compact_physical_grn_groups = function (groups) {
 			const values = entry.values || {};
 			const identity = JSON.stringify({
 				name: entry.name,
+				fabric_type: entry.fabric_type || "",
 				attributes: entry.attributes || {},
 				dimensions: entry.dimensions || {},
 				set_combination: entry.set_combination || {},
@@ -227,7 +228,8 @@ essdee_yrp.actual_dia_sources = function (groups) {
 				const reference = detail.ref_docname || entry.ref_docname;
 				if (!reference || sources.has(reference)) continue;
 				const attrs = Object.values(entry.attributes || {}).filter(Boolean).join(" · ");
-				const label = `${++sequence}. ${entry.name}${attrs ? ` · ${attrs}` : ""}`;
+				const typePart = entry.fabric_type ? ` · ${entry.fabric_type}` : "";
+				const label = `${++sequence}. ${entry.name}${typePart}${attrs ? ` · ${attrs}` : ""}`;
 				sources.set(reference, { group, entry, valueKey, reference, label });
 			}
 		}

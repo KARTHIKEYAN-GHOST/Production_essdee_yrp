@@ -15,6 +15,7 @@
 				<table class="erp-data-table work-order-item-matrix__table">
 					<thead>
 						<tr v-if="mode === 'items' && !hasPrimaryBreakdown(section.group)">
+							<th v-if="hasFabricType(section)">Fabric Type</th>
 							<th v-for="attribute in identityAttributes(section.group)" :key="attribute">{{ attribute }}</th>
 							<th class="erp-number">Quantity</th>
 							<th class="erp-number matrix-pending-heading">Pending</th>
@@ -25,6 +26,7 @@
 							<th v-if="hasComments(section)">Comments</th>
 						</tr>
 						<tr v-else-if="mode === 'items'">
+							<th v-if="hasFabricType(section)">Fabric Type</th>
 							<th v-for="attribute in identityAttributes(section.group)" :key="attribute">{{ attribute }}</th>
 							<th>Details</th>
 							<th v-for="value in primaryValues(section.group)" :key="value" class="erp-number">{{ value }}</th>
@@ -32,6 +34,7 @@
 							<th v-if="hasComments(section)">Comments</th>
 						</tr>
 						<tr v-else>
+							<th v-if="hasFabricType(section)">Fabric Type</th>
 							<th v-for="attribute in identityAttributes(section.group)" :key="attribute">{{ attribute }}</th>
 							<th>Details</th>
 							<th v-for="value in primaryValues(section.group)" :key="value" class="erp-number">{{ value === "default" ? "Qty" : value }}</th>
@@ -40,6 +43,7 @@
 					</thead>
 					<tbody v-if="mode === 'items' && !hasPrimaryBreakdown(section.group)">
 						<tr v-for="(item, itemIndex) in section.items" :key="`${section.key}-${itemIndex}`">
+							<td v-if="hasFabricType(section)">{{ item.fabric_type || "—" }}</td>
 							<td v-for="attribute in identityAttributes(section.group)" :key="attribute">
 								{{ attributeValue(item, attribute) }}
 							</td>
@@ -55,7 +59,7 @@
 					<tbody v-else-if="mode === 'items'">
 						<template v-for="(item, itemIndex) in section.items" :key="`${section.key}-${itemIndex}`">
 							<tr v-for="(stage, stageIndex) in itemStages(item, section.group)" :key="stage.key" :class="`matrix-stage matrix-stage--${stage.key}`">
-								<template v-if="stageIndex === 0"><td v-for="attribute in identityAttributes(section.group)" :key="attribute" :rowspan="itemStages(item, section.group).length">{{ attributeValue(item, attribute) }}</td></template>
+								<template v-if="stageIndex === 0"><td v-if="hasFabricType(section)" :rowspan="itemStages(item, section.group).length">{{ item.fabric_type || "—" }}</td><td v-for="attribute in identityAttributes(section.group)" :key="attribute" :rowspan="itemStages(item, section.group).length">{{ attributeValue(item, attribute) }}</td></template>
 								<td class="matrix-stage-label"><span>{{ stage.label }}</span></td>
 								<td v-for="value in primaryValues(section.group)" :key="value" class="erp-number">{{ stageValue(stage, value) }}</td>
 								<td class="erp-number matrix-total">{{ stageTotal(stage) }}</td>
@@ -67,6 +71,7 @@
 						<template v-for="(item, itemIndex) in section.items" :key="`${section.key}-${itemIndex}`">
 							<tr v-for="(stage, stageIndex) in stageRows(item, section.group)" :key="stage.key" :class="`matrix-stage matrix-stage--${stage.key}`">
 								<template v-if="stageIndex === 0">
+									<td v-if="hasFabricType(section)" :rowspan="stageRows(item, section.group).length">{{ item.fabric_type || "—" }}</td>
 									<td v-for="attribute in identityAttributes(section.group)" :key="attribute" :rowspan="stageRows(item, section.group).length">
 										{{ attributeValue(item, attribute) }}
 									</td>
@@ -79,7 +84,7 @@
 					</tbody>
 					<tfoot v-if="section.items.length > 1 && mode === 'items' && !hasPrimaryBreakdown(section.group)" class="work-order-item-matrix__footer">
 						<tr>
-							<th v-if="identityAttributes(section.group).length" :colspan="identityAttributes(section.group).length">Total</th>
+							<th v-if="identityColumnCount(section)" :colspan="identityColumnCount(section)">Total</th>
 							<td class="erp-number">{{ quantity(sectionTotal(section, "planned")?.total) }}</td>
 							<td class="erp-number matrix-pending">{{ pendingQuantity(sectionTotal(section, "pending")?.total) }}</td>
 							<td v-if="hasSecondary(section.group)" class="erp-number">{{ quantity(sectionTotal(section, "secondary_qty")?.total) }}</td>
@@ -91,8 +96,8 @@
 					</tfoot>
 					<tfoot v-else-if="section.items.length > 1" class="work-order-item-matrix__footer">
 						<tr v-for="(stage, stageIndex) in sectionTotals.get(section.key)" :key="stage.key" :class="`matrix-stage matrix-stage--${stage.key}`">
-							<th v-if="stageIndex === 0 && identityAttributes(section.group).length" :colspan="identityAttributes(section.group).length" :rowspan="sectionTotals.get(section.key).length">Total</th>
-							<td class="matrix-stage-label"><span>{{ identityAttributes(section.group).length ? stage.label : `Total ${stage.label}` }}</span></td>
+							<th v-if="stageIndex === 0 && identityColumnCount(section)" :colspan="identityColumnCount(section)" :rowspan="sectionTotals.get(section.key).length">Total</th>
+							<td class="matrix-stage-label"><span>{{ identityColumnCount(section) ? stage.label : `Total ${stage.label}` }}</span></td>
 							<td v-for="value in primaryValues(section.group)" :key="value" class="erp-number">{{ stageValue(stage, value) }}</td>
 							<td class="erp-number matrix-total">{{ stageTotal(stage) }}</td>
 							<td v-if="stageIndex === 0 && hasComments(section)" :rowspan="sectionTotals.get(section.key).length" />
@@ -167,6 +172,8 @@ function secondaryText(item) {
 function hasTotalCost(group) { return hasValueField(group, "total_cost") }
 function hasProcessCost(group) { return (group.items || []).some((item) => Boolean(item.process_cost)) }
 function hasComments(section) { return props.mode === "items" && section.items.some((item) => String(item.comments || "").trim()) }
+function hasFabricType(section) { return (section.items || []).some((item) => Boolean(item.fabric_type)) }
+function identityColumnCount(section) { return identityAttributes(section.group).length + (hasFabricType(section) ? 1 : 0) }
 
 function identityAttributes(group) {
 	const values = [...(group.attributes || [])]

@@ -29,14 +29,18 @@ function cellPosition(qtyRow, attributes) {
 	const colour = qtyRow.out_attrs?.[attributes.colour]
 	if (!dia || !colour || (qtyRow.knitting_inputs || []).length) return null
 	const planned = qtyRow.target_attrs?.[attributes.dia] || dia
-	return { dia, planned, colour, substitute: planned !== dia }
+	const fabricType = qtyRow.fabric_type || ""
+	return { dia, planned, colour, fabricType, substitute: planned !== dia }
 }
 
 function matrixRow(position) {
-	const { dia, planned, substitute } = position
+	const { dia, planned, fabricType, substitute } = position
+	const baseKey = substitute ? `${dia}|${planned}` : dia
+	const baseLabel = substitute ? `${diaShortName(dia)} → ${planned}` : dia
 	return {
-		key: substitute ? `${dia}|${planned}` : dia,
-		label: substitute ? `${diaShortName(dia)} → ${planned}` : dia,
+		key: fabricType ? `${fabricType}::${baseKey}` : baseKey,
+		label: baseLabel,
+		fabricType,
 		dia, planned, substitute, selected: true,
 	}
 }
@@ -58,8 +62,15 @@ function addCell(matrix, position, qtyRow, index) {
 	return true
 }
 
+function fabricTypeOrder(fabricType) {
+	if (!fabricType || fabricType === "Main Fabric") return 0
+	return 1
+}
+
 function compareRows(left, right) {
-	return diaNumber(left.planned) - diaNumber(right.planned)
+	return fabricTypeOrder(left.fabricType) - fabricTypeOrder(right.fabricType)
+		|| String(left.fabricType || "").localeCompare(String(right.fabricType || ""))
+		|| diaNumber(left.planned) - diaNumber(right.planned)
 		|| String(left.planned).localeCompare(String(right.planned), undefined, { numeric: true })
 		|| Number(left.substitute) - Number(right.substitute)
 		|| diaNumber(left.dia) - diaNumber(right.dia)
@@ -74,6 +85,7 @@ function sharedRowAvailable(matrix, row) {
 
 function finishMatrix(matrix) {
 	matrix.rows.sort(compareRows)
+	matrix.hasFabricType = matrix.rows.some((row) => Boolean(row.fabricType))
 	for (const row of matrix.rows) row.available = sharedRowAvailable(matrix, row)
 	return matrix
 }

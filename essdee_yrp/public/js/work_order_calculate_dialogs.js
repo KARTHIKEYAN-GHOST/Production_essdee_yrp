@@ -423,20 +423,32 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 				});
 				(row.qty_rows || []).forEach((qr, j) => {
 					const fieldname = `qty_${i}_${j}_c${ci}`;
+					const secondary_fieldname = `sec_qty_${i}_${j}_c${ci}`;
 					const is_default_output = colour === row.greige_colour;
 					const output_default = is_default_output && qr.prefill ? qr.prefill : 0;
+					const row_label = qr.fabric_type ? `${qr.fabric_type} · ${qr.label}` : qr.label;
 					fields.push({
-						fieldtype: "Float", label: qr.label, fieldname,
+						fieldtype: "Float", label: row_label, fieldname,
 						default: is_default_output && qr.prefill ? qr.prefill : undefined,
 						description: planning_description(row, qr),
 						onchange: () => recompute_knitting(i, fieldname),
 					});
+					const sec_uom = qr.output_secondary_uom || row.secondary_uom || "";
+					if (sec_uom) {
+						fields.push({
+							fieldtype: "Float", label: `${row_label} (${sec_uom})`, fieldname: secondary_fieldname,
+							default: is_default_output && qr.secondary_prefill ? qr.secondary_prefill : undefined,
+						});
+					}
 					const manualInputs = push_manual_inputs(row, i, qr, j, colour, output_default);
 					manifest.push({
-						fieldname, row: i, key: qr.key,
+						fieldname,
+						secondary_fieldname: sec_uom ? secondary_fieldname : null,
+						row: i, key: qr.key,
 						matrix_key: qr.matrix_key || qr.key,
+						fabric_type: qr.fabric_type || "",
 						out_attrs: qr.out_attrs,
-						colour, label: qr.label, balance: qr.balance, available: qr.available,
+						colour, label: row_label, balance: qr.balance, available: qr.available,
 						cloth_qty: is_default_output ? flt(qr.prefill) : 0,
 						manual_inputs: manualInputs,
 					});
@@ -450,12 +462,25 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 			// the primary_action payload is unchanged.
 			const push_qty_field = (qr, j, label, visual = null) => {
 				const fieldname = `qty_${i}_${j}`;
+				const secondary_fieldname = `sec_qty_${i}_${j}`;
+				const display_label = qr.fabric_type && !String(label || "").includes(qr.fabric_type)
+					? `${qr.fabric_type} · ${label}`
+					: label;
 				fields.push({
-					fieldtype: "Float", label: visual ? __("Quantity to receive") : label, fieldname,
+					fieldtype: "Float", label: visual ? __("Quantity to receive") : display_label, fieldname,
 					default: qr.prefill || undefined,
 					description: visual ? undefined : planning_description(row, qr),
 					onchange: row.kind === "knitting" ? () => recompute_knitting(i, fieldname) : undefined,
 				});
+				const sec_uom = qr.output_secondary_uom || row.secondary_uom || "";
+				if (sec_uom) {
+					fields.push({
+						fieldtype: "Float",
+						label: `${display_label} (${sec_uom})`,
+						fieldname: secondary_fieldname,
+						default: qr.secondary_prefill || undefined,
+					});
+				}
 				if (visual) {
 					styled_quantity_fields.push({
 						fieldname,
@@ -465,15 +490,18 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 						source_detail: planning_description(row, qr),
 					});
 				}
-				push_manifest_entry(qr, j, push_manual_inputs(row, i, qr, j, null, qr.prefill || 0));
+				push_manifest_entry(qr, j, push_manual_inputs(row, i, qr, j, null, qr.prefill || 0), sec_uom ? secondary_fieldname : null);
 			};
-			const push_manifest_entry = (qr, j, manualInputs) => {
+			const push_manifest_entry = (qr, j, manualInputs, secondaryFieldname = null) => {
 				manifest.push({
-					fieldname: `qty_${i}_${j}`, row: i, key: qr.key,
+					fieldname: `qty_${i}_${j}`,
+					secondary_fieldname: secondaryFieldname || `sec_qty_${i}_${j}`,
+					row: i, key: qr.key,
 					matrix_key: qr.matrix_key || qr.key,
+					fabric_type: qr.fabric_type || "",
 					out_attrs: qr.out_attrs,
 					colour: qr.knit_colour || null,
-					label: qr.label,
+					label: qr.fabric_type ? `${qr.fabric_type} · ${qr.label}` : qr.label,
 					balance: qr.balance,
 					available: qr.source_available ?? qr.available,
 					source_available: qr.source_available,
@@ -573,9 +601,14 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 		fields,
 		primary_action_label: __("Calculate"),
 		primary_action(values) {
-			matrix_states.forEach((state) => state.values.forEach((qty, j) => {
-				values[`qty_${state.row}_${j}`] = qty;
-			}));
+			matrix_states.forEach((state) => {
+				state.values.forEach((qty, j) => {
+					values[`qty_${state.row}_${j}`] = qty;
+				});
+				(state.secondaryValues || []).forEach((secQty, j) => {
+					values[`sec_qty_${state.row}_${j}`] = secQty;
+				});
+			});
 			const rows = [];
 			let missing_colour = null;
 			let missing_output = null;
@@ -585,6 +618,7 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 				manifest.forEach((m) => {
 					if (m.row !== i) return;
 					const qty = flt(values[m.fieldname]);
+					const secondary_qty = m.secondary_fieldname ? flt(values[m.secondary_fieldname]) : 0;
 					const inputs = (m.manual_inputs || []).map((input) => ({
 						key: input.key,
 						qty: flt(values[input.fieldname]),
@@ -600,6 +634,8 @@ function render_fabric_dialog(adapter, ctx, previous_dialog = null) {
 						out_attrs: m.out_attrs,
 						qty,
 					};
+					if (m.fabric_type) line.fabric_type = m.fabric_type;
+					if (secondary_qty > 0) line.secondary_qty = secondary_qty;
 					if (m.source_item_variant) line.source_item_variant = m.source_item_variant;
 					if (frappe.yrp.attribute_value(m.colour)) line.colour = frappe.yrp.attribute_value(m.colour);
 					if (row.manual_io) {
