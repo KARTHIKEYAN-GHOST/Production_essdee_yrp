@@ -76,6 +76,9 @@ DELIVERY_CHALLAN_FIELDS = (
 	"vehicle_no",
 	"supplier_document_no",
 	"comments",
+	"fetch_from_other_lot",
+	"source_lot",
+	"other_lot_transfer",
 	"actual_date",
 	"includes_packing",
 	"allow_non_bundle",
@@ -106,6 +109,8 @@ DELIVERY_CHALLAN_EDITOR_FIELDS = (
 	"vehicle_no",
 	"supplier_document_no",
 	"comments",
+	"fetch_from_other_lot",
+	"source_lot",
 	"allow_non_bundle",
 	"additional_goods_value",
 	"letter_head",
@@ -141,6 +146,7 @@ DELIVERY_CHALLAN_RECORD_FIELDS = (
 	"cut_panel_movement",
 	"loose_piece_dc",
 	"pack_piece_dc",
+	"other_lot_transfer",
 )
 
 SPECIAL_SOURCE_FIELDS = (
@@ -150,6 +156,7 @@ SPECIAL_SOURCE_FIELDS = (
 	"cut_panel_movement",
 	"loose_piece_dc",
 	"pack_piece_dc",
+	"other_lot_transfer",
 )
 
 
@@ -940,6 +947,9 @@ def save_delivery_challan(
 		for fieldname in header_fieldnames
 		if fieldname in values
 	}
+	if doc.get("other_lot_transfer"):
+		header.pop("fetch_from_other_lot", None)
+		header.pop("source_lot", None)
 	doc.update(header)
 	if not submitted_update:
 		_validate_and_sync_party_dependencies(doc)
@@ -1165,5 +1175,6 @@ def execute_delivery_challan_command(
 	amended = frappe.copy_doc(doc)
 	amended.docstatus = 0
 	amended.amended_from = doc.name
+	amended.other_lot_transfer = None
 	amended.insert()
 	return get_delivery_challan_workspace(amended.name)

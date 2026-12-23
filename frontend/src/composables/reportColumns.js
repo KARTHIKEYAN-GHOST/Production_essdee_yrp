@@ -72,7 +72,7 @@ export function normalizeReportRows(rows, columns) {
 		if (!Array.isArray(row)) return row
 		const result = { is_total_row: true }
 		normalizedColumns.forEach((column, index) => {
-			result[column.fieldname] = row[index]
+			result[column.fieldname] = column.disable_total ? "" : row[index]
 		})
 		return result
 	})

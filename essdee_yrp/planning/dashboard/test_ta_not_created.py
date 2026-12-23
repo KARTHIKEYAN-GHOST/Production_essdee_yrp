@@ -56,22 +56,28 @@ class TestGetTimeAndActions(TestCase):
 		frappe.db.rollback()
 
 	def test_returns_non_cancelled_tas_and_excludes_cancelled(self):
-		lots = production_orders.get_time_and_actions(
-			production_orders.LOT,
-			[f"{PREFIX}LOT-ACTIVE", f"{PREFIX}LOT-SUBMITTED", f"{PREFIX}LOT-CANCELLED", f"{PREFIX}LOT-NONE"],
+		lots = set(
+			production_orders.get_time_and_action_summaries(
+				production_orders.LOT,
+				[f"{PREFIX}LOT-ACTIVE", f"{PREFIX}LOT-SUBMITTED", f"{PREFIX}LOT-CANCELLED", f"{PREFIX}LOT-NONE"],
+			)
 		)
 		self.assertEqual(lots, {f"{PREFIX}LOT-ACTIVE", f"{PREFIX}LOT-SUBMITTED"})
 
-		ppos = production_orders.get_time_and_actions(
-			production_orders.PPO,
-			[f"{PREFIX}PPO-ACTIVE", f"{PREFIX}PPO-CANCELLED", f"{PREFIX}PPO-NONE"],
+		ppos = set(
+			production_orders.get_time_and_action_summaries(
+				production_orders.PPO,
+				[f"{PREFIX}PPO-ACTIVE", f"{PREFIX}PPO-CANCELLED", f"{PREFIX}PPO-NONE"],
+			)
 		)
 		self.assertEqual(ppos, {f"{PREFIX}PPO-ACTIVE"})
 
 	def test_empty_input_makes_no_query(self):
 		with patch("frappe.db.sql") as sql:
-			self.assertEqual(production_orders.get_time_and_actions(production_orders.LOT, []), set())
-			self.assertEqual(production_orders.get_time_and_actions(production_orders.PPO, [None, ""]), set())
+			self.assertEqual(production_orders.get_time_and_action_summaries(production_orders.LOT, []), {})
+			self.assertEqual(
+				production_orders.get_time_and_action_summaries(production_orders.PPO, [None, ""]), {}
+			)
 		sql.assert_not_called()
 
 

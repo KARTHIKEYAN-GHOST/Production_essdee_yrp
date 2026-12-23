@@ -273,3 +273,70 @@ class TestEditDependencies(StepTestCase):
 		self.assertEqual(result["delivery_days_moved"], -2)
 		frappe.call("essdee_yrp.time_and_action.steps.update_actions", **args)
 		self.assertEqual(self.dependencies("TA-TEST-CUT"), ["TA-TEST-TRIMS"])
+
+
+def edit_lead(action, lead_time, depends_on=None):
+	item = {"action": action, "lead_time": lead_time}
+	if depends_on is not None:
+		item["depends_on"] = list(depends_on)
+	return item
+
+
+class TestEditLeadTime(StepTestCase):
+	"""Edit Lead Time runs in the Update Action batch and recalculates downstream rescheduled dates."""
+
+	def test_increasing_lead_time_recalculates_action_and_all_next_actions(self):
+		# Baseline: YARN (2d) 04-11, TRIMS (3d) 05-11, KNIT (3d after YARN) 07-11, CUT (1d after KNIT, TRIMS) 08-11
+		update_actions(self.name, edit=[edit_lead("TA-TEST-YARN", 5)])
+		rows = self.rows()
+		self.assertEqual(rows["TA-TEST-YARN"].lead_time, 5)
+		self.assertEqual(getdate(rows["TA-TEST-YARN"].rescheduled_date), getdate("2026-11-07"))
+		self.assertEqual(getdate(rows["TA-TEST-YARN"].date), getdate("2026-11-04"))
+		self.assertEqual(getdate(rows["TA-TEST-KNIT"].rescheduled_date), getdate("2026-11-10"))
+		self.assertEqual(getdate(rows["TA-TEST-CUT"].rescheduled_date), getdate("2026-11-11"))
+		self.assertEqual(getdate(self.doc().end_date), getdate("2026-11-11"))
+
+	def test_decreasing_lead_time_preview_pulls_dates_in_without_saving(self):
+		result = preview_update_actions(self.name, edit=[edit_lead("TA-TEST-KNIT", 1)])
+		self.assertEqual(getdate(result["delivery_date_before"]), getdate("2026-11-08"))
+		self.assertEqual(getdate(result["delivery_date_after"]), getdate("2026-11-06"))
+		self.assertEqual(result["delivery_days_moved"], -2)
+		preview_rows = {row["action"]: row for row in result["rows"]}
+		self.assertEqual(preview_rows["TA-TEST-KNIT"]["lead_time"], 1)
+		self.assertEqual(getdate(preview_rows["TA-TEST-KNIT"]["rescheduled_date"]), getdate("2026-11-05"))
+		self.assertEqual(getdate(preview_rows["TA-TEST-CUT"]["rescheduled_date"]), getdate("2026-11-06"))
+		self.assertEqual(self.rows()["TA-TEST-KNIT"].lead_time, 3)
+
+	def test_editing_lead_time_of_dated_action_is_refused(self):
+		save_actuals(self.name, {"TA-TEST-YARN": "2026-11-04"})
+		with self.assertRaisesRegex(frappe.ValidationError, "actual date.*locked"):
+			update_actions(self.name, edit=[edit_lead("TA-TEST-YARN", 5)])
+
+	def test_lead_time_below_one_is_refused(self):
+		with self.assertRaisesRegex(frappe.ValidationError, "Lead Time"):
+			update_actions(self.name, edit=[edit_lead("TA-TEST-KNIT", 0)])
+
+	def test_combined_lead_time_and_dependencies_edit_is_logged(self):
+		update_actions(
+			self.name,
+			edit=[edit_lead("TA-TEST-KNIT", 5, depends_on=["TA-TEST-YARN", "TA-TEST-TRIMS"])],
+		)
+		doc = self.doc()
+		rows = self.rows()
+		self.assertEqual(rows["TA-TEST-KNIT"].lead_time, 5)
+		self.assertEqual(self.dependencies("TA-TEST-KNIT"), ["TA-TEST-TRIMS", "TA-TEST-YARN"])
+		self.assertEqual(getdate(rows["TA-TEST-KNIT"].rescheduled_date), getdate("2026-11-10"))
+		self.assertEqual(getdate(rows["TA-TEST-CUT"].rescheduled_date), getdate("2026-11-11"))
+		self.assertEqual(getdate(doc.end_date), getdate("2026-11-11"))
+		changes = {row.change_type: row for row in doc.step_changes}
+		self.assertEqual(changes["Edit Lead Time"].action, "TA-TEST-KNIT")
+		self.assertEqual(json.loads(changes["Edit Lead Time"].before)["lead_time"], 3)
+		self.assertEqual(json.loads(changes["Edit Lead Time"].after)["lead_time"], 5)
+		self.assertEqual(changes["Edit Dependencies"].action, "TA-TEST-KNIT")
+		comments = frappe.get_all(
+			"Comment", filters={"reference_name": self.name, "comment_type": "Info"}, pluck="content"
+		)
+		self.assertTrue(any("Changed TA-TEST-KNIT lead time: 3 → 5 days." in text for text in comments))
+		self.assertTrue(
+			any("Changed TA-TEST-KNIT dependencies: TA-TEST-YARN → TA-TEST-YARN, TA-TEST-TRIMS." in text for text in comments)
+		)

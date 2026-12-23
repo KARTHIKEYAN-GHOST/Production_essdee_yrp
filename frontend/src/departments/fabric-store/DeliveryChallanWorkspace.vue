@@ -436,6 +436,7 @@ const visibleFields = computed(() => {
 		field.read_only ||= field.dependency_locked
 		if (source.fieldname === "from_warehouse") field.link_filters = { disabled: 0, supplier: form.from_location || "__unselected__" }
 		if (source.fieldname === "to_warehouse") field.link_filters = { disabled: 0, supplier: form.supplier || "__unselected__" }
+		if (source.fieldname === "source_lot" && form.lot) field.link_filters = { name: ["!=", form.lot] }
 		if (!canEdit.value && !hasDocumentDisplayValue(form[source.fieldname] ?? source.value)) continue
 		result.set(source.fieldname, field)
 	}
@@ -456,7 +457,7 @@ const overviewDefinitions = [
 	{ key: "identity", label: "Document identity", description: "Source and production references", icon: "pi pi-id-card", fields: ["naming_series", "work_order", "purchase_order", "production_detail", "is_rework"] },
 	{ key: "movement", label: "Movement", description: "Dispatch route and destination", icon: "pi pi-truck", fields: ["from_location", "from_location_name", "from_warehouse", "sd_yrp_material_request_time", "from_address", "supplier", "supplier_name", "to_warehouse", "supplier_address"] },
 	{ key: "schedule", label: "Logistics", description: "Posting and transport information", icon: "pi pi-calendar", fields: ["posting_date", "posting_time", "actual_date", "vehicle_no", "supplier_document_no"] },
-	{ key: "status", label: "Status & notes", description: "Dispatch controls and comments", icon: "pi pi-clipboard", fields: ["status", "includes_packing", "allow_non_bundle", "is_internal_unit", "transfer_complete", "letter_head", "comments"] },
+	{ key: "status", label: "Status & notes", description: "Dispatch controls and comments", icon: "pi pi-clipboard", fields: ["status", "includes_packing", "allow_non_bundle", "is_internal_unit", "transfer_complete", "letter_head", "comments", "fetch_from_other_lot", "source_lot", "other_lot_transfer"] },
 ]
 const overviewAdditionalDefinition = { key: "additional", label: "Additional details", description: "Other dispatch information", icon: "pi pi-ellipsis-h", wide: true }
 const overviewFields = computed(() => {
@@ -630,6 +631,7 @@ async function setField(fieldname, value) {
 		return
 	}
 	form[fieldname] = value
+	if (fieldname === "fetch_from_other_lot" && !Number(value)) form.source_lot = ""
 	if (locationAutofills[fieldname]) for (const field of Object.values(locationAutofills[fieldname].targets)) form[field] = ""
 	if (["posting_date", "posting_time"].includes(fieldname)) form.edit_posting_date_and_time = 1
 	markDirty()
@@ -745,6 +747,7 @@ async function save(submit) {
 	acting.value = submit ? "submit" : "save"
 	error.value = ""
 	try {
+		const hadTransfer = Boolean(workspace.value.record?.other_lot_transfer || form.other_lot_transfer)
 		const values = editingSubmitted.value
 			? submittedUpdateValues()
 			: {
@@ -759,7 +762,11 @@ async function save(submit) {
 		})
 		if (actionIsStale(sequence, requestedRouteName)) return
 		applyWorkspace(saved || {})
-		toast.add({ severity: "success", summary: submit ? "Delivery Challan submitted" : "Delivery Challan saved", detail: workspace.value.record?.name || "Your changes are saved.", life: 3500 })
+		const createdTransfer = !hadTransfer ? workspace.value.record?.other_lot_transfer : ""
+		const detail = createdTransfer
+			? `${workspace.value.record?.name || "Saved"} · Lot Transfer ${createdTransfer} completed.`
+			: workspace.value.record?.name || "Your changes are saved."
+		toast.add({ severity: "success", summary: submit ? "Delivery Challan submitted" : "Delivery Challan saved", detail, life: 3500 })
 		emit("changed", workspace.value)
 	} catch (reason) {
 		if (actionIsStale(sequence, requestedRouteName)) return
@@ -795,7 +802,14 @@ async function runCommand(command, payload = {}, destructive = false) {
 }
 const lifecycleConfirmTitle = computed(() => pendingLifecycleCommand.value === "submit" ? "Submit Delivery Challan?" : pendingLifecycleCommand.value === "cancel" ? "Cancel Delivery Challan?" : "Amend Delivery Challan?")
 const lifecycleConfirmLabel = computed(() => pendingLifecycleCommand.value === "submit" ? "Submit" : pendingLifecycleCommand.value === "cancel" ? "Cancel Delivery Challan" : "Create Amendment")
-const completionCancellationMessage = computed(() => (workspace.value?.related?.completion_entries || []).filter(entry => Number(entry.docstatus) === 1).map(entry => ` This also cancels DC Completion ${entry.name}.`).join(""))
+const completionCancellationMessage = computed(() => {
+	const parts = (workspace.value?.related?.completion_entries || [])
+		.filter((entry) => Number(entry.docstatus) === 1)
+		.map((entry) => ` This also cancels DC Completion ${entry.name}.`)
+	const lotTransfer = workspace.value?.record?.other_lot_transfer || form.other_lot_transfer
+	if (lotTransfer) parts.push(` This also cancels Lot Transfer ${lotTransfer}.`)
+	return parts.join("")
+})
 const lifecycleConfirmMessage = computed(() => pendingLifecycleCommand.value === "submit" ? `Permanently submit ${currentName.value}?` : pendingLifecycleCommand.value === "cancel" ? `Cancel ${currentName.value}? This keeps the document for audit and reverses its submitted effect.${completionCancellationMessage.value}` : `Create a new draft amendment from ${currentName.value}?`)
 function requestLifecycleAction(command) { pendingLifecycleCommand.value = command; lifecycleConfirmVisible.value = true }
 async function confirmLifecycleAction() { const command = pendingLifecycleCommand.value; lifecycleConfirmVisible.value = false; pendingLifecycleCommand.value = ""; if (command === "submit") await save(true); else if (command) await runCommand(command) }
@@ -841,7 +855,7 @@ const dcFieldGroups = [
 const dcGroupFields = {
 	document: ["naming_series", "work_order", "purchase_order", "posting_date", "posting_time", "edit_posting_date_and_time", "actual_date", "production_detail", "allow_non_bundle"],
 	movement: ["from_location", "from_warehouse", "sd_yrp_material_request_time", "from_address", "from_address_details", "supplier", "to_warehouse", "supplier_address", "supplier_address_details"],
-	logistics: ["vehicle_no", "supplier_document_no", "letter_head", "comments"],
+	logistics: ["vehicle_no", "supplier_document_no", "letter_head", "comments", "fetch_from_other_lot", "source_lot", "other_lot_transfer"],
 	controls: ["includes_packing", "additional_goods_value"],
 	transfer: ["is_internal_unit", "transfer_complete", "ste_transferred", "ste_transferred_percent"],
 }

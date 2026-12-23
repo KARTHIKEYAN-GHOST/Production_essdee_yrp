@@ -232,11 +232,37 @@ class TestPurchaseAuditReport(IntegrationTestCase):
 
 	def test_supplier_without_warehouse_keeps_its_own_warehouses(self):
 		receipt = self.make_voucher("YRP Stock Entry", purpose="Material Receipt")
-		other = self.make_warehouse("Other Store", self.make_supplier("Audit Other"))
+		other_supplier = self.make_supplier("Audit Other")
+		other = self.make_warehouse("Other Store", other_supplier)
+		third_supplier = self.make_supplier("Audit Third")
+		third = self.make_warehouse("Third Store", third_supplier)
 		self.add_entry(receipt, 5)
 		self.add_entry(receipt, 7, warehouse=other)
+		self.add_entry(receipt, 9, warehouse=third)
 		rows = self.run_report(warehouse=None, supplier=self.supplier, item_variant=self.variant)
 		self.assertEqual([(row["warehouse"], row["stock_balance"]) for row in rows], [(self.warehouse, 5)])
+		multi_rows = self.run_report(
+			warehouse=None, supplier=[self.supplier, other_supplier], item_variant=self.variant
+		)
+		self.assertEqual(
+			{(row["warehouse"], row["stock_balance"]) for row in multi_rows},
+			{(self.warehouse, 5), (other, 7)},
+		)
+		json_rows = self.run_report(
+			warehouse=None,
+			supplier=json.dumps([self.supplier, third_supplier]),
+			item_variant=self.variant,
+		)
+		self.assertEqual(
+			{(row["warehouse"], row["stock_balance"]) for row in json_rows},
+			{(self.warehouse, 5), (third, 9)},
+		)
+		self.assertEqual(
+			len(self.run_report(supplier=[self.supplier, other_supplier], warehouse=self.warehouse)),
+			1,
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "does not belong to Supplier"):
+			self.run_report(supplier=[other_supplier, third_supplier], warehouse=self.warehouse)
 
 	def test_columns_read_opening_then_movements_then_balance(self):
 		self.make_all_movements()
@@ -252,8 +278,13 @@ class TestPurchaseAuditReport(IntegrationTestCase):
 		self.assertEqual(balance, total_out + 1)
 		for field in ("difference", "reconciliation_adjustment", "reconciliation_in", "lot_transfer_in"):
 			self.assertNotIn(field, fields)
+		self.assertEqual(fields[balance + 1], "valuation_rate")
 		for column in columns:
-			self.assertFalse(column.get("disable_total"))
+			if column["fieldname"] == "valuation_rate":
+				self.assertEqual(column["fieldtype"], "Currency")
+				self.assertTrue(column.get("disable_total"))
+			else:
+				self.assertFalse(column.get("disable_total"))
 
 	def test_rejects_missing_dates_and_reversed_dates(self):
 		reversed_dates = {"from_date": NEXT_DATE, "to_date": DATE, "warehouse": self.warehouse}
@@ -268,7 +299,8 @@ class TestPurchaseAuditReport(IntegrationTestCase):
 		)
 		fields = [column["fieldname"] for column in columns]
 		self.assertEqual(
-			fields[-5:], ["opening_stock", "total_inward", "total_outward", "stock_balance", "suppliers"]
+			fields[-6:],
+			["opening_stock", "total_inward", "total_outward", "stock_balance", "valuation_rate", "suppliers"],
 		)
 		self.assertNotIn("po_grn", fields)
 
@@ -398,7 +430,8 @@ class TestPurchaseAuditReport(IntegrationTestCase):
 				columns, rows = execute(
 					{"from_date": DATE, "to_date": NEXT_DATE, "warehouse": self.warehouse, **view}
 				)
-				self.assertEqual(columns[-2]["fieldname"], "stock_balance")
+				self.assertEqual(columns[-3]["fieldname"], "stock_balance")
+				self.assertEqual(columns[-2]["fieldname"], "valuation_rate")
 				self.assertEqual([(row["opening_stock"], row["stock_balance"]) for row in rows], [(70, 81)])
 
 	def test_stock_without_movement_still_shows_a_row(self):
@@ -450,3 +483,40 @@ class TestPurchaseAuditReport(IntegrationTestCase):
 				for row in rows:
 					net = row["total_inward"] - row["total_outward"]
 					self.assertEqual(row["opening_stock"] + net, row["stock_balance"])
+
+	def test_valuation_rate_weights_active_lots_and_falls_back_on_zero_balance(self):
+		receipt = self.make_voucher("YRP Stock Entry", purpose="Material Receipt")
+		issue = self.make_voucher("YRP Stock Entry", purpose="Material Issue")
+		reconciliation = self.make_voucher("YRP Stock Reconciliation")
+		other_variant = self.make_item("V2", parent=self.template)
+		static_variant = self.make_item("V3", parent=self.template)
+
+		# Active multi-lot weighted average + depleted lot excluded + post-to_date ignored
+		self.add_entry(receipt, 100, lot=f"A-{self.key}", valuation_rate=10)
+		self.add_entry(receipt, 300, lot=f"B-{self.key}", valuation_rate=20)
+		self.add_entry(receipt, 50, lot=f"C-{self.key}", valuation_rate=99)
+		self.add_entry(issue, -50, date=NEXT_DATE, lot=f"C-{self.key}", valuation_rate=99)
+		self.add_entry(receipt, 100, date="2099-04-01", lot=f"A-{self.key}", valuation_rate=500)
+
+		# Zero closing balance falls back to the latest SLE valuation_rate up to to_date
+		self.add_entry(receipt, 10, item=other_variant, lot=f"Z1-{self.key}", valuation_rate=15)
+		self.add_entry(issue, -10, date="2099-03-11", item=other_variant, lot=f"Z1-{self.key}", valuation_rate=15)
+		self.add_entry(receipt, 20, date="2099-03-14", item=other_variant, lot=f"Z2-{self.key}", valuation_rate=35)
+		self.add_entry(issue, -20, date="2099-03-15", item=other_variant, lot=f"Z2-{self.key}", valuation_rate=35)
+
+		# Static row with reconciliation updating valuation_rate before from_date
+		self.add_entry(receipt, 10, date="2099-03-01", item=static_variant, lot=f"S-{self.key}", valuation_rate=12)
+		self.add_entry(
+			reconciliation,
+			0,
+			date="2099-03-05",
+			item=static_variant,
+			lot=f"S-{self.key}",
+			qty_after_transaction=8,
+			valuation_rate=42,
+		)
+
+		rows = {row["item_variant"]: row for row in self.run_report()}
+		self.assertAlmostEqual(rows[self.variant]["valuation_rate"], 17.5)
+		self.assertAlmostEqual(rows[other_variant]["valuation_rate"], 35.0)
+		self.assertAlmostEqual(rows[static_variant]["valuation_rate"], 42.0)

@@ -129,6 +129,91 @@ def get_fabric_process(orders, steps):
 	return process, steps[process]
 
 
+def get_current_stage_processes(status, orders=None, sewing=None):
+	"""Work Order process names belonging to `status`; empty set when the status has no current-stage WO."""
+	if not status:
+		return set()
+	if status not in STATUS_ORDER:
+		return {status}
+	if status == "In cutting":
+		return {CUTTING_PROCESS}
+	if status == "In sewing":
+		return set(sewing or ())
+	if status == "Packing in progress":
+		return {
+			order["process_name"]
+			for order in (orders or ())
+			if cint(order.get("includes_packing")) and order.get("process_name")
+		}
+	return set()
+
+
+def get_previous_stage(status, routes, orders, sewing=None):
+	"""Previous Work Order process before `status`; strictly based on submitted Work Orders (never ladder labels)."""
+	if not status or not orders:
+		return None
+	if status in (
+		NO_WORK_ORDER,
+		PO_CREATED,
+		MATERIAL_RECEIVED,
+		LOT_NOT_LINKED,
+		LOT_NOT_LINKED_PO_CREATED,
+		LOTS_CLOSED,
+	):
+		return None
+	steps = get_fabric_steps(routes or [])
+	if status not in STATUS_ORDER:
+		reached = {order["process_name"] for order in orders if order.get("process_name")}
+		predecessors = []
+		for route in routes or []:
+			for index, process in enumerate(route):
+				if process == status and index > 0:
+					prev = route[index - 1]
+					if prev in reached and prev not in predecessors:
+						predecessors.append(prev)
+		if predecessors:
+			return ", ".join(predecessors)
+		current_step = steps.get(status)
+		if current_step is not None:
+			earlier = [process for process in reached if process in steps and steps[process] < current_step]
+			if earlier:
+				return max(earlier, key=lambda name: (steps[name], name))
+		return None
+	max_tier_by_status = {
+		"Waiting for cutting": 0,
+		"In cutting": 0,
+		"Waiting for sewing": 1,
+		"In sewing": 1,
+		"Ready for packing": 2,
+		"Packing in progress": 2,
+		"Dispatched": 3,
+	}
+	max_tier = max_tier_by_status.get(status)
+	if max_tier is None:
+		return None
+	sewing_set = set(sewing or ())
+	candidates = []
+	for index, order in enumerate(orders):
+		process = order.get("process_name")
+		if not process:
+			continue
+		if cint(order.get("includes_packing")):
+			rank = (3, 0, index)
+		elif process in sewing_set:
+			rank = (2, 0, index)
+		elif process == CUTTING_PROCESS:
+			rank = (1, 0, index)
+		elif process in steps:
+			rank = (0, steps[process], index)
+		else:
+			rank = (0, -1, index)
+		if rank[0] <= max_tier:
+			candidates.append((rank, process))
+	if not candidates:
+		return None
+	return max(candidates, key=lambda item: item[0])[1]
+
+
 def get_sewing_processes(setting, details, used_processes):
 	"""Work Order processes that are the sewing setting or a group containing it."""
 	if not setting:

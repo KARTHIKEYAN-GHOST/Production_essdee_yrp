@@ -11,7 +11,7 @@ const reportExportModule = await import(new URL("../src/components/reports/repor
 // Desk report modules the mount tests do not inspect.
 const deskReportModules = {
 	"../../composables/useSingleOptionAutofill.js": { getSingleLocationOptions: async () => ({}) },
-	"../common/LinkMultiSelectField.vue": () => null,
+	"../common/LinkMultiPickerField.vue": () => null,
 	"../../api/frappe.js": { searchLinkQuery: async () => [] },
 	"./reportCellLink.js": reportCellLink,
 	"./ReportDocumentLink.vue": (props, { slots }) => Vue.h("report-document-link", props, slots.default?.() || [String(props.label ?? props.name ?? "")]),
@@ -545,7 +545,7 @@ test("Purchase Audit renders every Desk filter, clears dependents like Desk and 
 		"primevue/checkbox": props => Vue.h("filter-check", props),
 		"../common/DateField.vue": props => Vue.h("filter-date", props),
 		"../common/LinkField.vue": props => Vue.h("filter-link", props),
-		"../common/LinkMultiSelectField.vue": props => Vue.h("filter-multi", props),
+		"../common/LinkMultiPickerField.vue": props => Vue.h("filter-multi", props),
 		"../../api/frappe.js": { searchLinkQuery: async (...args) => { searches.push(args); return [] } },
 		"./reportExport.js": reportExportModule,
 		"./ReportShell.vue": Vue.defineComponent({
@@ -570,8 +570,10 @@ test("Purchase Audit renders every Desk filter, clears dependents like Desk and 
 	const checks = () => findNodes(root, node => node.type === "filter-check")
 	const set = async (node, value) => { node.props["onUpdate:modelValue"](value); await Vue.nextTick(); await Vue.nextTick() }
 	try {
-		assert.deepEqual(findNodes(root, node => node.type === "filter-multi").map(node => [node.props.label, node.props.doctype]), [["Item", "Item"], ["Item Group", "Item Group"]])
+		assert.deepEqual(findNodes(root, node => node.type === "filter-multi").map(node => [node.props.label, node.props.doctype]), [["Supplier", "Supplier"], ["Item", "Item"], ["Item Group", "Item Group"]])
 		assert.equal(checks().length, 1)
+		await set(find("filter-multi", "Supplier"), ["SUP-1", "SUP-2"])
+		assert.deepEqual(find("filter-link", "Warehouse").props.filters, { supplier: ["in", ["SUP-1", "SUP-2"]], disabled: 0 })
 		await set(find("filter-multi", "Item"), ["TPL-1"])
 		await set(find("filter-link", "Item Variant"), "VAR-1")
 		await set(find("filter-multi", "Item Group"), ["Fabric"])
@@ -589,7 +591,7 @@ test("Purchase Audit renders every Desk filter, clears dependents like Desk and 
 		find("report-shell").props.onGenerate()
 		await Vue.nextTick()
 		assert.deepEqual(requests.at(-1), {
-			from_date: "2026-02-28", to_date: "2026-03-31", supplier: "", warehouse: "", item: ["TPL-1", "TPL-2"],
+			from_date: "2026-02-28", to_date: "2026-03-31", supplier: ["SUP-1", "SUP-2"], warehouse: "", item: ["TPL-1", "TPL-2"],
 			item_variant: "", item_group: ["Fabric"], received_type: "", summarized_view: 1, month_wise_report: 1,
 		})
 		await Vue.nextTick()

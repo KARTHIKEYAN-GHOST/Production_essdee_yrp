@@ -60,7 +60,8 @@ def apply_action_changes(doc, add, remove, edit=None) -> list[str]:
 		frappe.throw(_("Add, remove or edit at least one action."))
 	messages = [remove_action(doc, action) for action in remove]
 	messages += [add_action(doc, frappe._dict(item)) for item in add]
-	messages += [edit_dependencies(doc, frappe._dict(item)) for item in edit]
+	for item in edit:
+		messages += edit_action(doc, frappe._dict(item))
 	apply_schedule(doc)
 	return messages
 
@@ -104,6 +105,44 @@ def add_action(doc, item) -> str:
 	row.date = row.planned_start_date = row.rescheduled_date
 	log_change(doc, "Add Step", item.action, after=get_step_snapshot(doc, row))
 	return get_add_message(item)
+
+
+def edit_action(doc, item) -> list[str]:
+	"""Edit lead time and/or dependencies of an undated step."""
+	messages = []
+	has_lead_time = "lead_time" in item and item.lead_time is not None
+	has_depends_on = "depends_on" in item and item.depends_on is not None
+	if not (has_lead_time or has_depends_on):
+		frappe.throw(_("Specify a lead time or dependencies change for {0}.").format(frappe.bold(item.action)))
+	if has_lead_time:
+		messages.append(edit_lead_time(doc, item))
+	if has_depends_on:
+		messages.append(edit_dependencies(doc, item))
+	return messages
+
+
+def edit_lead_time(doc, item) -> str:
+	"""Update the lead time of an undated step; apply_schedule recalculates downstream rescheduled dates."""
+	row = get_step(doc, item.action)
+	if row.actual_date:
+		frappe.throw(
+			_("{0} has an actual date, so its lead time is locked.").format(frappe.bold(item.action))
+		)
+	lead_time = cint(item.lead_time)
+	if lead_time < 1:
+		frappe.throw(_("Lead Time of {0} must be at least 1.").format(frappe.bold(item.action)))
+	before = cint(row.lead_time)
+	row.lead_time = lead_time
+	log_change(
+		doc,
+		"Edit Lead Time",
+		item.action,
+		before={"action": item.action, "lead_time": before},
+		after={"action": item.action, "lead_time": lead_time},
+	)
+	return _("Changed {0} lead time: {1} → {2} {3}.").format(
+		item.action, before, lead_time, _("day") if lead_time == 1 else _("days")
+	)
 
 
 def edit_dependencies(doc, item) -> str:

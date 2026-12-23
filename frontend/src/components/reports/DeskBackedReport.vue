@@ -3,7 +3,7 @@
 		<template #filters>
 			<template v-for="field in visibleFilters" :key="field.fieldname">
 				<LinkField v-if="field.fieldtype === 'Link'" v-model="filters[field.fieldname]" :doctype="field.options" :fieldname="field.fieldname" :label="field.label" :filters="fieldFilters(field)" :search-handler="querySearch(field)" :required="Boolean(field.reqd)" :show-open-button="false" show-clear />
-				<LinkMultiSelectField v-else-if="field.fieldtype === 'MultiSelectList'" v-model="filters[field.fieldname]" :doctype="field.options" :label="field.label" :search-handler="querySearch(field)" placeholder="" :max-selected-labels="2" display="chip" />
+				<LinkMultiPickerField v-else-if="field.fieldtype === 'MultiSelectList'" v-model="filters[field.fieldname]" :doctype="field.options" :label="field.label" :search-handler="querySearch(field)" />
 				<DateField v-else-if="field.fieldtype === 'Date'" v-model="filters[field.fieldname]" :label="field.label" :required="Boolean(field.reqd)" />
 				<label v-else-if="field.fieldtype === 'Int'" class="desk-report-field"><span>{{ field.label }}</span><InputNumber v-model="filters[field.fieldname]" :required="Boolean(field.reqd)" :use-grouping="false" :max-fraction-digits="0" fluid /></label>
 				<label v-else-if="field.fieldtype === 'Select'" class="desk-report-field"><span>{{ field.label }}</span><Select v-model="filters[field.fieldname]" :options="field.options" option-label="label" option-value="value" fluid /></label>
@@ -41,7 +41,7 @@ import { getSingleLocationOptions } from "../../composables/useSingleOptionAutof
 import { useWebReport } from "../../composables/useWebReport.js"
 import DateField from "../common/DateField.vue"
 import LinkField from "../common/LinkField.vue"
-import LinkMultiSelectField from "../common/LinkMultiSelectField.vue"
+import LinkMultiPickerField from "../common/LinkMultiPickerField.vue"
 import { deskReportConfig, deskReportDefaults, deskReportQueryFilters } from "./deskReportConfig.js"
 import { normalizeWebPath, reportColumnLinkTarget } from "./reportCellLink.js"
 import ReportDocumentLink from "./ReportDocumentLink.vue"
@@ -55,7 +55,9 @@ import { stockCellValue, todayIso } from "./reportUtils.js"
 const props = defineProps({ reportKey: { type: String, required: true }, supplier: { type: String, default: "" } })
 const config = deskReportConfig[props.reportKey]
 const route = useRoute()
-const defaults = () => ({ ...deskReportDefaults(props.reportKey, todayIso()), ...(props.supplier ? { supplier: props.supplier } : {}), ...deskReportQueryFilters(props.reportKey, route.query) })
+const supplierField = config.filters.find(field => field.fieldname === "supplier")
+const initialSupplier = () => (props.supplier ? (supplierField?.fieldtype === "MultiSelectList" ? [props.supplier] : props.supplier) : null)
+const defaults = () => ({ ...deskReportDefaults(props.reportKey, todayIso()), ...(initialSupplier() ? { supplier: initialSupplier() } : {}), ...deskReportQueryFilters(props.reportKey, route.query) })
 const filters = reactive(defaults())
 const visibleFilters = computed(() => config.filters.filter(field => !field.depends_on || filters[field.depends_on]))
 const filterError = ref("")
@@ -101,21 +103,33 @@ function cellLinkTargets(row, column) {
 	return [{ ...target, label: stockCellValue(raw, column) }]
 }
 // Supplier limits Warehouse to its own locations.
+function selectedSuppliers(value = filters.supplier) {
+	if (Array.isArray(value)) return value.filter(Boolean)
+	return value ? [value] : []
+}
 function fieldFilters(field) {
-	if (config.supplierWarehouse && field.fieldname === "warehouse") return filters.supplier ? { supplier: filters.supplier, disabled: 0 } : { disabled: 0 }
+	if (config.supplierWarehouse && field.fieldname === "warehouse") {
+		const suppliers = selectedSuppliers()
+		return suppliers.length
+			? { supplier: suppliers.length === 1 ? suppliers[0] : ["in", suppliers], disabled: 0 }
+			: { disabled: 0 }
+	}
 	return field.filters
 }
 function querySearch(field) {
 	return field.query ? text => searchLinkQuery(field.options, text, field.query, field.queryFilters(filters)) : null
 }
 async function onSupplierChange(supplier) {
-	if (!supplier) {
+	const suppliers = selectedSuppliers(supplier)
+	if (suppliers.length !== 1) {
 		filters.warehouse = ""
 		return
 	}
-	const { warehouse } = await getSingleLocationOptions({ supplier }) || {}
-	if (filters.supplier === supplier && warehouse) filters.warehouse = warehouse
-	else if (filters.supplier === supplier) filters.warehouse = ""
+	const onlySupplier = suppliers[0]
+	const { warehouse } = await getSingleLocationOptions({ supplier: onlySupplier }) || {}
+	const current = selectedSuppliers()
+	if (current.length === 1 && current[0] === onlySupplier && warehouse) filters.warehouse = warehouse
+	else if (current.length === 1 && current[0] === onlySupplier) filters.warehouse = ""
 }
 
 function cellToneClass(row, column) {
@@ -145,7 +159,7 @@ for (const field of config.filters.filter(field => field.clears)) {
 	// Compared by value: re-applying the request copies Multi Select arrays without changing them.
 	watch(() => JSON.stringify(filters[field.fieldname]), () => { for (const fieldname of field.clears) filters[fieldname] = defaults()[fieldname] })
 }
-if (config.supplierWarehouse) watch(() => filters.supplier, (supplier, previous) => { if (supplier !== previous) onSupplierChange(supplier) })
+if (config.supplierWarehouse) watch(() => JSON.stringify(filters.supplier), (supplier, previous) => { if (supplier !== previous) onSupplierChange(filters.supplier) })
 watch(() => route.query, () => reset(), { deep: true })
 onMounted(() => {
 	if (Object.keys(deskReportQueryFilters(props.reportKey, route.query)).length) reset()

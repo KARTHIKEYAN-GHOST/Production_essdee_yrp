@@ -11,7 +11,7 @@
 				</div>
 				<div class="pd-head__end">
 					<span v-if="dashboard" class="pd-sync"><i aria-hidden="true" />Live · {{ formatDisplayDate(dashboard.as_of) }}</span>
-					<Button icon="pi pi-refresh" label="Refresh" size="small" severity="secondary" outlined :loading="loading" @click="load" />
+					<Button icon="pi pi-refresh" label="Refresh" size="small" severity="secondary" outlined :loading="loading" @click="refresh" />
 				</div>
 			</div>
 			<div class="pd-filters pd-filters--five" role="search" aria-label="Process Status filters">
@@ -25,7 +25,7 @@
 			</p>
 		</section>
 		<div v-if="loading && !dashboard" class="pd-loading"><Skeleton height="96px" /><Skeleton height="420px" /></div>
-		<WorkspaceLoadError v-else-if="error" :message="error" :loading="loading" @retry="load" />
+		<WorkspaceLoadError v-else-if="error" :message="error" :loading="loading" @retry="refresh" />
 		<section v-else-if="dashboard" class="pd-panel pd-section" aria-label="Process status table">
 			<header class="pd-toolbar">
 				<div>
@@ -76,9 +76,8 @@
 import Button from "primevue/button"
 import Menu from "primevue/menu"
 import Skeleton from "primevue/skeleton"
-import { computed, h, onMounted, reactive, ref } from "vue"
+import { computed, h, onMounted, ref } from "vue"
 
-import { getPlanningDashboard, getPlanningProcessStatus } from "../../../api/planning.js"
 import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vue"
 import InlinePageNavigation from "../../../components/navigation/InlinePageNavigation.vue"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
@@ -87,7 +86,8 @@ import LotStatusPill from "./LotStatusPill.vue"
 import ProcessCellCard from "./ProcessCellCard.vue"
 import ProcessDetailDialog from "./ProcessDetailDialog.vue"
 import { formatQuantity, plural } from "./dashboardFormat.js"
-import { dashboardOptions, emptyDashboardFilters, filterDashboardRows, hasDashboardFilter } from "./dashboardRows.js"
+import { dashboardOptions, filterDashboardRows, hasDashboardFilter } from "./dashboardRows.js"
+import { planningDashboardStore } from "./dashboardStore.js"
 import { useRowWindow } from "./rowWindow.js"
 import { CELL_TONES, NOT_IN_IPD, cellView, lotRows, processStatusRows, visibleProcesses } from "./processStatusRows.js"
 
@@ -105,11 +105,13 @@ const FILTERS = [
 	{ kind: "status", label: "Lot Status", placeholder: "All statuses" },
 ]
 const CellPill = ({ view }) => h("span", { class: ["pd-status", `pd-status--${view.tone}`] }, view.percent === null ? view.label : `${view.label} · ${view.percent}%`)
-const dashboard = ref(null)
-const status = ref({ processes: [], lots: {} })
-const loading = ref(false)
-const error = ref("")
-const filters = reactive(emptyDashboardFilters())
+const { state } = planningDashboardStore
+const EMPTY_STATUS = { processes: [], lots: {} }
+const dashboard = computed(() => state.dashboard)
+const status = computed(() => state.processStatus || EMPTY_STATUS)
+const loading = computed(() => state.processStatusLoading)
+const error = computed(() => state.processStatusError)
+const filters = state.processStatusFilters
 const activeFilters = computed(() => ({ ...filters, product_category: props.category }))
 const menu = ref(null)
 const card = ref(null)
@@ -126,18 +128,12 @@ const views = computed(() => shown.value.rows.map((row) => Object.fromEntries(pr
 const options = computed(() => Object.fromEntries(FILTERS.map(({ kind }) => [kind, dashboardOptions(lotRows(dashboard.value), activeFilters.value, kind, dashboard.value?.ppos)])))
 const rangeText = computed(() => (rows.value.length ? plural(rows.value.length, "lot") : "No lots"))
 
-async function load() {
-	loading.value = true
-	error.value = ""
-	try {
-		const [dashboardData, statusData] = await Promise.all([getPlanningDashboard(), getPlanningProcessStatus()])
-		dashboard.value = dashboardData
-		status.value = statusData
-	} catch (reason) {
-		error.value = reason?.message || "Unable to load the Process Status."
-	} finally {
-		loading.value = false
-	}
+function load() {
+	return planningDashboardStore.loadProcessStatus()
+}
+
+function refresh() {
+	return planningDashboardStore.loadProcessStatus({ force: true })
 }
 
 function setFilter(kind, values) {
@@ -146,7 +142,7 @@ function setFilter(kind, values) {
 }
 
 function clear() {
-	Object.assign(filters, emptyDashboardFilters())
+	planningDashboardStore.clearProcessStatusFilters()
 	if (props.category.length) emit("update:category", [])
 }
 

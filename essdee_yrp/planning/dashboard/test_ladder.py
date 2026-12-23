@@ -415,3 +415,70 @@ class TestPpoQuantity(TestCase):
 	def test_no_pieces_per_box_counts_nothing(self):
 		result = get_ppo_quantity(11750, self.lots(("A", 0, 0)), {"A": 0}, {})
 		self.assertEqual((result["pieces"], result["lot_shares"]), (None, {"A": 0}))
+
+
+class TestPreviousStage(TestCase):
+	def test_returns_previous_work_order_process_for_fabric_stages(self):
+		routes = [["Knitting", "Dyeing", "Compacting"]]
+		orders = [{"process_name": "Knitting"}, {"process_name": "Dyeing"}]
+		self.assertEqual(ladder.get_previous_stage("Dyeing", routes, orders), "Knitting")
+		self.assertEqual(
+			ladder.get_previous_stage("Compacting", routes, [*orders, {"process_name": "Compacting"}]),
+			"Dyeing",
+		)
+		# Skipped intermediate route process falls back to earlier reached fabric WO
+		self.assertEqual(
+			ladder.get_previous_stage("Compacting", routes, [{"process_name": "Knitting"}, {"process_name": "Compacting"}]),
+			"Knitting",
+		)
+
+	def test_first_fabric_work_order_returns_none_not_purchase_or_ladder_status(self):
+		routes = [["Knitting", "Dyeing"]]
+		orders = [{"process_name": "Knitting"}]
+		self.assertIsNone(ladder.get_previous_stage("Knitting", routes, orders))
+
+	def test_non_process_statuses_return_none(self):
+		self.assertIsNone(ladder.get_previous_stage(ladder.NO_WORK_ORDER, [], []))
+		self.assertIsNone(ladder.get_previous_stage(ladder.PO_CREATED, [["Knitting"]], [{"process_name": "Knitting"}]))
+		self.assertIsNone(ladder.get_previous_stage(ladder.MATERIAL_RECEIVED, [], []))
+
+	def test_all_production_ladder_stages_use_work_orders_never_ladder_labels(self):
+		routes = [["Knitting", "Dyeing"]]
+		sewing = ["Stitching"]
+		fabric_and_cut = [{"process_name": "Knitting"}, {"process_name": "Dyeing"}, {"process_name": "Cutting"}]
+		cut_only = [{"process_name": "Cutting"}]
+		cut_sew = [{"process_name": "Cutting"}, {"process_name": "Stitching"}]
+		cut_sew_pack = [
+			{"process_name": "Cutting"},
+			{"process_name": "Stitching"},
+			{"process_name": "Packing", "includes_packing": 1},
+		]
+		self.assertIsNone(ladder.get_previous_stage("Fabric not received", [], cut_only, sewing))
+		self.assertIsNone(ladder.get_previous_stage("Fabric not received", [], [{"process_name": "Embroidery"}], sewing))
+		self.assertEqual(ladder.get_previous_stage("Waiting for cutting", routes, fabric_and_cut, sewing), "Dyeing")
+		self.assertIsNone(ladder.get_previous_stage("Waiting for cutting", [], cut_only, sewing))
+		self.assertEqual(ladder.get_previous_stage("In cutting", routes, fabric_and_cut, sewing), "Dyeing")
+		self.assertIsNone(ladder.get_previous_stage("In cutting", [], cut_only, sewing))
+		self.assertEqual(ladder.get_previous_stage("Waiting for sewing", [], cut_only, sewing), "Cutting")
+		self.assertEqual(ladder.get_previous_stage("In sewing", [], cut_sew, sewing), "Cutting")
+		self.assertEqual(ladder.get_previous_stage("Ready for packing", [], cut_sew, sewing), "Stitching")
+		self.assertEqual(ladder.get_previous_stage("Packing in progress", [], cut_sew_pack, sewing), "Stitching")
+		self.assertEqual(ladder.get_previous_stage("Dispatched", [], cut_sew_pack, sewing), "Packing")
+
+	def test_current_stage_processes_match_only_the_active_stage(self):
+		orders = [
+			{"process_name": "Knitting"},
+			{"process_name": "Cutting"},
+			{"process_name": "Stitching"},
+			{"process_name": "Packing", "includes_packing": 1},
+		]
+		sewing = ["Stitching"]
+		self.assertEqual(ladder.get_current_stage_processes("Dyeing", orders, sewing), {"Dyeing"})
+		self.assertEqual(ladder.get_current_stage_processes("Waiting for cutting", orders, sewing), set())
+		self.assertEqual(ladder.get_current_stage_processes("In cutting", orders, sewing), {"Cutting"})
+		self.assertEqual(ladder.get_current_stage_processes("Waiting for sewing", orders, sewing), set())
+		self.assertEqual(ladder.get_current_stage_processes("In sewing", orders, sewing), {"Stitching"})
+		self.assertEqual(ladder.get_current_stage_processes("Ready for packing", orders, sewing), set())
+		self.assertEqual(ladder.get_current_stage_processes("Packing in progress", orders, sewing), {"Packing"})
+		self.assertEqual(ladder.get_current_stage_processes("Dispatched", orders, sewing), set())
+		self.assertEqual(ladder.get_current_stage_processes("Fabric not received", orders, sewing), set())

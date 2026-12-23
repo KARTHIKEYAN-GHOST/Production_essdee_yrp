@@ -42,11 +42,23 @@ export function describeAdd(item) {
 }
 
 export function describeActionChanges(adds, removes, edits = []) {
-	return [...removes.map((action) => `Remove ${action}`), ...adds.map(describeAdd), ...edits.map(describeEdit)]
+	return [...removes.map((action) => `Remove ${action}`), ...adds.map(describeAdd), ...edits.flatMap(describeEditLines)]
+}
+
+export function describeEditLines(edit) {
+	const lines = []
+	if (edit.lead_time !== undefined) {
+		const days = Number(edit.lead_time) || 0
+		lines.push(`Change ${edit.action} lead time → ${days} ${days === 1 ? "day" : "days"}`)
+	}
+	if (edit.depends_on !== undefined) {
+		lines.push(`Change ${edit.action} dependencies → ${edit.depends_on.join(", ") || "none"}`)
+	}
+	return lines
 }
 
 export function describeEdit(edit) {
-	return `Change ${edit.action} dependencies → ${edit.depends_on.join(", ") || "none"}`
+	return describeEditLines(edit).join("; ")
 }
 
 /** Current depends-on list of a serialized row (`depends_on` maps action → actual date). */
@@ -59,17 +71,38 @@ export function getEditDependsOnOptions(rows, action) {
 	return rows.slice(0, Math.max(rows.findIndex((row) => row.action === action), 0)).map((row) => row.action)
 }
 
-/** Upsert the edit for `action`; drop it when it matches the saved list in `originalRows`. */
+/** Upsert the dependency edit for `action`; drop it when it matches the saved list in `originalRows`. */
 export function setDependencyEdit(edits, originalRows, action, dependsOn) {
+	const existing = edits.find((edit) => edit.action === action)
 	const others = edits.filter((edit) => edit.action !== action)
 	const original = getDependsOn(originalRows.find((row) => row.action === action))
 	const isUnchanged = original.length === dependsOn.length && original.every((name) => dependsOn.includes(name))
-	return isUnchanged ? others : [...others, { action, depends_on: [...dependsOn] }]
+	const next = { ...(existing || { action }) }
+	if (isUnchanged) delete next.depends_on
+	else next.depends_on = [...dependsOn]
+	return next.depends_on !== undefined || next.lead_time !== undefined ? [...others, next] : others
 }
 
-/** A removed action leaves the batch's dependency edits, both as the edited action and as a dependency. */
+/** Upsert the lead-time edit for `action`; drop it when it matches the saved lead time in `originalRows`. */
+export function setLeadTimeEdit(edits, originalRows, action, leadTime) {
+	const value = Math.trunc(Number(leadTime))
+	if (!Number.isFinite(value) || value < 1) return edits
+	const existing = edits.find((edit) => edit.action === action)
+	const others = edits.filter((edit) => edit.action !== action)
+	const original = Number(originalRows.find((row) => row.action === action)?.lead_time)
+	const next = { ...(existing || { action }) }
+	if (value === original) delete next.lead_time
+	else next.lead_time = value
+	return next.depends_on !== undefined || next.lead_time !== undefined ? [...others, next] : others
+}
+
+/** A removed action leaves the batch's edits, both as the edited action and as a dependency. */
 export function pruneEditsForRemove(edits, action) {
 	return edits
 		.filter((edit) => edit.action !== action)
-		.map((edit) => ({ ...edit, depends_on: edit.depends_on.filter((name) => name !== action) }))
+		.map((edit) => (
+			edit.depends_on !== undefined
+				? { ...edit, depends_on: edit.depends_on.filter((name) => name !== action) }
+				: edit
+		))
 }

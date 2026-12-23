@@ -6,7 +6,7 @@ from frappe.utils import cint, flt
 
 from essdee_yrp.finishing.alternative_transfers import get_alternative_transfers
 from essdee_yrp.planning.dashboard import ladder
-from essdee_yrp.planning.dashboard.set_quantities import SetQuantities
+from essdee_yrp.planning.dashboard.set_quantities import SetQuantities, count_sets, get_variant_attributes
 from essdee_yrp.purchase_order_approval import get_approval_item_groups
 
 WORK_ORDER = "YRP Work Order"
@@ -45,10 +45,11 @@ def sum_by(query, names):
 class LotMetrics:
 	"""Batched ladder facts, quantities and dispatch for many lots; `lots` are SD YRP Lot rows."""
 
-	def __init__(self, lots, sewing_processes=None):
+	def __init__(self, lots, sewing_processes=None, *, include_dashboard=False):
 		self.lots = {row["name"]: row for row in lots}
 		self.names = list(self.lots)
 		self.sewing = set(get_sewing_processes() if sewing_processes is None else sewing_processes)
+		self.include_dashboard = bool(include_dashboard)
 
 	@cached_property
 	def orders(self):
@@ -245,6 +246,30 @@ class LotMetrics:
 		return ladder.get_purchase_status(*self.purchase_totals.get(lot, (0.0, 0.0)))
 
 	@cached_property
+	def purchase_order_statuses(self):
+		"""{purchase order: status} for the POs referenced by `purchase_lines`."""
+		names = sorted({line[0] for lines in self.purchase_lines.values() for line in lines})
+		if not names:
+			return {}
+		return dict(
+			frappe.get_all(
+				"Purchase Order",
+				filters={"name": ["in", names]},
+				fields=["name", "status"],
+				as_list=True,
+				limit_page_length=0,
+			)
+		)
+
+	def get_purchase_orders(self, lot):
+		"""[{name, status}] of qualifying Purchase Orders for `lot`, sorted by name."""
+		lines = self.purchase_lines.get(lot)
+		if not lines:
+			return []
+		statuses = self.purchase_order_statuses
+		return [{"name": name, "status": statuses.get(name)} for name in sorted({line[0] for line in lines})]
+
+	@cached_property
 	def fabric_deliveries(self):
 		"""{lot: {process: delivered qty}} of production Work Order deliverables, for lots with Work Orders still on PO."""
 		names = [
@@ -311,22 +336,112 @@ class LotMetrics:
 		return self.finishing_plans_by_lot[lot]
 
 	@cached_property
-	def dispatch(self):
-		"""{lot: dispatched pieces}, the batched `get_ocr_details(lot)["total_dispatch"]`."""
+	def finishing_plan_grn_totals(self):
+		"""{lot: (received_pcs, dispatched_pcs)} from SD YRP Finishing Plan GRN Detail.
+
+		Non-batch-tracked Finishing Plans store GRN quantity/dispatched in boxes while
+		batch-tracked plans store pieces; `multiplier` converts both to pieces (or sets
+		for set-item lots, where pack-out variants have no part attribute).
+		"""
 		plans = self.finishing_plans
-		tracked = self.get_batch_tracked_orders([row["work_order"] for row in plans if row.get("work_order")])
-		dispatched = sum_by(
-			"""select parent, sum(dispatched) from `tabSD YRP Finishing Plan GRN Detail`
+		if not plans:
+			return {}
+		plan_names = [row["name"] for row in plans]
+		grn_rows = frappe.db.sql(
+			"""select parent, sum(ifnull(quantity, 0)), sum(ifnull(dispatched, 0))
+			from `tabSD YRP Finishing Plan GRN Detail`
 			where parenttype='SD YRP Finishing Plan' and parent in %(names)s group by parent""",
-			[row["name"] for row in plans],
+			{"names": tuple(plan_names)},
 		)
-		result = defaultdict(float)
+		if not grn_rows:
+			return {}
+		grn_by_plan = {parent: (flt(qty), flt(disp)) for parent, qty, disp in grn_rows}
+		tracked = self.get_batch_tracked_orders(
+			[row["work_order"] for row in plans if row.get("work_order") and row["name"] in grn_by_plan]
+		)
+		result = {}
 		for plan in plans:
+			if plan["name"] not in grn_by_plan:
+				continue
+			lot = plan["lot"]
+			entry = result.setdefault(lot, [0.0, 0.0])
 			multiplier = ladder.get_dispatch_multiplier(
 				plan.get("work_order") in tracked, plan["pieces_per_box"]
 			)
-			result[plan["lot"]] += dispatched.get(plan["name"], 0) * multiplier
+			received_raw, dispatched_raw = grn_by_plan[plan["name"]]
+			entry[0] += received_raw * multiplier
+			entry[1] += dispatched_raw * multiplier
+		return {lot: (flt(rec, 3), flt(disp, 3)) for lot, (rec, disp) in result.items()}
+
+	@cached_property
+	def finishing_plan_dc_totals(self):
+		"""{lot: delivered} from SD YRP Finishing Plan Detail (`dc_qty`).
+
+		`SD YRP Finishing Plan Detail.dc_qty` is always recorded in garment pieces from
+		packing Delivery Challans (never boxes), so non-set plans sum `dc_qty` directly.
+		Set-item plans store one row per part, so complete sets are counted via `SetQuantities`
+		to match GRN received/dispatched sets.
+		"""
+		plans = self.finishing_plans
+		if not plans:
+			return {}
+		normal_plans = [plan for plan in plans if not self.sets.is_set(plan["lot"])]
+		set_plans = [plan for plan in plans if self.sets.is_set(plan["lot"])]
+		result = defaultdict(float)
+		if normal_plans:
+			dc_qty = sum_by(
+				"""select parent, sum(ifnull(dc_qty, 0)) from `tabSD YRP Finishing Plan Detail`
+				where parenttype='SD YRP Finishing Plan' and parent in %(names)s group by parent""",
+				[plan["name"] for plan in normal_plans],
+			)
+			for plan in normal_plans:
+				result[plan["lot"]] += dc_qty.get(plan["name"], 0.0)
+		if set_plans:
+			plan_lot = {plan["name"]: plan["lot"] for plan in set_plans}
+			rows_by_lot = defaultdict(list)
+			for parent, variant, set_combination, qty in frappe.db.sql(
+				"""select parent, item_variant, set_combination, ifnull(dc_qty, 0)
+				from `tabSD YRP Finishing Plan Detail`
+				where parenttype='SD YRP Finishing Plan' and parent in %(names)s and ifnull(dc_qty, 0)<>0""",
+				{"names": tuple(plan_lot)},
+			):
+				rows_by_lot[plan_lot[parent]].append((variant, set_combination, flt(qty)))
+			if rows_by_lot:
+				known = self.sets.variant_attributes
+				missing = {
+					row[0] for rows in rows_by_lot.values() for row in rows if row[0] and row[0] not in known
+				}
+				attributes = {**known, **get_variant_attributes(missing)} if missing else known
+				for lot, rows in rows_by_lot.items():
+					part_attr, size_attr = self.sets.attributes_by_lot[lot]
+					result[lot] += count_sets(rows, attributes, part_attr, size_attr, self.sets.get_parts(lot))
+		return {plan["lot"]: flt(result.get(plan["lot"], 0.0), 3) for plan in plans}
+
+	@cached_property
+	def finishing_plan_totals(self):
+		"""{lot: {delivered, received, dispatch}} for Dashboard packing/dispatch totals (in pcs, or sets for set items)."""
+		plans = self.finishing_plans
+		if not plans:
+			return {}
+		dc_totals = self.finishing_plan_dc_totals
+		grn_totals = self.finishing_plan_grn_totals
+		result = {}
+		for plan in plans:
+			lot = plan["lot"]
+			if lot in result:
+				continue
+			received, dispatched = grn_totals.get(lot, (0.0, 0.0))
+			result[lot] = {
+				"delivered": flt(dc_totals.get(lot, 0.0), 3),
+				"received": flt(received, 3),
+				"dispatch": flt(dispatched, 3),
+			}
 		return result
+
+	@cached_property
+	def dispatch(self):
+		"""{lot: dispatched pieces}, the batched `get_ocr_details(lot)["total_dispatch"]`."""
+		return {lot: disp for lot, (_rec, disp) in self.finishing_plan_grn_totals.items()}
 
 	@cached_property
 	def alternatives(self):
@@ -380,8 +495,77 @@ class LotMetrics:
 			"purchase_status": self.get_purchase_status(lot),
 		}
 
-	def get_summary(self, lot):
-		"""Status, quantities and dispatch of one lot as the Dashboard and PPO Tracking show them."""
+	@cached_property
+	def process_deliverables_received(self):
+		"""{(lot, process_name): (delivered, received)} over non-rework fabric/cutting Work Orders.
+
+		Sewing and Packing totals come from Calculated Items and Finishing Plans, so their
+		Deliverables/Receivables rows are excluded from these dashboard queries.
+		"""
+		deliverable_orders = [
+			order
+			for order in self.orders
+			if not cint(order["is_rework"])
+			and not cint(order["includes_packing"])
+			and order["process_name"] not in self.sewing
+		]
+		if not deliverable_orders:
+			return {}
+		order_key = {order["name"]: (order["lot"], order["process_name"]) for order in deliverable_orders}
+		delivered = defaultdict(float)
+		for parent, qty in frappe.db.sql(
+			"""select parent, sum(ifnull(qty, 0) - ifnull(pending_quantity, 0))
+			from `tabYRP Work Order Deliverables`
+			where parenttype='YRP Work Order' and parent in %(names)s group by parent""",
+			{"names": tuple(order_key)},
+		):
+			delivered[order_key[parent]] += flt(qty)
+		receivable_names = [
+			order["name"]
+			for order in deliverable_orders
+			if order["process_name"] != ladder.CUTTING_PROCESS
+		]
+		received = defaultdict(float)
+		if receivable_names:
+			for parent, qty in frappe.db.sql(
+				"""select parent, sum(ifnull(qty, 0) - ifnull(pending_quantity, 0))
+				from `tabYRP Work Order Receivables`
+				where parenttype='YRP Work Order' and parent in %(names)s group by parent""",
+				{"names": tuple(receivable_names)},
+			):
+				received[order_key[parent]] += flt(qty)
+		keys = set(delivered) | set(received)
+		return {key: (flt(delivered[key], 3), flt(received[key], 3)) for key in keys}
+
+	def get_process_totals(self, lot, status, facts=None, quantities=None, is_set=False):
+		"""(delivered, received, delivered_uom, received_uom) of the lot's current process Work Orders."""
+		if not status:
+			return 0.0, 0.0, None, None
+		if status not in ladder.STATUS_ORDER:
+			delivered, received = self.process_deliverables_received.get((lot, status), (0.0, 0.0))
+			return delivered, received, "Kg", "Kg"
+		facts = facts or {}
+		quantities = quantities or {}
+		piece_uom = "sets" if is_set else "pcs"
+		if status in ("In cutting", "Waiting for sewing"):
+			delivered = self.process_deliverables_received.get((lot, ladder.CUTTING_PROCESS), (0.0, 0.0))[0]
+			return flt(delivered, 3), flt(quantities.get("cut"), 3), "Kg", piece_uom
+		if status in ("In sewing", "Ready for packing"):
+			return flt(facts.get("sewing_delivered"), 3), flt(quantities.get("stitch"), 3), "pcs", piece_uom
+		if status in ("Packing in progress", "Dispatched"):
+			fp = self.finishing_plan_totals.get(lot)
+			if fp is not None:
+				return fp["delivered"], fp["received"], piece_uom, piece_uom
+			return flt(facts.get("pack_delivered"), 3), flt(quantities.get("packed"), 3), "pcs", piece_uom
+		return 0.0, 0.0, None, None
+
+	def get_summary(self, lot, *, include_dashboard=None):
+		"""Status, quantities and dispatch of one lot as the Dashboard and PPO Tracking show them.
+
+		Dashboard-only fields (`previous_stage`, `process_delivered`, `process_received`,
+		`purchase_orders`) are computed only when `include_dashboard` (or `self.include_dashboard`)
+		is True so non-dashboard callers such as PPO Tracking do not pay for those queries.
+		"""
 		facts = self.get_facts(lot)
 		orders = self.get_production_orders(lot)
 		total = ladder.get_basis(facts["planned"], facts["cut"])
@@ -390,7 +574,8 @@ class LotMetrics:
 			orders, lambda chosen: self.get_received(lot, chosen), self.sewing
 		)
 		quantity = self.get_lot_quantity(lot)
-		return {
+		is_set = self.sets.is_set(lot)
+		summary = {
 			"status": status,
 			"status_rank": ladder.get_status_rank(status, facts["fabric_step"]),
 			"planned": facts["planned"],
@@ -401,6 +586,23 @@ class LotMetrics:
 			"to_alternative": facts["to_alternative"],
 			"alternatives": self.alternatives.get(lot, []),
 			"qty": quantity,
-			"is_set": self.sets.is_set(lot),
+			"is_set": is_set,
 			"purchase_split": self.get_purchase_split(lot, status, quantities["cut"] or quantity),
 		}
+		if self.include_dashboard if include_dashboard is None else include_dashboard:
+			process_delivered, process_received, delivered_uom, received_uom = self.get_process_totals(
+				lot, status, facts, quantities, is_set
+			)
+			summary.update(
+				{
+					"previous_stage": ladder.get_previous_stage(
+						status, self.fabric_routes.get(lot, []), orders, self.sewing
+					),
+					"process_delivered": process_delivered,
+					"process_received": process_received,
+					"process_delivered_uom": delivered_uom,
+					"process_received_uom": received_uom,
+					"purchase_orders": self.get_purchase_orders(lot),
+				}
+			)
+		return summary

@@ -21,7 +21,7 @@ function mountReport(sourceRows, reportKey = "purchase-order-itemwise") {
 	const report = loadComponent(resolve("frontend/src/components/reports/DeskBackedReport.vue"), {
 		"vue-router": { useRoute: () => ({ query: {} }) },
 		"primevue/button": Button, "primevue/checkbox": () => null, "primevue/inputnumber": () => null, "primevue/select": () => null,
-		"../common/DateField.vue": stub("date-field"), "../common/LinkField.vue": stub("link-field"), "../common/LinkMultiSelectField.vue": stub("link-multi-select-field"),
+		"../common/DateField.vue": stub("date-field"), "../common/LinkField.vue": stub("link-field"), "../common/LinkMultiPickerField.vue": stub("link-multi-select-field"),
 		"../../api/frappe.js": { searchLinkQuery: async () => [] }, "../../composables/useSingleOptionAutofill.js": { getSingleLocationOptions: async () => ({}) },
 		"./ReportShell.vue": (props, { slots }) => Vue.h("report-shell", props, [slots.default?.()]),
 		"./ReportColumnPicker.vue": () => null, "./ReportRunStatus.vue": () => null,

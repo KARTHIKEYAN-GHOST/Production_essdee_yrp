@@ -1,7 +1,11 @@
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
+import frappe
+
 from essdee_yrp.planning.dashboard import dashboard, ladder, production_orders
+
+TA_PREFIX = "_TEST-PDLNL-"
 
 LOT = {"name": "L-1", "production_order": "PPO-1", "item": "ITEM-A", "total_order_quantity": 10}
 SUMMARY = {
@@ -109,6 +113,45 @@ class TestLotNotLinked(TestCase):
 		self.assertEqual(row["delivery"], "2026-10-20")
 		self.assertFalse(row["has_work_order"])
 
+	def test_lots_closed_row_sums_quantities_from_its_closed_lots(self):
+		closed_lots = [
+			{"name": "L-3/1", "production_order": "PPO-3", "item": "ITEM-C", "packing_combo": 5, "total_order_quantity": 200, "total_quantity": 40},
+			{"name": "L-3/2", "production_order": "PPO-3", "item": "ITEM-C", "packing_combo": 5, "total_order_quantity": 250, "total_quantity": 50},
+		]
+		summaries = {
+			"L-3/1": {**SUMMARY, "qty": 200, "cut": 200, "stitch": 190, "packed": 180, "dispatch": 180},
+			"L-3/2": {**SUMMARY, "qty": 250, "cut": 240, "stitch": 240, "packed": 230, "dispatch": 220},
+		}
+		metrics = MagicMock(
+			get_lot_quantity=lambda name: summaries[name]["qty"],
+			get_summary=lambda name: summaries[name],
+		)
+		orders = [{"name": "PPO-3", "delivery_date": "2026-10-20", "posting_date": "2026-10-01"}]
+		ppos = {"PPO-3": {"delivery": "2026-10-20", "item": "ITEM-C", "item_name": "C", "boxes": 90, "pieces": None, "lot_shares": {}}}
+		with (
+			patch.object(dashboard, "get_lots_by_names", return_value=closed_lots),
+			patch.object(dashboard, "get_lots_with_work_orders", return_value={"L-3/1", "L-3/2"}),
+			patch.object(dashboard, "LotMetrics", return_value=metrics),
+			patch.object(dashboard, "get_ordered_boxes", return_value={}),
+		):
+			result = dashboard.get_closed_ppo_quantities(orders, {"PPO-3": {"L-3/1": "Closed", "L-3/2": "Closed"}}, ppos)
+		self.assertEqual(
+			result["PPO-3"],
+			{
+				"qty": 450.0,
+				"is_set": False,
+				"ppo_qty": 450.0,
+				"planned": 0.0,
+				"cut": 440.0,
+				"stitch": 430.0,
+				"packed": 410.0,
+				"total": 0.0,
+				"dispatch": 400.0,
+				"to_alternative": 0.0,
+				"balance": 50.0,
+			},
+		)
+
 	def test_lots_closed_ranks_between_lot_not_linked_and_po_created(self):
 		rank = ladder.get_status_rank
 		self.assertLess(rank(ladder.LOT_NOT_LINKED, 0), rank(ladder.LOTS_CLOSED, 0))
@@ -150,6 +193,56 @@ class TestPurchaseOrders(TestCase):
 			self.assertEqual(production_orders.get_purchase_orders([]), {})
 		get_all.assert_not_called()
 
+	def test_purchase_order_details_returns_supplier_dates_and_items(self):
+		headers = [
+			{
+				"name": "PO-1",
+				"status": "To Receive",
+				"supplier": "SUP-1",
+				"supplier_name": "Fabric Supplier-1",
+				"transaction_date": "2026-12-14",
+				"schedule_date": "2026-12-24",
+			}
+		]
+		items = [
+			{
+				"parent": "PO-1",
+				"item_code": "YARN-40S",
+				"item_name": "Combed Cotton Yarn 40s",
+				"qty": 100,
+				"received_qty": 40,
+				"cancelled_quantity": 10,
+				"uom": "Kg",
+				"schedule_date": "2026-12-24",
+			}
+		]
+		with (
+			patch.object(production_orders.frappe, "has_permission", return_value=True),
+			patch.object(production_orders.frappe, "get_list", return_value=headers),
+			patch.object(production_orders.frappe, "get_all", return_value=items),
+		):
+			details = production_orders.get_purchase_order_details(["PO-1"])
+		self.assertEqual(
+			details["PO-1"],
+			{
+				"name": "PO-1",
+				"status": "To Receive",
+				"supplier": "Fabric Supplier-1",
+				"transaction_date": "2026-12-14",
+				"delivery_date": "2026-12-24",
+				"items": [
+					{
+						"item_code": "YARN-40S",
+						"item_name": "Combed Cotton Yarn 40s",
+						"qty": 90.0,
+						"received_qty": 40.0,
+						"uom": "Kg",
+						"delivery_date": "2026-12-24",
+					}
+				],
+			},
+		)
+
 
 class TestLinkedLots(TestCase):
 	def test_any_lot_status_and_ordered_detail_rows_count_as_linked(self):
@@ -168,3 +261,298 @@ class TestLinkedLots(TestCase):
 		self.assertEqual(linked, {"PPO-1": {"L-1": "Closed"}, "PPO-2": {"L-2": "Closed"}})
 		self.assertNotIn("status", calls[0][1])
 		self.assertEqual(calls[1][1]["parenttype"], production_orders.PPO)
+
+
+class TestPpoTimeAndActionSummary(TestCase):
+	def setUp(self):
+		tas = [
+			(f"{TA_PREFIX}TA-1", "YRP Production Order", f"{TA_PREFIX}PPO-ONTIME", 0, "In Progress", "2027-02-02"),
+			(f"{TA_PREFIX}TA-2", "YRP Production Order", f"{TA_PREFIX}PPO-DELAYED", 0, "In Progress", "2027-02-20"),
+			(f"{TA_PREFIX}TA-3", "YRP Production Order", f"{TA_PREFIX}PPO-NO-DONE", 0, "In Progress", "2027-02-10"),
+			(f"{TA_PREFIX}TA-4", "YRP Production Order", f"{TA_PREFIX}PPO-CANCELLED", 2, "In Progress", "2027-02-01"),
+			(f"{TA_PREFIX}TA-5", "YRP Production Order", f"{TA_PREFIX}PPO-CLOSED", 0, "Completed", "2027-01-15"),
+		]
+		for name, against, against_id, docstatus, status, end_date in tas:
+			frappe.db.sql(
+				"""insert into `tabSD YRP Time and Action`
+				(name, against, against_id, docstatus, status, end_date)
+				values (%s, %s, %s, %s, %s, %s)""",
+				(name, against, against_id, docstatus, status, end_date),
+			)
+		details = [
+			(f"{TA_PREFIX}D-1", f"{TA_PREFIX}TA-1", 1, "FABRIC PO RELESING", "2026-12-10", "2026-12-12"),
+			(f"{TA_PREFIX}D-2", f"{TA_PREFIX}TA-1", 2, "FILE RECEIPT", "2026-12-15", "2026-12-16"),
+			(f"{TA_PREFIX}D-3", f"{TA_PREFIX}TA-1", 3, "DISPATCH", "2027-02-02", None),
+			(f"{TA_PREFIX}D-4", f"{TA_PREFIX}TA-2", 1, "FABRIC PO RELESING", "2026-12-07", "2026-12-15"),
+			(f"{TA_PREFIX}D-5", f"{TA_PREFIX}TA-2", 2, "DISPATCH", "2027-02-20", None),
+			(f"{TA_PREFIX}D-6", f"{TA_PREFIX}TA-3", 1, "FABRIC PO RELESING", "2026-12-22", None),
+			(f"{TA_PREFIX}D-7", f"{TA_PREFIX}TA-5", 1, "DISPATCH", "2027-01-15", "2027-01-14"),
+		]
+		for name, parent, idx, action, rescheduled, actual in details:
+			frappe.db.sql(
+				"""insert into `tabSD YRP Time and Action Detail`
+				(name, parent, parenttype, parentfield, idx, action, rescheduled_date, actual_date)
+				values (%s, %s, 'SD YRP Time and Action', 'details', %s, %s, %s, %s)""",
+				(name, parent, idx, action, rescheduled, actual),
+			)
+
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_summaries_pick_last_completed_action_and_skip_cancelled(self):
+		summaries = production_orders.get_ppo_time_and_action_summaries(
+			[
+				f"{TA_PREFIX}PPO-ONTIME",
+				f"{TA_PREFIX}PPO-DELAYED",
+				f"{TA_PREFIX}PPO-NO-DONE",
+				f"{TA_PREFIX}PPO-CANCELLED",
+				f"{TA_PREFIX}PPO-NONE",
+				f"{TA_PREFIX}PPO-CLOSED",
+			]
+		)
+		self.assertEqual(
+			summaries[f"{TA_PREFIX}PPO-ONTIME"],
+			{
+				"name": f"{TA_PREFIX}TA-1",
+				"status": "In Progress",
+				"expected_delivery": "2027-02-02",
+				"last_action": "FILE RECEIPT",
+				"last_rescheduled_date": "2026-12-15",
+				"last_actual_date": "2026-12-16",
+			},
+		)
+		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["last_action"], None)
+		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["last_rescheduled_date"], None)
+		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["expected_delivery"], "2027-02-10")
+		self.assertNotIn(f"{TA_PREFIX}PPO-CANCELLED", summaries)
+		self.assertNotIn(f"{TA_PREFIX}PPO-NONE", summaries)
+		self.assertEqual(summaries[f"{TA_PREFIX}PPO-CLOSED"]["last_action"], "DISPATCH")
+
+	def test_empty_input_makes_no_query(self):
+		with patch("frappe.db.sql") as sql:
+			self.assertEqual(production_orders.get_ppo_time_and_action_summaries([]), {})
+		sql.assert_not_called()
+
+	def test_ta_status_compares_expected_delivery_with_ppo_delivery(self):
+		self.assertEqual(dashboard.get_ta_status(None, "2027-02-15"), "T&A Not Created")
+		self.assertEqual(
+			dashboard.get_ta_status({"expected_delivery": "2027-02-02", "status": "In Progress"}, "2027-02-15"),
+			"On Time",
+		)
+		self.assertEqual(
+			dashboard.get_ta_status({"expected_delivery": "2027-02-15", "status": "In Progress"}, "2027-02-15"),
+			"On Time",
+		)
+		self.assertEqual(
+			dashboard.get_ta_status({"expected_delivery": "2027-02-20", "status": "In Progress"}, "2027-02-15"),
+			"Delayed",
+		)
+		self.assertEqual(
+			dashboard.get_ta_status({"expected_delivery": None, "status": "In Progress"}, "2027-02-15"),
+			"In Progress",
+		)
+
+	def test_dashboard_data_attaches_ta_fields_to_all_three_ppo_only_statuses(self):
+		ppo_names = [
+			f"{TA_PREFIX}PPO-ONTIME",
+			f"{TA_PREFIX}PPO-DELAYED",
+			f"{TA_PREFIX}PPO-NONE",
+			f"{TA_PREFIX}PPO-CLOSED",
+		]
+		orders = [{"name": name, "delivery_date": "2027-02-15", "posting_date": "2026-12-01"} for name in ppo_names]
+		ppos = {
+			name: {"delivery": "2027-02-15", "item": "ITEM-A", "item_name": "A", "boxes": 10, "pieces": None, "lot_shares": {}}
+			for name in ppo_names
+		}
+		linked = {f"{TA_PREFIX}PPO-CLOSED": {"L-CLOSED": "Closed"}}
+		purchase_orders = {f"{TA_PREFIX}PPO-DELAYED": [{"name": "PO-1", "status": "To Receive"}]}
+		with (
+			patch.object(dashboard.frappe, "get_list", return_value=orders),
+			patch.object(dashboard, "get_lots", return_value=[]),
+			patch.object(dashboard, "get_linked_lots", return_value=linked),
+			patch.object(dashboard, "get_purchase_orders", return_value=purchase_orders),
+			patch.object(dashboard, "get_lots_with_work_orders", return_value=set()),
+			patch.object(dashboard, "get_sewing_processes", return_value=[]),
+			patch.object(dashboard, "LotMetrics", return_value=MagicMock()),
+			patch.object(dashboard, "get_ppo_details", return_value=ppos),
+			patch.object(dashboard, "get_product_categories", return_value={}),
+		):
+			rows = {row["ppo"]: row for row in dashboard.get_dashboard_data()["lots"]}
+		ontime = rows[f"{TA_PREFIX}PPO-ONTIME"]
+		self.assertEqual(ontime["status"], ladder.LOT_NOT_LINKED)
+		self.assertEqual(ontime["ta_status"], "On Time")
+		self.assertEqual(ontime["ta_last_action"], "FILE RECEIPT")
+		self.assertEqual(ontime["ta_last_rescheduled_date"], "2026-12-15")
+		self.assertEqual(ontime["ta_last_actual_date"], "2026-12-16")
+		self.assertEqual(ontime["ta_expected_delivery"], "2027-02-02")
+
+		delayed = rows[f"{TA_PREFIX}PPO-DELAYED"]
+		self.assertEqual(delayed["status"], ladder.LOT_NOT_LINKED_PO_CREATED)
+		self.assertEqual(delayed["ta_status"], "Delayed")
+		self.assertEqual(delayed["ta_last_action"], "FABRIC PO RELESING")
+		self.assertEqual(delayed["ta_last_rescheduled_date"], "2026-12-07")
+
+		none_row = rows[f"{TA_PREFIX}PPO-NONE"]
+		self.assertEqual(none_row["ta_status"], "T&A Not Created")
+		self.assertIsNone(none_row["ta_last_action"])
+		self.assertIsNone(none_row["ta_last_rescheduled_date"])
+
+		closed_row = rows[f"{TA_PREFIX}PPO-CLOSED"]
+		self.assertEqual(closed_row["status"], ladder.LOTS_CLOSED)
+		self.assertEqual(closed_row["ta_status"], "On Time")
+		self.assertEqual(closed_row["ta_last_action"], "DISPATCH")
+		self.assertEqual(closed_row["ta_last_rescheduled_date"], "2027-01-15")
+
+
+class TestLatestLotDocuments(TestCase):
+	def setUp(self):
+		self.addCleanup(frappe.db.rollback)
+		lot_a, lot_b = f"{TA_PREFIX}LOT-A", f"{TA_PREFIX}LOT-B"
+		for name, lot, posting_date, posting_time, process, docstatus in [
+			(f"{TA_PREFIX}DC-OLD", lot_a, "2026-12-10", "09:00:00", "Knitting", 1),
+			(f"{TA_PREFIX}DC-NEW", lot_a, "2026-12-15", "11:00:00", "Dyeing", 1),
+			(f"{TA_PREFIX}DC-DRAFT", lot_a, "2026-12-20", "12:00:00", "Cutting", 0),
+			(f"{TA_PREFIX}DC-CAN", lot_b, "2026-12-18", "10:00:00", "Knitting", 2),
+		]:
+			frappe.db.sql(
+				"""insert into `tabYRP Delivery Challan`
+				(name, lot, posting_date, posting_time, process_name, docstatus)
+				values (%s, %s, %s, %s, %s, %s)""",
+				(name, lot, posting_date, posting_time, process, docstatus),
+			)
+		for name, lot, posting_date, posting_time, process, docstatus, is_return in [
+			(f"{TA_PREFIX}GRN-OLD", lot_a, "2026-12-11", "09:00:00", "Knitting", 1, 0),
+			(f"{TA_PREFIX}GRN-NEW", lot_a, "2026-12-16", "14:00:00", "Dyeing", 1, 0),
+			(f"{TA_PREFIX}GRN-RET", lot_a, "2026-12-19", "15:00:00", "Dyeing", 1, 1),
+			(f"{TA_PREFIX}GRN-DRAFT", lot_b, "2026-12-18", "10:00:00", "Knitting", 0, 0),
+		]:
+			frappe.db.sql(
+				"""insert into `tabYRP Goods Received Note`
+				(name, lot, posting_date, posting_time, process_name, docstatus, is_return)
+				values (%s, %s, %s, %s, %s, %s, %s)""",
+				(name, lot, posting_date, posting_time, process, docstatus, is_return),
+			)
+
+	def test_returns_latest_submitted_dc_and_non_return_grn_per_lot_and_process(self):
+		lot_a, lot_b = f"{TA_PREFIX}LOT-A", f"{TA_PREFIX}LOT-B"
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan`
+			(name, lot, posting_date, posting_time, process_name, docstatus)
+			values (%s, %s, %s, %s, %s, 1)""",
+			(f"{TA_PREFIX}DC-KNIT-OLDER", lot_a, "2026-12-08", "08:00:00", "Knitting"),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note`
+			(name, lot, posting_date, posting_time, process_name, docstatus, is_return)
+			values (%s, %s, %s, %s, %s, 1, 0)""",
+			(f"{TA_PREFIX}GRN-KNIT-OLDER", lot_a, "2026-12-09", "08:00:00", "Knitting"),
+		)
+		dcs = production_orders.get_latest_delivery_challans_by_process([lot_a, lot_b])
+		grns = production_orders.get_latest_goods_received_notes_by_process([lot_a, lot_b])
+		self.assertNotIn(lot_b, dcs)
+		self.assertNotIn(lot_b, grns)
+		self.assertEqual(
+			{proc: entry[1] for proc, entry in dcs[lot_a].items()},
+			{
+				"Knitting": {"name": f"{TA_PREFIX}DC-OLD", "posting_date": "2026-12-10", "process_name": "Knitting"},
+				"Dyeing": {"name": f"{TA_PREFIX}DC-NEW", "posting_date": "2026-12-15", "process_name": "Dyeing"},
+			},
+		)
+		self.assertEqual(
+			{proc: entry[1] for proc, entry in grns[lot_a].items()},
+			{
+				"Knitting": {"name": f"{TA_PREFIX}GRN-OLD", "posting_date": "2026-12-11", "process_name": "Knitting"},
+				"Dyeing": {"name": f"{TA_PREFIX}GRN-NEW", "posting_date": "2026-12-16", "process_name": "Dyeing"},
+			},
+		)
+		# Dyeing is newer than Knitting, so pick_latest_stage_document across both returns Dyeing.
+		self.assertEqual(
+			dashboard.pick_latest_stage_document(dcs, lot_a, {"Knitting", "Dyeing"})["name"],
+			f"{TA_PREFIX}DC-NEW",
+		)
+		self.assertEqual(
+			dashboard.pick_latest_stage_document(grns, lot_a, {"Knitting", "Dyeing"})["name"],
+			f"{TA_PREFIX}GRN-NEW",
+		)
+
+	def test_stage_picker_returns_only_current_stage_dc_and_grn_never_previous_stage(self):
+		lot_a = f"{TA_PREFIX}LOT-A"
+		dcs_by_proc = production_orders.get_latest_delivery_challans_by_process([lot_a])
+		grns_by_proc = production_orders.get_latest_goods_received_notes_by_process([lot_a])
+		# Knitting gets Knitting's DC/GRN, Dyeing gets Dyeing's DC/GRN, Washing gets None (not Dyeing's!)
+		self.assertEqual(dashboard.pick_latest_stage_document(dcs_by_proc, lot_a, {"Knitting"})["name"], f"{TA_PREFIX}DC-OLD")
+		self.assertEqual(dashboard.pick_latest_stage_document(dcs_by_proc, lot_a, {"Dyeing"})["name"], f"{TA_PREFIX}DC-NEW")
+		self.assertIsNone(dashboard.pick_latest_stage_document(dcs_by_proc, lot_a, {"Washing"}))
+		self.assertEqual(dashboard.pick_latest_stage_document(grns_by_proc, lot_a, {"Knitting"})["name"], f"{TA_PREFIX}GRN-OLD")
+		self.assertEqual(dashboard.pick_latest_stage_document(grns_by_proc, lot_a, {"Dyeing"})["name"], f"{TA_PREFIX}GRN-NEW")
+		self.assertIsNone(dashboard.pick_latest_stage_document(grns_by_proc, lot_a, {"Washing"}))
+
+	def test_lot_ta_summaries_attach_to_lot_rows(self):
+		lot_a = f"{TA_PREFIX}LOT-A"
+		frappe.db.sql(
+			"""insert into `tabSD YRP Time and Action`
+			(name, against, against_id, docstatus, status, end_date)
+			values (%s, 'SD YRP Lot', %s, 0, 'In Progress', '2027-02-10')""",
+			(f"{TA_PREFIX}TA-LOTA", lot_a),
+		)
+		frappe.db.sql(
+			"""insert into `tabSD YRP Time and Action Detail`
+			(name, parent, parenttype, parentfield, idx, action, rescheduled_date, actual_date)
+			values (%s, %s, 'SD YRP Time and Action', 'details', 1, 'KNITTING', '2026-12-10', '2026-12-11')""",
+			(f"{TA_PREFIX}TA-LOTA-D1", f"{TA_PREFIX}TA-LOTA"),
+		)
+		summaries = production_orders.get_time_and_action_summaries(production_orders.LOT, [lot_a])
+		self.assertEqual(summaries[lot_a]["last_action"], "KNITTING")
+		self.assertEqual(summaries[lot_a]["last_rescheduled_date"], "2026-12-10")
+		self.assertEqual(summaries[lot_a]["expected_delivery"], "2027-02-10")
+
+	def test_dc_and_grn_details_return_supplier_reference_and_items(self):
+		dc_name, grn_name = f"{TA_PREFIX}DC-NEW", f"{TA_PREFIX}GRN-NEW"
+		frappe.db.sql(
+			"""update `tabYRP Delivery Challan`
+			set work_order='WO-1', supplier='Dyeing-1', supplier_name='Dyeing-1', total_delivered_qty=56
+			where name=%s""",
+			(dc_name,),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan Item`
+			(name, parent, parenttype, parentfield, idx, item_variant, delivered_quantity, qty, uom)
+			values (%s, %s, 'YRP Delivery Challan', 'items', 1, 'Jersey Fabric-20-Plain', 56, 56, 'Kg')""",
+			(f"{TA_PREFIX}DCI-1", dc_name),
+		)
+		frappe.db.sql(
+			"""update `tabYRP Goods Received Note`
+			set against='YRP Work Order', against_id='WO-1', supplier='Dyeing-1', supplier_name='Dyeing-1',
+				supplier_document_no='SDOC-WO-1', total_received_quantity=54
+			where name=%s""",
+			(grn_name,),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note Item`
+			(name, parent, parenttype, parentfield, idx, item_variant, quantity, uom)
+			values (%s, %s, 'YRP Goods Received Note', 'items', 1, 'Jersey Fabric-20-White', 54, 'Kg')""",
+			(f"{TA_PREFIX}GRNI-1", grn_name),
+		)
+		dc_details = production_orders.get_delivery_challan_details([dc_name])
+		grn_details = production_orders.get_goods_received_note_details([grn_name])
+		self.assertEqual(dc_details[dc_name]["work_order"], "WO-1")
+		self.assertEqual(dc_details[dc_name]["supplier"], "Dyeing-1")
+		self.assertEqual(dc_details[dc_name]["total_qty"], 56.0)
+		self.assertEqual(dc_details[dc_name]["items"], [{"item": "Jersey Fabric-20-Plain", "qty": 56.0, "uom": "Kg"}])
+		self.assertEqual(grn_details[grn_name]["against_id"], "WO-1")
+		self.assertEqual(grn_details[grn_name]["supplier_document_no"], "SDOC-WO-1")
+		self.assertEqual(grn_details[grn_name]["total_qty"], 54.0)
+		self.assertEqual(grn_details[grn_name]["items"], [{"item": "Jersey Fabric-20-White", "qty": 54.0, "uom": "Kg"}])
+
+	def test_empty_or_unpermitted_makes_no_query(self):
+		with patch.object(production_orders.frappe.db, "sql") as sql:
+			self.assertEqual(production_orders.get_latest_delivery_challans_by_process([]), {})
+			self.assertEqual(production_orders.get_latest_goods_received_notes_by_process([]), {})
+		sql.assert_not_called()
+		with (
+			patch.object(production_orders.frappe, "has_permission", return_value=False),
+			patch.object(production_orders.frappe.db, "sql") as sql,
+		):
+			self.assertEqual(production_orders.get_latest_delivery_challans_by_process(["L-1"]), {})
+			self.assertEqual(production_orders.get_latest_goods_received_notes_by_process(["L-1"]), {})
+		sql.assert_not_called()
