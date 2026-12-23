@@ -255,6 +255,12 @@ def keep_entered_secondary_pairs(doc):
 		for row in doc.get(table) or []:
 			if row.meta.get_field(QUANTITIES_FIELD) and is_secondary_pair_edited(row):
 				set_secondary_quantities(row, read_secondary_quantities(row))
+			elif not row.meta.get_field(QUANTITIES_FIELD):
+				row._entered_secondary_pair = (
+					(row.get("secondary_uom"), flt(row.get("secondary_qty")))
+					if row.get("secondary_uom")
+					else None
+				)
 
 
 def apply_row_secondary_quantities(doc):
@@ -263,6 +269,11 @@ def apply_row_secondary_quantities(doc):
 		for row in doc.get(table) or []:
 			item_variant = row.get("item_variant") or row.get("item") or row.get("item_code")
 			if item_variant and row.meta.get_field("secondary_uom"):
+				if not row.meta.get_field(QUANTITIES_FIELD):
+					entered = getattr(row, "_entered_secondary_pair", None)
+					row._entered_secondary_pair = None
+					if entered is not None:
+						row.secondary_uom, row.secondary_qty = entered
 				apply_secondary_quantities(
 					row,
 					get_variant_secondary_uoms(item_variant),
