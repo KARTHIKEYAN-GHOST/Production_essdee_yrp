@@ -58,6 +58,29 @@ class EssdeeWorkOrder(WorkOrder):
 		validate_work_order_submit(self)
 		return super().before_submit()
 
+	def before_cancel(self):
+		# Cancel submitted Material Requests before base YRP link checks.
+		# Each MR's before_cancel blocks cancellation if any non-cancelled DC or Stock Entry exists against it.
+		if frappe.db.exists("DocType", "SD YRP Material Request"):
+			mr_names = frappe.get_all(
+				"SD YRP Material Request",
+				filters={"against": "YRP Work Order", "against_id": self.name, "docstatus": 1},
+				pluck="name",
+				order_by="creation desc",
+			)
+			for mr_name in mr_names:
+				mr = frappe.get_doc("SD YRP Material Request", mr_name)
+				if mr.docstatus == 1:
+					mr.cancel()
+
+		result = super().before_cancel()
+		ignored = list(getattr(self, "ignore_linked_doctypes", None) or ())
+		for dt in ("SD YRP Material Request", "YRP Stock Entry"):
+			if dt not in ignored:
+				ignored.append(dt)
+		self.ignore_linked_doctypes = tuple(ignored)
+		return result
+
 	def get_receivable_process_cost(self):
 		"""The Lot's cost first, then a lot-less cost when the Process allows one."""
 		return super().get_receivable_process_cost() or get_lotless_process_cost(self, get_approved_filters())

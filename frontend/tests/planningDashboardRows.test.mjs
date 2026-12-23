@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -16,6 +17,7 @@ import {
 	isProcessStatusFilter,
 	isProcessTotalsFilter,
 	rowDrill,
+	shouldDrillPpoClick,
 	showPreviousStageColumn,
 	sortDashboardRows,
 	statusCards,
@@ -394,4 +396,17 @@ test("every status filter preserves the exact same canonical column order", () =
 			assert.ok(indices[i] > indices[i - 1], `Out-of-order columns in ${statuses}: ${headers}`)
 		}
 	}
+})
+
+test("PPO clicks drill into PPO Tracking on plain click and open the PPO link directly on Ctrl/Cmd+Click", () => {
+	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false }), true)
+	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }), false)
+	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: false, metaKey: true, shiftKey: false, altKey: false }), false)
+	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: false, metaKey: false, shiftKey: true, altKey: false }), false)
+	assert.equal(shouldDrillPpoClick({ button: 1, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false }), false)
+
+	const tableSource = readFileSync(new URL("../src/departments/planning/dashboard/DashboardTable.vue", import.meta.url), "utf8")
+	assert.match(tableSource, /<RouterLink v-else custom v-slot="\{ href \}" :to="ppoRoute\(row\)">/)
+	assert.match(tableSource, /<a :href="href" class="pd-link" data-ppo-link @click="onPpoClick\(\$event, row\)">/)
+	assert.match(tableSource, /if \(!shouldDrillPpoClick\(event\)\) return/)
 })

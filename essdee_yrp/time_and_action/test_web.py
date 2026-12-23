@@ -36,6 +36,15 @@ class TestTimeAndActionWeb(TimeAndActionTestCase):
 		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(item=item)])
 		self.assertEqual(get_open_time_and_actions(lot=self.lot, item="TA-NO-SUCH-ITEM"), [])
 
+	def test_action_filter_returns_only_pending_matching_action(self):
+		doc = frappe.get_doc(TIME_AND_ACTION, self.name)
+		first, second = doc.details[0], doc.details[1]
+		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(action=first.action)])
+		self.assertEqual(get_open_time_and_actions(lot=self.lot, action="TA-NO-SUCH-ACTION"), [])
+		frappe.db.set_value("SD YRP Time and Action Detail", first.name, "actual_date", first.rescheduled_date)
+		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=first.action)])
+		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(action=second.action)])
+
 	def test_completed_is_left_out(self):
 		frappe.db.set_value(TIME_AND_ACTION, self.name, "status", "Completed")
 		self.assertEqual(get_open_time_and_actions(lot=self.lot), [])

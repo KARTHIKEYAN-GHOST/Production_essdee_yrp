@@ -494,6 +494,14 @@ def _capability_candidates(
 			"label": _("Create Material Receipt"),
 			"eligible": bool(action_context.get("can_create_material_receipt")),
 		},
+		"create_material_request": {
+			"label": _("Create Material Request"),
+			"eligible": bool(action_context.get("can_create_material_request")),
+		},
+		"create_stock_entry_from_mr": {
+			"label": _("Create Stock Entry"),
+			"eligible": bool(is_open and _target_create_permission("YRP Stock Entry", adapter)),
+		},
 		"create_cutting_plan": {
 			"label": _("Make Cutting Plan"),
 			"eligible": bool(action_context.get("can_make_cutting_plan")),
@@ -602,6 +610,9 @@ def _build_work_order_workspace(name: str, *, _adapter=None) -> dict:
 	dimensions = _dimension_projection(doc, dimension_loader()) if doc.get("process_name") else []
 	delivery_challans = _related_documents(doc.name, "delivery_challan", _adapter)
 	goods_received_notes = _related_documents(doc.name, "goods_received_note", _adapter)
+	from essdee_yrp.fabric_store.documents.material_request import get_work_order_material_requests
+
+	material_requests = get_work_order_material_requests(doc.name)
 	calculated_items = [_as_dict(row) for row in (doc.get("work_order_calculated_items") or [])]
 	corrections = _work_order_corrections(doc.name, group_items)
 	readable_fields = {field["fieldname"] for field in workspace["fields"]}
@@ -643,6 +654,7 @@ def _build_work_order_workspace(name: str, *, _adapter=None) -> dict:
 			"related": {
 				"delivery_challans": delivery_challans,
 				"goods_received_notes": goods_received_notes,
+				"material_requests": material_requests,
 			},
 			# Compatibility aliases consumed by the current Work Order page.
 			"details": workspace["fields"],

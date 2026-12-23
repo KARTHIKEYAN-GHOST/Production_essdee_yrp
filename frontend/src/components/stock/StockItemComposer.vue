@@ -126,7 +126,7 @@
 					<div class="stock-composer__table-scroll" tabindex="0" role="region" :aria-label="`${group.name || group.item || 'Added items'} table`">
 						<table>
 							<thead><tr><th v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select :checked="isGroupSelected(groupIndex)" :indeterminate="isGroupPartlySelected(groupIndex)" :disabled="disabled || preparing" :aria-label="`Select all ${group.name || group.item || 'added'} rows`" @change="toggleGroup(groupIndex, $event.target.checked)"></th><th>#</th><th>Item</th><th v-for="dimension in dimensions" :key="dimension.fieldname">{{ dimension.label }}</th><th v-for="attribute in group.attributes" :key="attribute">{{ attribute }}</th><template v-if="operation === 'purchase_order'"><th>Delivery location</th><th>Required by</th><th class="stock-composer__number">Discount</th></template><th v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number">{{ value }}</th><th v-if="!group.primary_attribute">{{ quantityLabel }}</th><th class="stock-composer__number">Total</th><th>UOM</th><th v-if="rowComments">Comments</th><th v-if="!readOnly"></th></tr></thead>
-								<tbody><tr v-for="(row, itemIndex) in group.items" :key="`${row.name}-${itemIndex}`"><td v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(rowKey(groupIndex, itemIndex))" :disabled="disabled || preparing" :aria-label="`Select ${row.name}`" @change="rowSelection.toggle(rowKey(groupIndex, itemIndex), $event.target.checked)"></td><td>{{ itemIndex + 1 }}</td><td><strong>{{ row.name }}</strong><span v-if="rowNote(row)" class="stock-composer__row-note">{{ rowNote(row) }}</span><slot name="row-warning" :row="row" :group="group" :group-index="groupIndex" :item-index="itemIndex" /></td><td v-for="dimension in dimensions" :key="dimension.fieldname">{{ row.dimensions?.[dimension.fieldname] || "—" }}</td><td v-for="attribute in group.attributes" :key="attribute">{{ attributeDisplay(row, attribute) || "—" }}</td><template v-if="operation === 'purchase_order'"><td>{{ row.delivery_location || "—" }}</td><td>{{ formatDate(row.schedule_date) }}</td><td class="stock-composer__number">{{ formatQty(row.discount_percentage) }}%</td></template><td v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(row.values?.[value]?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.[value])" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.[value]) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.[value]?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.[value]?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.[value])) }}</span></template></td><td v-if="!group.primary_attribute" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(row.values?.default?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.default)" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.default) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.default?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.default?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.default)) }}</span></template></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(rowTotal(row)) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(rowAmount(row)) }}</span></td><td>{{ row.default_uom || "—" }}</td><td v-if="rowComments" class="stock-composer__comments">{{ row.comments || "—" }}</td><td v-if="!readOnly"><div class="stock-composer__actions"><button type="button" title="Edit item" :aria-label="`Edit ${row.name}`" :disabled="disabled || preparing" @click="editItem(groupIndex, itemIndex)"><i class="pi pi-pencil" aria-hidden="true"></i></button></div></td></tr></tbody>
+								<tbody><tr v-for="(row, itemIndex) in group.items" :key="`${row.name}-${itemIndex}`"><td v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(rowKey(groupIndex, itemIndex))" :disabled="disabled || preparing" :aria-label="`Select ${row.name}`" @change="rowSelection.toggle(rowKey(groupIndex, itemIndex), $event.target.checked)"></td><td>{{ itemIndex + 1 }}</td><td><strong>{{ row.name }}</strong><span v-if="rowNote(row)" class="stock-composer__row-note">{{ rowNote(row) }}</span><slot name="row-warning" :row="row" :group="group" :group-index="groupIndex" :item-index="itemIndex" /></td><td v-for="dimension in dimensions" :key="dimension.fieldname">{{ row.dimensions?.[dimension.fieldname] || "—" }}</td><td v-for="attribute in group.attributes" :key="attribute">{{ attributeDisplay(row, attribute) || "—" }}</td><template v-if="operation === 'purchase_order'"><td>{{ row.delivery_location || "—" }}</td><td>{{ formatDate(row.schedule_date) }}</td><td class="stock-composer__number">{{ formatQty(row.discount_percentage) }}%</td></template><td v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number stock-composer__metric"><input v-if="inlineEditable && !readOnly" type="number" min="0" step="0.001" class="stock-composer__inline-qty" :value="row.values?.[value]?.qty ?? 0" :disabled="disabled || preparing" :aria-label="`${quantityLabel} ${value} for ${row.name}`" @input="updateInlineQty(row, value, $event.target.value)" /><strong v-else>{{ formatQty(row.values?.[value]?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.[value])" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.[value]) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.[value]?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.[value]?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.[value])) }}</span></template></td><td v-if="!group.primary_attribute" class="stock-composer__number stock-composer__metric"><input v-if="inlineEditable && !readOnly" type="number" min="0" step="0.001" class="stock-composer__inline-qty" :value="row.values?.default?.qty ?? 0" :disabled="disabled || preparing" :aria-label="`${quantityLabel} for ${row.name}`" @input="updateInlineQty(row, 'default', $event.target.value)" /><strong v-else>{{ formatQty(row.values?.default?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.default)" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.default) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.default?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.default?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.default)) }}</span></template></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(rowTotal(row)) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(rowAmount(row)) }}</span></td><td>{{ row.default_uom || "—" }}</td><td v-if="rowComments" class="stock-composer__comments">{{ row.comments || "—" }}</td><td v-if="!readOnly"><div class="stock-composer__actions"><button type="button" title="Edit item" :aria-label="`Edit ${row.name}`" :disabled="disabled || preparing" @click="editItem(groupIndex, itemIndex)"><i class="pi pi-pencil" aria-hidden="true"></i></button></div></td></tr></tbody>
 							<tfoot v-if="group.items.length > 1"><tr v-for="bucket in groupTotals(group)" :key="bucket.uom" class="stock-composer__footer"><th :colspan="footerLabelSpan(group)" scope="row">{{ footerLabel(group, bucket) }}</th><td v-for="value in valueKeys(group)" :key="value" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(bucket.values[value].qty) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(bucket.values[value].amount) }}</span></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(bucket.total.qty) }}</strong><span v-if="operation === 'purchase_order' || bucket.total.amount" class="stock-composer__price">Amount {{ formatMoney(bucket.total.amount) }}</span></td><td>{{ bucket.uom || "—" }}</td><td v-if="rowComments"></td><td v-if="!readOnly"></td></tr></tfoot>
 						</table>
 					</div>
@@ -168,6 +168,7 @@ const props = defineProps({
 	groupsPreparer: { type: Function, default: null },
 	currency: { type: String, default: "" },
 	readOnly: { type: Boolean, default: false },
+	inlineEditable: { type: Boolean, default: false },
 	naturalTableFlow: { type: Boolean, default: false },
 	disabled: { type: Boolean, default: false },
 	entryDefaults: { type: Object, default: () => ({}) },
@@ -491,6 +492,14 @@ function commit() {
 	const value = clone(groups.value)
 	emit("update:modelValue", value)
 	emit("dirty")
+}
+
+function updateInlineQty(row, key, rawValue) {
+	const parsed = Number(rawValue)
+	const qty = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+	row.values = row.values || {}
+	row.values[key] = { ...(row.values[key] || { rate: 0 }), qty }
+	commit()
 }
 
 function sameGroup(left, right) {
@@ -1081,6 +1090,24 @@ function clone(value) { return value === undefined ? {} : JSON.parse(JSON.string
 
 .stock-composer__empty span {
 	font-size: var(--erp-font-size-caption);
+}
+
+.stock-composer__inline-qty {
+	width: 88px;
+	height: 32px;
+	padding: 4px 8px;
+	border: 1px solid var(--erp-border-strong);
+	border-radius: var(--erp-control-radius);
+	background: var(--erp-surface);
+	color: var(--erp-text);
+	text-align: right;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.stock-composer__inline-qty:focus {
+	outline: none;
+	border-color: var(--erp-accent);
 }
 
 @media (max-width: 980px) {

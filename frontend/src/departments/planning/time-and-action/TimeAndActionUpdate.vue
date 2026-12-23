@@ -1,6 +1,6 @@
 <template>
 	<DepartmentPage title="Time and Action Update" :back-to="documentBack || backTo" :back-label="documentBack ? documentLabel : backLabel" :inline-navigation="!documentBack" flat full-width>
-		<TimeAndActionUpdatePanel :lot="route.query.lot || ''" :item="route.query.item || ''" :ta="route.query.ta || ''" @navigate="router.replace({ query: { ...$event, back: documentBack || undefined } })" />
+		<TimeAndActionUpdatePanel :lot="route.query.lot || ''" :item="route.query.item || ''" :action="route.query.action || ''" :ta="route.query.ta || ''" @navigate="router.replace({ query: { ...$event, back: documentBack || undefined } })" />
 	</DepartmentPage>
 </template>
 

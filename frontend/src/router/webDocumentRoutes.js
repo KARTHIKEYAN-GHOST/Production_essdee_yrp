@@ -26,6 +26,7 @@ const recordRoutes = {
 	"SD YRP Bulk Work Order": (name) => `/web/merch/bulk-work-orders/${encodeURIComponent(name)}`,
 	"SD YRP Fabric Bill": (name) => `/web/merch/fabric-bills/${encodeURIComponent(name)}`,
 	"SD YRP PO Material Request": (name) => `/web/merch-purchase/po-material-requests/${encodeURIComponent(name)}`,
+	"SD YRP Material Request": (name) => `/web/fabric-store/material-requests/${encodeURIComponent(name)}`,
 	"Supplier": (name) => `/web/merch/suppliers/${encodeURIComponent(name)}`,
 	"YRP Stock Entry": (name) => `/web/fabric-store/stock-transfers?operation=stock_entry&name=${encodeURIComponent(name)}`,
 	"YRP Stock Reconciliation": (name) => `/web/fabric-store/stock-transfers?operation=stock_reconciliation&name=${encodeURIComponent(name)}`,
@@ -118,6 +119,7 @@ export const DEPARTMENT_RECORD_ROUTES = {
 	},
 	"/accessory-store": {
 		"YRP Work Order": (name) => `/web/accessory-store/work-orders/${encodeURIComponent(name)}`,
+		"SD YRP Material Request": (name) => `/web/accessory-store/material-requests/${encodeURIComponent(name)}`,
 		...documentRoutes("/accessory-store"),
 		...stockTransferRoutes("/accessory-store"),
 		...itemConversionRoutes("/accessory-store"),

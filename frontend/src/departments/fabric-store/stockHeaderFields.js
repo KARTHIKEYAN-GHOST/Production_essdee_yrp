@@ -17,6 +17,7 @@ export function buildStockHeaderFields(operation, form, editor) {
 	if (operation === "stock_entry") {
 		link("from_supplier", "From Location", "Supplier", false, protectedFields || receipt)
 		link("to_supplier", "To Location", "Supplier", false, protectedFields || receipt)
+		if (form.material_request) link("material_request", "Material Request", "SD YRP Material Request", false, true)
 		if (receipt) link("outgoing_stock_entry", "Outgoing Stock Entry", "YRP Stock Entry", true, true)
 		link("from_warehouse", "From Warehouse", "Warehouse", form.purpose !== "Material Receipt", protectedFields || receipt || form.purpose === "Material Receipt")
 		if (["Send to Warehouse", "Material Receipt", "Receive at Warehouse"].includes(form.purpose) || protectedFields) link("to_warehouse", "To Warehouse", "Warehouse", true, protectedFields || receipt)

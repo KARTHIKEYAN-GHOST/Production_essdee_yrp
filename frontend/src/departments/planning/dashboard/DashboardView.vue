@@ -6,7 +6,7 @@
 					<InlinePageNavigation :show-back="false" />
 					<div>
 						<h1 id="pd-dashboard-title">Dashboard</h1>
-						<p>{{ formatQuantity(ppoTotal) }} open PPOs; their open lots below. Filters narrow every section and the cards add up the table's lots; click a figure, PPO or Lot to open it in PPO Tracking.</p>
+						<p>{{ formatQuantity(ppoTotal) }} open PPOs; their open lots below. Filters narrow every section and the cards add up the table's lots; click a figure, PPO or Lot to open it in PPO Tracking (Ctrl+Click a PPO to open it directly).</p>
 					</div>
 				</div>
 				<div class="pd-head__end">

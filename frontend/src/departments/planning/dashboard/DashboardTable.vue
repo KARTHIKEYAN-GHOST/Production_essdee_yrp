@@ -24,8 +24,10 @@
 					<tr v-for="(row, index) in shown.rows" :key="rowKey(row)" :class="{ 'is-dispatched': row.status === 'Dispatched', 'is-unlinked': isUnlinked(row) }" :data-row="rowKey(row)">
 						<td class="pd-number pd-muted">{{ index + 1 }}</td>
 						<td>
-							<RouterLink v-if="hasPurchaseOrders(row)" class="pd-link" :to="{ name: PLANNING_ROUTES.productionOrder, params: { productionOrderId: row.ppo } }" data-ppo-link>{{ row.ppo }}</RouterLink>
-							<button v-else type="button" class="pd-link" @click="emit('drill', rowDrill(row, false))">{{ row.ppo }}</button>
+							<RouterLink v-if="hasPurchaseOrders(row)" class="pd-link" :to="ppoRoute(row)" data-ppo-link>{{ row.ppo }}</RouterLink>
+							<RouterLink v-else custom v-slot="{ href }" :to="ppoRoute(row)">
+								<a :href="href" class="pd-link" data-ppo-link @click="onPpoClick($event, row)">{{ row.ppo }}</a>
+							</RouterLink>
 							<small v-if="hasPurchaseOrders(row) && ppoOnly(row).posting_date" class="pd-sub" data-posting-date>Posting Date {{ formatDisplayDate(ppoOnly(row).posting_date) }}</small>
 						</td>
 						<td v-if="!hideLotColumn" :class="isGrouped || hasPurchaseOrders(row) ? 'pd-lots-cell' : 'pd-lot-cell'">
@@ -157,7 +159,7 @@ import PurchaseOrderCard from "./PurchaseOrderCard.vue"
 import { copyCsv } from "./copyCsv.js"
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
 import { daysBetween, formatQuantity, plural } from "./dashboardFormat.js"
-import { LOTS_CLOSED, LOT_NOT_LINKED, LOT_NOT_LINKED_PO_CREATED, MATERIAL_RECEIVED, NO_DC_GRN_STATUSES, SUMMED_FIELDS, TA_NOT_CREATED, dashboardCsv, dashboardTableMode, groupDashboardRows, isPpoOnlyRow, isProcessTotalsFilter, rowDrill, showPreviousStageColumn, sortDashboardRows, taStatusTone } from "./dashboardRows.js"
+import { LOTS_CLOSED, LOT_NOT_LINKED, LOT_NOT_LINKED_PO_CREATED, MATERIAL_RECEIVED, NO_DC_GRN_STATUSES, SUMMED_FIELDS, TA_NOT_CREATED, dashboardCsv, dashboardTableMode, groupDashboardRows, isPpoOnlyRow, isProcessTotalsFilter, rowDrill, shouldDrillPpoClick, showPreviousStageColumn, sortDashboardRows, taStatusTone } from "./dashboardRows.js"
 import { useRowWindow } from "./rowWindow.js"
 
 /** Flat lot table (or one row per PPO) with sorting, rows loading as it scrolls, and Copy CSV. */
@@ -291,6 +293,13 @@ const rowKey = (row) => (isGrouped.value || !row.lot ? row.ppo : row.lot)
 const linkedLots = (row) => row.lots.filter((lot) => lot.lot)
 const ppoOnly = (row) => (row.isGroup ? row.lots[0] : row)
 const hasPurchaseOrders = (row) => isUnlinked(row) && Boolean(row.purchase_orders?.length)
+const ppoRoute = (row) => ({ name: PLANNING_ROUTES.productionOrder, params: { productionOrderId: row.ppo } })
+
+function onPpoClick(event, row) {
+	if (!shouldDrillPpoClick(event)) return
+	event.preventDefault()
+	emit("drill", rowDrill(row, false))
+}
 const poDetail = (order) => ({ ...order, ...(props.purchaseOrders[order.name] || {}) })
 const dcDetail = (doc) => ({ ...doc, ...(props.deliveryChallans[doc.name] || {}) })
 const grnDetail = (doc) => ({ ...doc, ...(props.goodsReceivedNotes[doc.name] || {}) })

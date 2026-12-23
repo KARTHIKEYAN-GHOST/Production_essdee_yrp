@@ -21,6 +21,7 @@
 				:update-type="form.update_type"
 				:editor="editor"
 				:read-only="editor.protected_completion"
+				:inline-editable="operation === 'stock_entry' && !editor.protected_completion"
 				:schema-loader="loadSchema"
 				:row-preparer="prepareRow"
 			/>
@@ -111,6 +112,7 @@ function updateField(fieldname, value) {
 	supplierAutofill.supplierChanged(props.operation, fieldname)
 	stockEntryAutofill.locationChanged(props.operation, fieldname)
 	if (fieldname === "purpose" && value === "Material Receipt") form.from_warehouse = ""
+	if (fieldname === "purpose" && (value === "Material Issue" || value === "Material Consumed")) form.to_warehouse = ""
 	if (fieldname === "warehouse") refreshStockUpdateRates()
 }
 
@@ -171,6 +173,17 @@ async function save(submit) {
 	fieldErrors.value = requiredFieldErrors(headerFields.value, form)
 	if (Object.keys(fieldErrors.value).length) return
 	if (!itemDetails.value.some((group) => group.items?.length)) { error.value = "Add at least one Item."; return }
+	const mandatoryDimensions = (editor.value.dimensions || []).filter((dim) => dim.mandatory)
+	for (const group of itemDetails.value) {
+		for (const row of group.items || []) {
+			for (const dim of mandatoryDimensions) {
+				if (!row.dimensions?.[dim.fieldname]) {
+					error.value = `${dim.label} is required for ${row.name || "every item"}.`
+					return
+				}
+			}
+		}
+	}
 	saving.value = true
 	saveMode.value = submit ? "submit" : "draft"
 	error.value = ""
@@ -221,7 +234,7 @@ function requestVisibility(value) {
 	})
 	emit("update:visible", false)
 }
-function emptyForm() { return { from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, sd_yrp_excess_from_purchase_order: 0, comments: "" } }
+function emptyForm() { return { against: "", against_id: "", material_request: "", from_supplier: "", to_supplier: "", outgoing_stock_entry: "", skip_transit: 0, purpose: "", update_type: "", from_warehouse: "", to_warehouse: "", default_warehouse: "", default_supplier: "", warehouse: "", supplier: "", posting_date: "", posting_time: "", edit_posting_date_and_time: 0, transfer_supplier: "", vehicle_no: "", terms_and_condition: "", additional_amount: 0, sd_yrp_excess_from_purchase_order: 0, comments: "" } }
 function clone(value) { return JSON.parse(JSON.stringify(value || [])) }
 </script>
 

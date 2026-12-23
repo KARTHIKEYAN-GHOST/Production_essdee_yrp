@@ -7,7 +7,11 @@ const SHEET = "essdee_yrp.time_and_action.sheet"
 const PRODUCTION_ORDER = "essdee_yrp.time_and_action.production_order"
 
 export function getOpenTimeAndActions(filters) {
-	return callMethod(`${WEB}.get_open_time_and_actions`, { lot: filters.lot || null, item: filters.item || null })
+	return callMethod(`${WEB}.get_open_time_and_actions`, {
+		lot: filters.lot || null,
+		item: filters.item || null,
+		action: filters.action || null,
+	})
 }
 
 export function getTimeAndActionSheet(filters) {

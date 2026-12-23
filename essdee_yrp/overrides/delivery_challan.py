@@ -65,9 +65,13 @@ class EssdeeDeliveryChallan(DeliveryChallan):
 			validate_exact_source_limits,
 			validate_other_lot_fetch,
 		)
+		from essdee_yrp.fabric_store.documents.material_request import (
+			validate_dc_against_material_request,
+		)
 
 		validate_exact_source_limits(self)
 		validate_other_lot_fetch(self)
+		validate_dc_against_material_request(self)
 
 	def submit(self):
 		from essdee_yrp import delivery_challan_hooks
@@ -98,6 +102,11 @@ class EssdeeDeliveryChallan(DeliveryChallan):
 			self._lock_current_work_order()
 		delivery_challan_hooks.validate_other_lot_fetch(self)
 		delivery_challan_hooks.execute_other_lot_transfer(self)
+		from essdee_yrp.fabric_store.documents.material_request import (
+			validate_dc_against_material_request,
+		)
+
+		validate_dc_against_material_request(self)
 		return super().before_submit()
 
 	def before_cancel(self):

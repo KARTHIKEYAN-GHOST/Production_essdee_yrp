@@ -111,14 +111,14 @@ const taSource = (file) => readFileSync(new URL(`../src/departments/planning/tim
 
 test("update page is a split view: queue on the left, the ?ta= T&A in the cockpit", () => {
 	const panel = taSource("TimeAndActionUpdatePanel.vue")
-	assert.match(panel, /<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item"/)
+	assert.match(panel, /<TimeAndActionQueue v-model:lot="filters.lot" v-model:item="filters.item" v-model:action="filters.action"/)
 	assert.match(panel, /<TimeAndActionEditor v-if="selected" :key="selected" :name="selected"/)
 	assert.match(panel, /selected = ref\(props.ta\)/)
-	assert.match(panel, /emit\("navigate", \{ lot: filters.lot \|\| undefined, item: filters.item \|\| undefined, ta: selected.value \|\| undefined \}\)/)
+	assert.match(panel, /emit\("navigate", \{ lot: filters.lot \|\| undefined, item: filters.item \|\| undefined, action: filters.action \|\| undefined, ta: selected.value \|\| undefined \}\)/)
 	assert.match(panel, /Discard changes to \$\{selected\}\?/)
 	assert.doesNotMatch(panel, /useRoute|useRouter|ta-list__expand|toggle\(/)
 	const page = taSource("TimeAndActionUpdate.vue")
-	assert.match(page, /<TimeAndActionUpdatePanel :lot="route.query.lot \|\| ''" :item="route.query.item \|\| ''" :ta="route.query.ta \|\| ''" @navigate="router.replace\(\{ query: \{ \.\.\.\$event, back: documentBack \|\| undefined \} \}\)" \/>/)
+	assert.match(page, /<TimeAndActionUpdatePanel :lot="route.query.lot \|\| ''" :item="route.query.item \|\| ''" :action="route.query.action \|\| ''" :ta="route.query.ta \|\| ''" @navigate="router.replace\(\{ query: \{ \.\.\.\$event, back: documentBack \|\| undefined \} \}\)" \/>/)
 	assert.match(taSource("LotTimeAndActionTab.vue"), /query: \{ lot: lot \|\| undefined, ta: data.name, back: route.fullPath \}/)
 })
 
@@ -135,6 +135,7 @@ test("Update page has Back only when opened from a document", () => {
 test("queue cards show the T&A, running delay chip, item, Lot or PO and dated progress", () => {
 	const queue = taSource("TimeAndActionQueue.vue")
 	assert.match(queue, /Open T&A Queue/)
+	assert.match(queue, /<LinkField v-model="item" doctype="Item" label="Item"[\s\S]*?<LinkField v-model="action" doctype="SD YRP Action" label="Action"/)
 	assert.match(queue, /getRunningDelay\(row\.delay\)\.tone === 'late' \? 'late' : 'ok'/)
 	assert.match(queue, /<strong class="ta-card__against">\{\{ againstShortLabel\(row\.against\) \}\} \{\{ row\.against_id \}\}<\/strong>/)
 	assert.match(queue, /<span class="ta-card__name">\{\{ row\.name \}\}<\/span>/)
@@ -281,8 +282,9 @@ test("Edit Lead Time merges with dependency edits, drops unchanged values, and l
 	assert.deepEqual(pruneEditsForRemove(leadOnly, "SEWING"), [])
 
 	const dialog = taSource("UpdateActionsDialog.vue")
-	assert.match(dialog, /<InputNumber[\s\S]*?v-if="!row\.actual_date"[\s\S]*?@update:model-value="changeLeadTime\(row\.action, \$event\)"/)
-	assert.match(dialog, /<span v-else>\{\{ row\.lead_time \}\}<\/span>/)
+	assert.match(dialog, /<div v-if="!row\.actual_date" class="ta-steps__lead-stepper"[\s\S]*?@click="stepLeadTime\(row, -1\)"[\s\S]*?<InputNumber[\s\S]*?@update:model-value="changeLeadTime\(row\.action, \$event\)"[\s\S]*?@click="stepLeadTime\(row, 1\)"/)
+	assert.doesNotMatch(dialog, /show-buttons/)
+	assert.match(dialog, /<span v-else class="ta-steps__lead-static">\{\{ row\.lead_time \}\}<\/span>/)
 
 	const desk = readFileSync(new URL("../../essdee_yrp/public/js/TimeAndAction/TandAUpdateActions.js", import.meta.url), "utf8")
 	assert.match(desk, /function lead_time_cell\(row\)[\s\S]*?if \(row\.actual_date\) return `\$\{value\}`;[\s\S]*?data-edit-lead-time=/)

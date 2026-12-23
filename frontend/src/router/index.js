@@ -135,6 +135,32 @@ const idProps = (param, extra) => (route) => ({ [param]: String(route.params[par
 const Debits = () => import("../departments/accounts/Debits.vue")
 const BulkWorkOrders = () => import("../departments/bulk-work-order/BulkWorkOrders.vue")
 const BulkWorkOrderEditorPage = () => import("../departments/bulk-work-order/BulkWorkOrderEditorPage.vue")
+const MaterialRequestsList = () => import("../departments/fabric-store/material-request/MaterialRequestsList.vue")
+const MaterialRequestPage = () => import("../departments/fabric-store/material-request/MaterialRequestPage.vue")
+
+const FABRIC_MATERIAL_REQUEST_ROUTES = {
+	department: "Fabric Store",
+	departmentPath: "/fabric-store",
+	listPath: "/fabric-store/material-requests",
+	list: "fabric-material-requests",
+	new: "fabric-material-request-new",
+	view: "fabric-material-request",
+}
+const ACCESSORY_MATERIAL_REQUEST_ROUTES = {
+	department: "Accessory Store",
+	departmentPath: "/accessory-store",
+	listPath: "/accessory-store/material-requests",
+	list: "accessory-material-requests",
+	new: "accessory-material-request-new",
+	view: "accessory-material-request",
+}
+function materialRequestPages(routesConfig) {
+	return [
+		{ path: routesConfig.listPath, name: routesConfig.list, component: MaterialRequestsList, props: { materialRequestRoutes: routesConfig } },
+		{ path: `${routesConfig.listPath}/new`, name: routesConfig.new, component: MaterialRequestPage, props: { materialRequestRoutes: routesConfig } },
+		{ path: `${routesConfig.listPath}/:requestId`, name: routesConfig.view, component: MaterialRequestPage, props: idProps("requestId", { materialRequestRoutes: routesConfig }) },
+	]
+}
 
 /** New and document pages of the Box Sticker Print list at `listPath`; the list links to them by these route names. */
 function boxStickerPrintPages(listPath, { newRouteName, viewRouteName }) {
@@ -512,6 +538,7 @@ const routes = [
 		component: FabricStoreSection,
 		props: { section: "work_orders" },
 	},
+	...materialRequestPages(FABRIC_MATERIAL_REQUEST_ROUTES),
 	{
 		path: "/cut-panel-store/movements",
 		name: "cut-panel-movements",
@@ -810,6 +837,7 @@ const routes = [
 			editRouteName: "accessory-purchase-order-edit",
 		},
 	},
+	...materialRequestPages(ACCESSORY_MATERIAL_REQUEST_ROUTES),
 	...departmentDocumentRoutes("accessory", "Accessory Store", ["/accessory-store/delivery-challans", "/accessory-store/goods-received-notes"], { pages: false }),
 	{
 		path: "/accessory-store/delivery-challans/new",

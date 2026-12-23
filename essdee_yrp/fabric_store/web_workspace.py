@@ -54,6 +54,7 @@ from essdee_yrp.web_common import get_scoped_report_access, report_access_scope
 
 DOCUMENT_KEYS = {
 	"work_orders": "YRP Work Order",
+	"material_requests": "SD YRP Material Request",
 	"delivery_challans": "YRP Delivery Challan",
 	"goods_received_notes": "YRP Goods Received Note",
 	"purchase_orders": "Purchase Order",
@@ -84,6 +85,7 @@ SUPPORTED_DOCTYPES = set(
 
 SECTION_LABELS = {
 	"work_orders": _("Work Orders"),
+	"material_requests": _("Material Requests"),
 	"delivery_challans": _("Delivery Challans"),
 	"goods_received_notes": _("Goods Received Notes"),
 	"purchase_orders": _("Purchase Orders"),
@@ -206,6 +208,7 @@ STOCK_OPERATION_FIELDS = {
 		"purpose",
 		"against",
 		"against_id",
+		"material_request",
 		"posting_date",
 		"posting_time",
 		"edit_posting_date_and_time",
@@ -697,6 +700,7 @@ def get_stock_operation_editor(operation: str, name: str | None = None, source_c
 
 	doctype = _require_supported_operation(operation)
 	frappe.has_permission("Item", ptype="read", throw=True)
+	default_dimensions = {}
 	if name:
 		doc = _get_supported_document(doctype, name)
 		frappe.has_permission(doctype, ptype="write", doc=doc, throw=True)
@@ -726,6 +730,17 @@ def get_stock_operation_editor(operation: str, name: str | None = None, source_c
 			}
 		)
 		item_groups = []
+		if operation == "stock_entry" and (source_context or {}).get("material_request"):
+			from essdee_yrp.fabric_store.documents.material_request import (
+				get_stock_entry_prefill_for_material_request,
+			)
+
+			mr_defaults, mr_groups, mr_dimensions = get_stock_entry_prefill_for_material_request(
+				source_context.get("material_request"), source_context=source_context
+			)
+			defaults.update({k: v for k, v in mr_defaults.items() if k in STOCK_OPERATION_FIELDS[operation]})
+			item_groups = mr_groups
+			default_dimensions = mr_dimensions
 		permissions = {
 			"can_create": True,
 			"can_write": False,
@@ -740,7 +755,7 @@ def get_stock_operation_editor(operation: str, name: str | None = None, source_c
 		"operation": operation,
 		"doctype": doctype,
 		"dimensions": _fabric_stock_dimensions(operation),
-		"default_dimensions": {},
+		"default_dimensions": default_dimensions,
 		"locked_dimensions": [],
 		"name": name,
 		"modified": doc.get("modified") if name else None,
