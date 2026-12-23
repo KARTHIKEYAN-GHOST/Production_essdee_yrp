@@ -71,6 +71,7 @@
 									doctype="Item"
 									label=""
 									placeholder="Select Item…"
+									:allow-variants="true"
 									:allow-create="false"
 									:disabled="isBusy"
 									@update:model-value="onRowItemChange(row)"
@@ -94,13 +95,14 @@
 							<td class="mr-num">
 								<input
 									v-if="canEditDraft"
-									type="number"
+									type="text"
+									inputmode="decimal"
 									class="mr-qty-input"
-									min="0"
-									step="any"
-									:value="row.requested_qty"
+									:value="rowQtyText(row)"
 									:disabled="isBusy"
-									@input="updateQty(row, $event.target.value)"
+									@input="applyRowQtyInput(row, $event.target.value)"
+									@blur="commitRowQtyInput(row)"
+									@keydown.enter.prevent="commitRowQtyInput(row)"
 								/>
 								<strong v-else>{{ formatQty(row.requested_qty) }}</strong>
 							</td>
@@ -235,10 +237,13 @@ import DocumentStatusBadge from "../../../components/documents/DocumentStatusBad
 import { formatDisplayDate } from "../../../utils/dateFormat.js"
 import {
 	againstLabel,
+	applyRowQtyInput,
 	cancelBlockedMessage,
+	commitRowQtyInput,
 	formatQty,
 	materialRequestFullPath,
 	normalizeEditableItems,
+	rowQtyText,
 	selectedPayloadItems,
 } from "./materialRequestViews.js"
 
@@ -304,12 +309,6 @@ function applyWorkspace(data) {
 	workspace.value = data
 	editableRows.value = normalizeEditableItems(data.items || [])
 	originalSignature.value = currentSignature.value
-}
-
-function updateQty(row, raw) {
-	const num = Number(raw)
-	row.requested_qty = Number.isFinite(num) && num >= 0 ? num : 0
-	row.selected = row.requested_qty > 0
 }
 
 function addRow() {

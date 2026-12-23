@@ -285,6 +285,9 @@ test("Edit Lead Time merges with dependency edits, drops unchanged values, and l
 	assert.match(dialog, /<div v-if="!row\.actual_date" class="ta-steps__lead-stepper"[\s\S]*?@click="stepLeadTime\(row, -1\)"[\s\S]*?<InputNumber[\s\S]*?@update:model-value="changeLeadTime\(row\.action, \$event\)"[\s\S]*?@click="stepLeadTime\(row, 1\)"/)
 	assert.doesNotMatch(dialog, /show-buttons/)
 	assert.match(dialog, /<span v-else class="ta-steps__lead-static">\{\{ row\.lead_time \}\}<\/span>/)
+	// Rapid removals mutate removes synchronously so the second removal never drops the first.
+	assert.match(dialog, /function removeRow\(action\)[\s\S]*?removes\.value = \[\.\.\.removes\.value, action\][\s\S]*?refresh\(adds\.value, removes\.value, edits\.value\)/)
+	assert.match(dialog, /function schedulePreview[\s\S]*?previewRequest \+= 1/)
 
 	const desk = readFileSync(new URL("../../essdee_yrp/public/js/TimeAndAction/TandAUpdateActions.js", import.meta.url), "utf8")
 	assert.match(desk, /function lead_time_cell\(row\)[\s\S]*?if \(row\.actual_date\) return `\$\{value\}`;[\s\S]*?data-edit-lead-time=/)

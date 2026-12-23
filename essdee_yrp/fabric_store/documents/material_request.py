@@ -128,24 +128,36 @@ def _linked_stock_entries(mr_names: list[str]) -> dict[str, list[dict]]:
 	return dict(grouped)
 
 
-def get_delivered_quantities_for_mr(
+def _collect_mr_delivery_pools(
 	mr_name: str,
+	valid_refs: set[str],
 	*,
 	include_draft: bool = False,
 	exclude_dc: str | None = None,
 	exclude_se: str | None = None,
 ) -> tuple[dict[str, float], dict[tuple[str, str], float], dict[str, float]]:
-	"""DC + Stock Entry quantities against `mr_name`, keyed by ref_docname, (item, lot), and item.
+	"""Return disjoint delivery pools `(ref_pool, key_pool, item_pool)` across DCs and Stock Entries for `mr_name`.
 
-	When `include_draft=True`, counts both Draft and Submitted documents (`docstatus in (0, 1)`)
-	so creating a DC or Stock Entry immediately reserves/consumes the requested material.
+	- Rows with a `ref_docname` / `against_id_detail` matching an MR item go ONLY into `ref_pool`.
+	- Unreferenced rows (e.g. Stock Entries or manual DC items) go ONLY into `key_pool[(item, lot)]`
+	  when a lot is present, otherwise into `item_pool[item]`.
 	"""
 	if not mr_name:
 		return {}, {}, {}
-	by_ref: dict[str, float] = defaultdict(float)
-	by_key: dict[tuple[str, str], float] = defaultdict(float)
-	by_item: dict[str, float] = defaultdict(float)
+	ref_pool: dict[str, float] = defaultdict(float)
+	key_pool: dict[tuple[str, str], float] = defaultdict(float)
+	item_pool: dict[str, float] = defaultdict(float)
 	docstatus_filter = ["in", [0, 1]] if include_draft else 1
+
+	def _record(ref: str | None, item_variant: str | None, lot: str | None, qty: float) -> None:
+		if qty <= 0:
+			return
+		if ref and ref in valid_refs:
+			ref_pool[ref] += qty
+		elif item_variant and (lot or ""):
+			key_pool[(item_variant, lot or "")] += qty
+		elif item_variant:
+			item_pool[item_variant] += qty
 
 	if frappe.db.has_column("YRP Delivery Challan", "material_request"):
 		dc_filters: dict = {"material_request": mr_name, "docstatus": docstatus_filter}
@@ -159,14 +171,12 @@ def get_delivered_quantities_for_mr(
 				fields=["ref_docname", "item_variant", "lot", "delivered_quantity", "qty"],
 				limit_page_length=0,
 			):
-				qty = flt(row.get("delivered_quantity") or row.get("qty"))
-				if qty <= 0:
-					continue
-				if row.get("ref_docname"):
-					by_ref[row["ref_docname"]] += qty
-				if row.get("item_variant"):
-					by_key[(row["item_variant"], row.get("lot") or "")] += qty
-					by_item[row["item_variant"]] += qty
+				_record(
+					row.get("ref_docname"),
+					row.get("item_variant"),
+					row.get("lot"),
+					flt(row.get("delivered_quantity") or row.get("qty")),
+				)
 
 	if frappe.db.has_column("YRP Stock Entry", "material_request"):
 		se_filters: dict = {"material_request": mr_name, "docstatus": docstatus_filter}
@@ -180,33 +190,86 @@ def get_delivered_quantities_for_mr(
 				fields=["against_id_detail", "item", "lot", "qty"],
 				limit_page_length=0,
 			):
-				qty = flt(row.get("qty"))
-				if qty <= 0:
-					continue
-				if row.get("against_id_detail"):
-					by_ref[row["against_id_detail"]] += qty
-				if row.get("item"):
-					by_key[(row["item"], row.get("lot") or "")] += qty
-					by_item[row["item"]] += qty
+				_record(
+					row.get("against_id_detail"),
+					row.get("item"),
+					row.get("lot"),
+					flt(row.get("qty")),
+				)
 
-	return dict(by_ref), dict(by_key), dict(by_item)
+	return dict(ref_pool), dict(key_pool), dict(item_pool)
 
 
-def _lookup_qty(
-	ref_docname: str | None,
-	item_variant: str | None,
-	lot: str | None,
-	by_ref: dict[str, float],
-	by_key: dict[tuple[str, str], float],
-	by_item: dict[str, float],
-) -> float:
-	if ref_docname and ref_docname in by_ref:
-		return flt(by_ref[ref_docname], 3)
-	if item_variant and (item_variant, lot or "") in by_key:
-		return flt(by_key[(item_variant, lot or "")], 3)
-	if item_variant and item_variant in by_item:
-		return flt(by_item[item_variant], 3)
-	return 0.0
+def _allocate_mr_deliveries(
+	mr_items: list[dict],
+	mr_lot: str,
+	ref_pool: dict[str, float],
+	key_pool: dict[tuple[str, str], float],
+	item_pool: dict[str, float],
+) -> list[float]:
+	"""Allocate disjoint delivery pools across `mr_items` without double-counting or dropping Stock Entries."""
+	n = len(mr_items)
+	if not n:
+		return []
+	refs = [row.get("ref_docname") or "" for row in mr_items]
+	variants = [row.get("item_variant") or "" for row in mr_items]
+	lots = [row.get("lot") or mr_lot for row in mr_items]
+	reqs = [flt(row.get("requested_qty"), 3) for row in mr_items]
+	attributed = [0.0] * n
+
+	rem_ref = dict(ref_pool)
+	rem_key = dict(key_pool)
+	rem_item = dict(item_pool)
+
+	# Pass 1: exact ref_docname matches (DCs linked to specific WO deliverables)
+	last_idx_by_ref: dict[str, int] = {}
+	for i, ref in enumerate(refs):
+		if ref:
+			last_idx_by_ref[ref] = i
+	for i, ref in enumerate(refs):
+		if not ref or rem_ref.get(ref, 0.0) <= 0:
+			continue
+		avail = rem_ref[ref]
+		take = avail if last_idx_by_ref[ref] == i else min(reqs[i], avail)
+		attributed[i] += take
+		rem_ref[ref] = max(avail - take, 0.0)
+
+	# Pass 2: unreferenced (item_variant, lot) matches (e.g. Stock Entries) — added ON TOP of Pass 1
+	last_idx_by_key: dict[tuple[str, str], int] = {}
+	for i in range(n):
+		if variants[i] and lots[i]:
+			last_idx_by_key[(variants[i], lots[i])] = i
+	for i in range(n):
+		key = (variants[i], lots[i])
+		if not variants[i] or not lots[i] or rem_key.get(key, 0.0) <= 0:
+			continue
+		need = max(reqs[i] - attributed[i], 0.0)
+		if need > 0:
+			take = min(need, rem_key[key])
+			attributed[i] += take
+			rem_key[key] = max(rem_key[key] - take, 0.0)
+	for key, surplus in rem_key.items():
+		if surplus > 0 and key in last_idx_by_key:
+			attributed[last_idx_by_key[key]] += surplus
+
+	# Pass 3: unreferenced lot-less item_variant matches
+	last_idx_by_item: dict[str, int] = {}
+	for i, var in enumerate(variants):
+		if var:
+			last_idx_by_item[var] = i
+	for i, var in enumerate(variants):
+		if not var or rem_item.get(var, 0.0) <= 0:
+			continue
+		need = max(reqs[i] - attributed[i], 0.0)
+		if need > 0:
+			take = min(need, rem_item[var])
+			attributed[i] += take
+			rem_item[var] = max(rem_item[var] - take, 0.0)
+	for var, surplus in rem_item.items():
+		if surplus > 0 and var in last_idx_by_item:
+			attributed[last_idx_by_item[var]] += surplus
+
+	return [flt(val, 3) for val in attributed]
 
 
 def get_mr_remaining_summary(
@@ -217,16 +280,20 @@ def get_mr_remaining_summary(
 	mr_items = frappe.get_all(
 		"SD YRP Material Request Item",
 		filters={"parent": mr_name, "parenttype": DOCTYPE},
-		fields=["name", "ref_docname", "item_variant", "lot", "uom", "received_type", "set_combination", "requested_qty"],
+		fields=["name", "ref_docname", "item_variant", "lot", "uom", "received_type", "pending_qty", "set_combination", "requested_qty"],
 		order_by="idx asc",
 		limit_page_length=0,
 	)
-	alloc_ref, alloc_key, alloc_item = get_delivered_quantities_for_mr(
-		mr_name, include_draft=True, exclude_dc=exclude_dc, exclude_se=exclude_se
+	valid_refs = {row["ref_docname"] for row in mr_items if row.get("ref_docname")}
+	alloc_pools = _collect_mr_delivery_pools(
+		mr_name, valid_refs, include_draft=True, exclude_dc=exclude_dc, exclude_se=exclude_se
 	)
-	sub_ref, sub_key, sub_item = get_delivered_quantities_for_mr(
-		mr_name, include_draft=False, exclude_dc=exclude_dc, exclude_se=exclude_se
+	sub_pools = _collect_mr_delivery_pools(
+		mr_name, valid_refs, include_draft=False, exclude_dc=exclude_dc, exclude_se=exclude_se
 	)
+	alloc_qtys = _allocate_mr_deliveries(mr_items, mr_lot, *alloc_pools)
+	sub_qtys = _allocate_mr_deliveries(mr_items, mr_lot, *sub_pools)
+
 	rows = []
 	rem_by_ref: dict[str, float] = {}
 	rem_by_key: dict[tuple[str, str], float] = {}
@@ -235,21 +302,25 @@ def get_mr_remaining_summary(
 	total_allocated = 0.0
 	total_delivered = 0.0
 	total_remaining = 0.0
-	for row in mr_items:
+	for idx, row in enumerate(mr_items):
 		req = flt(row.get("requested_qty"), 3)
 		row_lot = row.get("lot") or mr_lot
-		allocated = _lookup_qty(row.get("ref_docname"), row.get("item_variant"), row_lot, alloc_ref, alloc_key, alloc_item)
-		delivered = _lookup_qty(row.get("ref_docname"), row.get("item_variant"), row_lot, sub_ref, sub_key, sub_item)
+		allocated = alloc_qtys[idx]
+		delivered = sub_qtys[idx]
 		remaining = max(flt(req - allocated, 3), 0.0)
 		total_requested += req
 		total_allocated += allocated
 		total_delivered += delivered
 		total_remaining += remaining
+		# Keep disjoint pools so a ref_docname-bound row never leaks into unreferenced (item, lot)/item pools
 		if row.get("ref_docname"):
-			rem_by_ref[row["ref_docname"]] = rem_by_ref.get(row["ref_docname"], 0.0) + remaining
-		if row.get("item_variant"):
-			rem_by_key[(row["item_variant"], row_lot)] = rem_by_key.get((row["item_variant"], row_lot), 0.0) + remaining
-			rem_by_item[row["item_variant"]] = rem_by_item.get(row["item_variant"], 0.0) + remaining
+			rem_by_ref[row["ref_docname"]] = flt(rem_by_ref.get(row["ref_docname"], 0.0) + remaining, 3)
+		elif row.get("item_variant") and row_lot:
+			rem_by_key[(row["item_variant"], row_lot)] = flt(
+				rem_by_key.get((row["item_variant"], row_lot), 0.0) + remaining, 3
+			)
+		elif row.get("item_variant"):
+			rem_by_item[row["item_variant"]] = flt(rem_by_item.get(row["item_variant"], 0.0) + remaining, 3)
 		rows.append(
 			{
 				"name": row.get("name"),
@@ -258,6 +329,7 @@ def get_mr_remaining_summary(
 				"lot": row_lot,
 				"uom": row.get("uom") or "",
 				"received_type": row.get("received_type") or "",
+				"pending_qty": flt(row.get("pending_qty"), 3),
 				"set_combination": row.get("set_combination") or "",
 				"requested_qty": req,
 				"allocated_qty": allocated,
@@ -412,28 +484,108 @@ def get_stock_entry_prefill_for_material_request(
 	return defaults, item_groups, default_dimensions
 
 
-def _already_requested_by_work_order(work_order: str, exclude_name: str | None = None) -> dict[str, float]:
-	"""{ref_docname or item_variant: sum(requested_qty)} over submitted MRs of `work_order`."""
+def _work_order_request_totals(
+	work_order: str,
+	exclude_name: str | None = None,
+) -> tuple[dict[str, float], dict[str, float]]:
+	"""Return `(total_requested, open_requested)` keyed by `ref_docname or item_variant` over submitted MRs.
+
+	- `total_requested`: total `requested_qty` across submitted MRs of `work_order`.
+	- `open_requested`: portion of submitted MR `requested_qty` not yet delivered by submitted DCs
+	  linked to those MRs. Since `YRP Work Order Deliverables.pending_quantity` already deducts submitted
+	  DCs (but not Stock Entries), subtracting `open_requested` from `pending_quantity` avoids
+	  double-subtracting DC deliveries when suggesting qty for a subsequent Material Request.
+	"""
 	if not work_order or not frappe.db.exists("DocType", DOCTYPE):
-		return {}
+		return {}, {}
 	filters: dict = {"against": "YRP Work Order", "against_id": work_order, "docstatus": 1}
 	if exclude_name:
 		filters["name"] = ["!=", exclude_name]
-	mr_names = frappe.get_all(DOCTYPE, filters=filters, pluck="name")
-	if not mr_names:
-		return {}
-	rows = frappe.get_all(
+	mr_docs = frappe.get_all(DOCTYPE, filters=filters, fields=["name", "lot"], limit_page_length=0)
+	if not mr_docs:
+		return {}, {}
+	mr_names = [row["name"] for row in mr_docs]
+	mr_lot_by_name = {row["name"]: row.get("lot") or "" for row in mr_docs}
+	mr_items = frappe.get_all(
 		"SD YRP Material Request Item",
 		filters={"parent": ["in", mr_names], "parenttype": DOCTYPE},
-		fields=["ref_docname", "item_variant", "requested_qty"],
+		fields=["parent", "idx", "ref_docname", "item_variant", "lot", "requested_qty"],
+		order_by="parent asc, idx asc",
 		limit_page_length=0,
 	)
+	items_by_mr: dict[str, list[dict]] = defaultdict(list)
+	valid_refs_by_mr: dict[str, set[str]] = defaultdict(set)
 	totals: dict[str, float] = defaultdict(float)
-	for row in rows:
+	for row in mr_items:
+		parent = row["parent"]
+		items_by_mr[parent].append(row)
+		if row.get("ref_docname"):
+			valid_refs_by_mr[parent].add(row["ref_docname"])
 		key = row.get("ref_docname") or row.get("item_variant")
 		if key:
 			totals[key] += flt(row.get("requested_qty"))
-	return dict(totals)
+
+	dc_ref_pools: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+	dc_key_pools: dict[str, dict[tuple[str, str], float]] = defaultdict(lambda: defaultdict(float))
+	dc_item_pools: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+	if frappe.db.has_column("YRP Delivery Challan", "material_request"):
+		dc_docs = frappe.get_all(
+			"YRP Delivery Challan",
+			filters={"material_request": ["in", mr_names], "docstatus": 1},
+			fields=["name", "material_request"],
+			limit_page_length=0,
+		)
+		dc_to_mr = {d["name"]: d["material_request"] for d in dc_docs if d.get("material_request")}
+		if dc_to_mr:
+			for row in frappe.get_all(
+				"YRP Delivery Challan Item",
+				filters={"parent": ["in", list(dc_to_mr)], "parenttype": "YRP Delivery Challan"},
+				fields=["parent", "ref_docname", "item_variant", "lot", "delivered_quantity", "qty"],
+				limit_page_length=0,
+			):
+				mr_name = dc_to_mr.get(row["parent"])
+				if not mr_name:
+					continue
+				qty = flt(row.get("delivered_quantity") or row.get("qty"))
+				if qty <= 0:
+					continue
+				ref = row.get("ref_docname")
+				variant = row.get("item_variant")
+				lot = row.get("lot") or ""
+				if ref and ref in valid_refs_by_mr[mr_name]:
+					dc_ref_pools[mr_name][ref] += qty
+				elif variant and lot:
+					dc_key_pools[mr_name][(variant, lot)] += qty
+				elif variant:
+					dc_item_pools[mr_name][variant] += qty
+
+	open_totals: dict[str, float] = defaultdict(float)
+	for mr_name in mr_names:
+		rows = items_by_mr.get(mr_name) or []
+		if not rows:
+			continue
+		dc_delivered = _allocate_mr_deliveries(
+			rows,
+			mr_lot_by_name.get(mr_name, ""),
+			dict(dc_ref_pools.get(mr_name) or {}),
+			dict(dc_key_pools.get(mr_name) or {}),
+			dict(dc_item_pools.get(mr_name) or {}),
+		)
+		for row, delivered in zip(rows, dc_delivered):
+			key = row.get("ref_docname") or row.get("item_variant")
+			if not key:
+				continue
+			open_qty = max(flt(row.get("requested_qty"), 3) - flt(delivered, 3), 0.0)
+			if open_qty > 0:
+				open_totals[key] += open_qty
+
+	return dict(totals), dict(open_totals)
+
+
+def _already_requested_by_work_order(work_order: str, exclude_name: str | None = None) -> dict[str, float]:
+	"""{ref_docname or item_variant: sum(requested_qty)} over submitted MRs of `work_order`."""
+	totals, _ = _work_order_request_totals(work_order, exclude_name=exclude_name)
+	return totals
 
 
 def _work_order_deliverable_rows(work_order: str, exclude_mr: str | None = None) -> tuple[dict, list[dict]]:
@@ -443,15 +595,14 @@ def _work_order_deliverable_rows(work_order: str, exclude_mr: str | None = None)
 		frappe.throw(_("Work Order {0} is cancelled.").format(wo.name))
 	if wo.open_status == "Close":
 		frappe.throw(_("Work Order {0} is closed.").format(wo.name))
-	already_requested = _already_requested_by_work_order(wo.name, exclude_name=exclude_mr)
+	already_requested, open_requested = _work_order_request_totals(wo.name, exclude_name=exclude_mr)
 	items = []
 	for row in wo.get("deliverables") or []:
 		pending = flt(row.get("pending_quantity"), 3)
 		key = row.name or row.item_variant
 		prev_req = flt(already_requested.get(key), 3)
-		suggested = max(flt(pending - prev_req, 3), 0.0) if pending > 0 else 0.0
-		if suggested <= 0 and pending > 0:
-			suggested = pending
+		open_req = flt(open_requested.get(key), 3)
+		suggested = max(flt(pending - open_req, 3), 0.0) if pending > 0 else 0.0
 		items.append(
 			{
 				"ref_docname": row.name,
@@ -483,22 +634,26 @@ def _workspace(doc) -> dict:
 	is_work_order = doc.against == "YRP Work Order" and bool(doc.against_id)
 	dcs = _linked_delivery_challans([doc.name]).get(doc.name, []) if is_work_order else []
 	stock_entries = _linked_stock_entries([doc.name]).get(doc.name, []) if is_work_order else []
-	alloc_ref, alloc_key, alloc_item = (
-		get_delivered_quantities_for_mr(doc.name, include_draft=True) if is_work_order else ({}, {}, {})
-	)
-	sub_ref, sub_key, sub_item = (
-		get_delivered_quantities_for_mr(doc.name, include_draft=False) if is_work_order else ({}, {}, {})
-	)
+	doc_items = [row.as_dict() for row in (doc.get("items") or [])]
+	if is_work_order:
+		valid_refs = {row["ref_docname"] for row in doc_items if row.get("ref_docname")}
+		alloc_pools = _collect_mr_delivery_pools(doc.name, valid_refs, include_draft=True)
+		sub_pools = _collect_mr_delivery_pools(doc.name, valid_refs, include_draft=False)
+		alloc_qtys = _allocate_mr_deliveries(doc_items, doc.lot or "", *alloc_pools)
+		sub_qtys = _allocate_mr_deliveries(doc_items, doc.lot or "", *sub_pools)
+	else:
+		alloc_qtys = [0.0] * len(doc_items)
+		sub_qtys = [0.0] * len(doc_items)
 	items = []
 	total_requested = 0.0
 	total_allocated = 0.0
 	total_delivered = 0.0
 	total_remaining = 0.0
-	for row in doc.get("items") or []:
+	for idx, row in enumerate(doc.get("items") or []):
 		req = flt(row.requested_qty, 3)
 		row_lot = row.lot or doc.lot or ""
-		allocated = _lookup_qty(row.ref_docname, row.item_variant, row_lot, alloc_ref, alloc_key, alloc_item)
-		delivered = _lookup_qty(row.ref_docname, row.item_variant, row_lot, sub_ref, sub_key, sub_item)
+		allocated = alloc_qtys[idx]
+		delivered = sub_qtys[idx]
 		remaining = max(flt(req - allocated, 3), 0.0)
 		total_requested += req
 		total_allocated += allocated

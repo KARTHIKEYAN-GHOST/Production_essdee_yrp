@@ -46,6 +46,44 @@ export function formatQty(value) {
 	return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 })
 }
 
+export function rowQtyText(row) {
+	if (typeof row?._qtyText === "string") return row._qtyText
+	const qty = row?.requested_qty
+	return qty == null ? "0" : String(qty)
+}
+
+export function applyRowQtyInput(row, rawValue) {
+	const text = String(rawValue ?? "")
+	row._qtyText = text
+	const trimmed = text.trim()
+	if (trimmed === "") {
+		row.requested_qty = 0
+		row.selected = false
+		return
+	}
+	if (!/^\d*\.?\d*$/.test(trimmed) || trimmed === ".") return
+	const num = Number(trimmed)
+	if (!Number.isFinite(num) || num < 0) return
+	row.requested_qty = Math.round(num * 1000) / 1000
+	row.selected = row.requested_qty > 0
+}
+
+export function commitRowQtyInput(row) {
+	if (typeof row?._qtyText !== "string") return
+	const trimmed = row._qtyText.trim()
+	delete row._qtyText
+	if (trimmed === "" || trimmed === ".") {
+		row.requested_qty = 0
+		row.selected = false
+		return
+	}
+	const num = Number(trimmed)
+	if (Number.isFinite(num) && num >= 0) {
+		row.requested_qty = Math.round(num * 1000) / 1000
+		row.selected = row.requested_qty > 0
+	}
+}
+
 export function cancelBlockedMessage(name, deliveryChallans = [], stockEntries = []) {
 	const activeDcs = (deliveryChallans || []).filter((row) => Number(row.docstatus) !== 2).map((row) => row.name)
 	const activeSes = (stockEntries || []).filter((row) => Number(row.docstatus) !== 2).map((row) => row.name)
@@ -125,7 +163,7 @@ export function materialRequestActions(workspace, state) {
 					label: "Save",
 					icon: "pi pi-save",
 					primary: state.dirty || !record.name || !permissions.can_submit,
-					disabled: state.busy || !state.dirty,
+					disabled: state.busy || (Boolean(record.name) && !state.dirty),
 					command: state.save,
 				}]
 				: []),

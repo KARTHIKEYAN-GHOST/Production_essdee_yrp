@@ -51,6 +51,7 @@ import DocumentDeleteButton from "../../components/documents/DocumentDeleteButto
 import DocumentErrorDialog from "../../components/documents/DocumentErrorDialog.vue"
 import DocumentSaveButton from "../../components/documents/DocumentSaveButton.vue"
 import StockItemComposer from "../../components/stock/StockItemComposer.vue"
+import { hasRequiredSecondaryQuantity, secondaryRule } from "../../engine/stock/secondaryQuantities.js"
 import { mapFieldError, requiredFieldErrors } from "../../utils/fieldErrors.js"
 import { useActionConfirmation } from "../../utils/useActionConfirmation.js"
 import { prepareStockUpdateRow, refreshStockUpdateGroupRates } from "../../utils/stockItemComposer.js"
@@ -174,15 +175,33 @@ async function save(submit) {
 	if (Object.keys(fieldErrors.value).length) return
 	if (!itemDetails.value.some((group) => group.items?.length)) { error.value = "Add at least one Item."; return }
 	const mandatoryDimensions = (editor.value.dimensions || []).filter((dim) => dim.mandatory)
+	let positiveRows = 0
 	for (const group of itemDetails.value) {
 		for (const row of group.items || []) {
+			const cells = Object.values(row.values || {})
+			const rowHasQty = cells.some((cell) => Number(cell?.qty || 0) > 0)
+			if (!rowHasQty && props.operation !== "stock_reconciliation") continue
+			positiveRows += 1
 			for (const dim of mandatoryDimensions) {
 				if (!row.dimensions?.[dim.fieldname]) {
 					error.value = `${dim.label} is required for ${row.name || "every item"}.`
 					return
 				}
 			}
+			const rule = secondaryRule(row.secondary_uoms, row.secondary_uom)
+			if (props.operation === "stock_entry" && rule.mandatory.length) {
+				for (const cell of cells) {
+					if (Number(cell?.qty || 0) > 0 && !hasRequiredSecondaryQuantity(cell, rule)) {
+						error.value = `Secondary Qty (${rule.mandatory.join(" / ")}) is required for ${row.name || "item"}.`
+						return
+					}
+				}
+			}
 		}
+	}
+	if (props.operation !== "stock_reconciliation" && positiveRows === 0) {
+		error.value = "Enter a quantity greater than zero for at least one Item."
+		return
 	}
 	saving.value = true
 	saveMode.value = submit ? "submit" : "draft"

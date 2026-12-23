@@ -1,13 +1,17 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 
 import {
 	AGAINST_OPTIONS,
 	againstLabel,
+	applyRowQtyInput,
 	cancelBlockedMessage,
+	commitRowQtyInput,
 	materialRequestActions,
 	materialRequestFullPath,
 	normalizeEditableItems,
+	rowQtyText,
 	selectedPayloadItems,
 	valuesSignature,
 } from "../src/departments/fabric-store/material-request/materialRequestViews.js"
@@ -106,4 +110,81 @@ test("cancelBlockedMessage blocks cancelling MR while any non-cancelled DC or St
 		cancelBlockedMessage("YRP-MR-1", [{ name: "DC-1", docstatus: 1 }], [{ name: "STE-1", docstatus: 0 }]),
 		/Delivery Challan \(DC-1\) and Stock Entry \(STE-1\) already created from it/,
 	)
+})
+
+test("materialRequestActions keeps Save enabled on new prefilled MR and disabled on clean saved draft", () => {
+	const noop = () => {}
+	const handlers = { save: noop, submit: noop, remove: noop, createDc: noop, createStockEntry: noop, cancel: noop, amend: noop }
+
+	const newPrefilled = materialRequestActions(
+		{ record: { name: "", docstatus: 0 }, permissions: { can_create: true, can_write: true, can_submit: true } },
+		{ dirty: false, busy: false, ...handlers },
+	)
+	assert.equal(newPrefilled.find((a) => a.key === "save").disabled, false)
+	assert.equal(newPrefilled.find((a) => a.key === "submit").disabled, true)
+
+	const cleanSavedDraft = materialRequestActions(
+		{ record: { name: "YRP-MR-2026-00001", docstatus: 0 }, permissions: { can_create: true, can_write: true, can_submit: true } },
+		{ dirty: false, busy: false, ...handlers },
+	)
+	assert.equal(cleanSavedDraft.find((a) => a.key === "save").disabled, true)
+	assert.equal(cleanSavedDraft.find((a) => a.key === "submit").disabled, false)
+})
+
+test("MR qty helpers allow typing decimals without resetting to 0 and ignore untouched blurs", () => {
+	const row = normalizeEditableItems([{ item_variant: "Yarn-40s", requested_qty: 12.5 }])[0]
+	assert.equal(rowQtyText(row), "12.5")
+
+	// Untouched blur must not wipe requested_qty
+	commitRowQtyInput(row)
+	assert.equal(row.requested_qty, 12.5)
+	assert.equal(rowQtyText(row), "12.5")
+
+	// Clear then type "2." -> "2.0" -> "2.05"
+	applyRowQtyInput(row, "")
+	assert.equal(rowQtyText(row), "")
+	assert.equal(row.requested_qty, 0)
+	assert.equal(row.selected, false)
+
+	applyRowQtyInput(row, "2.")
+	assert.equal(rowQtyText(row), "2.")
+	assert.equal(row.requested_qty, 2)
+	assert.equal(row.selected, true)
+
+	applyRowQtyInput(row, "2.0")
+	assert.equal(rowQtyText(row), "2.0")
+	assert.equal(row.requested_qty, 2)
+
+	applyRowQtyInput(row, "2.05")
+	assert.equal(rowQtyText(row), "2.05")
+	assert.equal(row.requested_qty, 2.05)
+
+	commitRowQtyInput(row)
+	assert.equal(row.requested_qty, 2.05)
+	assert.equal(rowQtyText(row), "2.05")
+
+	// Second commit (e.g. Enter followed by blur) keeps committed value
+	commitRowQtyInput(row)
+	assert.equal(row.requested_qty, 2.05)
+
+	// Payload excludes transient _qtyText
+	applyRowQtyInput(row, ".5")
+	assert.equal(rowQtyText(row), ".5")
+	assert.equal(row.requested_qty, 0.5)
+	const payload = selectedPayloadItems([row])
+	assert.equal(payload[0].requested_qty, 0.5)
+	assert.equal("_qtyText" in payload[0], false)
+})
+
+test("all Material Request editors allow Item Variants and use decimal text qty inputs", () => {
+	const files = [
+		"../src/departments/fabric-store/material-request/MaterialRequestPage.vue",
+		"../src/departments/fabric-store/material-request/WorkOrderMaterialRequestDialog.vue",
+		"../src/departments/fabric-store/material-request/WorkOrderMaterialRequestDetailDialog.vue",
+	]
+	for (const rel of files) {
+		const src = readFileSync(new URL(rel, import.meta.url), "utf8")
+		assert.match(src, /doctype="Item"[\s\S]*?:allow-variants="true"/, `${rel} should enable Item Variants`)
+		assert.match(src, /type="text"\s+inputmode="decimal"\s+class="mr-qty-input"/, `${rel} should use decimal text input`)
+	}
 })

@@ -59,8 +59,21 @@ class EssdeeWorkOrder(WorkOrder):
 		return super().before_submit()
 
 	def before_cancel(self):
-		# Cancel submitted Material Requests before base YRP link checks.
-		# Each MR's before_cancel blocks cancellation if any non-cancelled DC or Stock Entry exists against it.
+		result = super().before_cancel()
+		linked_se = frappe.db.get_value(
+			"YRP Stock Entry",
+			{"against": "YRP Work Order", "against_id": self.name, "docstatus": 1},
+			"name",
+		)
+		if linked_se:
+			frappe.throw(
+				_("Cannot cancel Work Order {0} because Stock Entry {1} is submitted against it.").format(
+					frappe.bold(self.name), frappe.bold(linked_se)
+				)
+			)
+
+		# Cancel submitted Material Requests after verifying no submitted DC/GRN/Stock Entry blocks the WO.
+		# Each MR's before_cancel also blocks cancellation if any Draft/Submitted DC or Stock Entry exists against it.
 		if frappe.db.exists("DocType", "SD YRP Material Request"):
 			mr_names = frappe.get_all(
 				"SD YRP Material Request",
@@ -73,11 +86,9 @@ class EssdeeWorkOrder(WorkOrder):
 				if mr.docstatus == 1:
 					mr.cancel()
 
-		result = super().before_cancel()
 		ignored = list(getattr(self, "ignore_linked_doctypes", None) or ())
-		for dt in ("SD YRP Material Request", "YRP Stock Entry"):
-			if dt not in ignored:
-				ignored.append(dt)
+		if "SD YRP Material Request" not in ignored:
+			ignored.append("SD YRP Material Request")
 		self.ignore_linked_doctypes = tuple(ignored)
 		return result
 

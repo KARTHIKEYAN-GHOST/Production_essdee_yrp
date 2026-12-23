@@ -235,7 +235,11 @@ def _validated_material_request_source(
 def _apply_material_request_quantities(
 	items: list[dict], mr_name: str, work_order_lot: str | None
 ) -> list[dict]:
-	"""Pre-fill DC deliverable quantities with remaining qty (or requested qty when already covered) of `mr_name`."""
+	"""Pre-fill DC deliverable quantities with remaining qty (or requested qty when already covered) of `mr_name`.
+
+	Uses disjoint pools so a deliverable-bound MR row (`ref_docname`) never spills onto
+	a sibling WO deliverable sharing the same `(item_variant, lot)`.
+	"""
 	if not items or not mr_name:
 		return items
 	from essdee_yrp.fabric_store.documents.material_request import get_mr_remaining_summary
@@ -243,9 +247,9 @@ def _apply_material_request_quantities(
 	summary = get_mr_remaining_summary(mr_name)
 	use_remaining = summary["has_remaining"]
 	if use_remaining:
-		qty_by_ref = summary["rem_by_ref"]
-		qty_by_key = summary["rem_by_key"]
-		qty_by_item = summary["rem_by_item"]
+		qty_by_ref = dict(summary["rem_by_ref"])
+		qty_by_key = dict(summary["rem_by_key"])
+		qty_by_item = dict(summary["rem_by_item"])
 	else:
 		qty_by_ref = {}
 		qty_by_key = {}
@@ -253,40 +257,38 @@ def _apply_material_request_quantities(
 		for row in summary["items"]:
 			req = flt(row.get("requested_qty"), 3)
 			if row.get("ref_docname"):
-				qty_by_ref[row["ref_docname"]] = qty_by_ref.get(row["ref_docname"], 0.0) + req
-			if row.get("item_variant"):
-				qty_by_key[(row["item_variant"], row.get("lot") or "")] = (
-					qty_by_key.get((row["item_variant"], row.get("lot") or ""), 0.0) + req
-				)
-				qty_by_item[row["item_variant"]] = qty_by_item.get(row["item_variant"], 0.0) + req
+				qty_by_ref[row["ref_docname"]] = flt(qty_by_ref.get(row["ref_docname"], 0.0) + req, 3)
+			elif row.get("item_variant") and (row.get("lot") or ""):
+				key = (row["item_variant"], row.get("lot") or "")
+				qty_by_key[key] = flt(qty_by_key.get(key, 0.0) + req, 3)
+			elif row.get("item_variant"):
+				qty_by_item[row["item_variant"]] = flt(qty_by_item.get(row["item_variant"], 0.0) + req, 3)
 
-	updated = []
-	used_refs: set[str] = set()
-	used_keys: set[tuple[str, str]] = set()
-	used_items: set[str] = set()
-	for source in items:
-		row = dict(source)
+	updated = [dict(source) for source in items]
+	matched_indices: set[int] = set()
+
+	# Pass 1: exact ref_docname match
+	for idx, row in enumerate(updated):
 		ref_docname = row.get("ref_docname")
+		if ref_docname and ref_docname in qty_by_ref:
+			prefill = qty_by_ref.pop(ref_docname)
+			row["qty"] = prefill
+			row["delivered_quantity"] = prefill
+			matched_indices.add(idx)
+
+	# Pass 2: unreferenced MR items matched by (item_variant, lot), then item_variant
+	for idx, row in enumerate(updated):
+		if idx in matched_indices:
+			continue
 		variant = row.get("item_variant")
 		row_lot = row.get("lot") or work_order_lot or ""
 		prefill = 0.0
-		if ref_docname and ref_docname in qty_by_ref and ref_docname not in used_refs:
-			prefill = qty_by_ref[ref_docname]
-			used_refs.add(ref_docname)
-			if variant and row_lot:
-				used_keys.add((variant, row_lot))
-			if variant:
-				used_items.add(variant)
-		elif variant and row_lot and (variant, row_lot) in qty_by_key and (variant, row_lot) not in used_keys:
-			prefill = qty_by_key[(variant, row_lot)]
-			used_keys.add((variant, row_lot))
-			used_items.add(variant)
-		elif variant and variant in qty_by_item and variant not in used_items:
-			prefill = qty_by_item[variant]
-			used_items.add(variant)
+		if variant and row_lot and (variant, row_lot) in qty_by_key:
+			prefill = qty_by_key.pop((variant, row_lot))
+		elif variant and variant in qty_by_item:
+			prefill = qty_by_item.pop(variant)
 		row["qty"] = prefill
 		row["delivered_quantity"] = prefill
-		updated.append(row)
 	return updated
 
 

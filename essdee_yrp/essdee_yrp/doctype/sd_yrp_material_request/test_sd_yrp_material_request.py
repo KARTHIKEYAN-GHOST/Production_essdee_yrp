@@ -3,7 +3,7 @@
 from unittest import TestCase
 
 import frappe
-from frappe.utils import today
+from frappe.utils import flt, today
 
 from essdee_yrp.fabric_store.documents.delivery_challan import preview_delivery_challan_source
 from essdee_yrp.fabric_store.documents.material_request import (
@@ -519,3 +519,268 @@ class TestSDYRPMaterialRequest(TestCase):
 		ws_clear = get_material_request_workspace(mr_name)
 		cancelled_ws = cancel_material_request(mr_name, ws_clear["record"]["modified"])
 		self.assertEqual(cancelled_ws["record"]["docstatus"], 2)
+
+	def test_wo_cancel_blocked_when_non_mr_stock_entry_submitted(self):
+		ctx = self._find_funded_open_wo()
+		if not ctx:
+			self.skipTest("No funded open Work Order available on yrp.site.")
+		existing_dcs = frappe.db.count("YRP Delivery Challan", {"work_order": ctx.name, "docstatus": 1})
+		existing_grns = frappe.db.count(
+			"YRP Goods Received Note", {"against": "YRP Work Order", "against_id": ctx.name, "docstatus": 1}
+		)
+		if existing_dcs or existing_grns:
+			self.skipTest("Selected WO already has unrelated submitted DCs/GRNs.")
+
+		se = frappe.new_doc("YRP Stock Entry")
+		se.purpose = "Material Issue"
+		se.against = "YRP Work Order"
+		se.against_id = ctx.name
+		se.edit_posting_date_and_time = 1
+		se.posting_date = today()
+		se.posting_time = "23:40:00"
+		se.from_warehouse = ctx.from_warehouse
+		se.append(
+			"items",
+			{
+				"item": ctx.item_variant,
+				"qty": 1,
+				"uom": ctx.uom,
+				"lot": ctx.lot,
+				"received_type": ctx.received_type or "Accepted",
+			},
+		)
+		se.insert()
+		se.submit()
+
+		wo = frappe.get_doc("YRP Work Order", ctx.name)
+		with self.assertRaisesRegex(frappe.ValidationError, "Stock Entry"):
+			wo.cancel()
+		self.assertEqual(frappe.db.get_value("YRP Work Order", ctx.name, "docstatus"), 1)
+
+	def test_dc_plus_se_sum_and_same_item_two_lines_and_dc_prefill(self):
+		from essdee_yrp.fabric_store.documents.delivery_challan import _apply_material_request_quantities
+
+		# Scenario 3: request 100, DC 40 (with ref_docname), Stock Entry 60 (no ref_docname) -> 0 remaining
+		mr_sum = "_TEST-MR-SUM"
+		wo_sum = "_TEST-WO-SUM"
+		frappe.db.sql(
+			"""insert into `tabSD YRP Material Request`
+			(name, docstatus, against, against_id, lot, posting_date)
+			values (%s, 1, 'YRP Work Order', %s, 'LOT-S', %s)""",
+			(mr_sum, wo_sum, today()),
+		)
+		frappe.db.sql(
+			"""insert into `tabSD YRP Material Request Item`
+			(name, parent, parenttype, parentfield, idx, ref_docname, item_variant, lot, uom, requested_qty)
+			values ('_TEST-MRI-S1', %s, 'SD YRP Material Request', 'items', 1, 'D-S1', 'Yarn-S', 'LOT-S', 'Kg', 100)""",
+			(mr_sum,),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan`
+			(name, docstatus, work_order, lot, material_request, posting_date)
+			values ('_TEST-DC-S1', 1, %s, 'LOT-S', %s, %s)""",
+			(wo_sum, mr_sum, today()),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan Item`
+			(name, parent, parenttype, parentfield, idx, ref_docname, item_variant, lot, qty, delivered_quantity)
+			values ('_TEST-DCI-S1', '_TEST-DC-S1', 'YRP Delivery Challan', 'items', 1, 'D-S1', 'Yarn-S', 'LOT-S', 40, 40)""",
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Stock Entry`
+			(name, docstatus, purpose, against, against_id, material_request, posting_date)
+			values ('_TEST-SE-S1', 1, 'Material Issue', 'YRP Work Order', %s, %s, %s)""",
+			(wo_sum, mr_sum, today()),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Stock Entry Detail`
+			(name, parent, parenttype, parentfield, idx, item, lot, qty)
+			values ('_TEST-SEI-S1', '_TEST-SE-S1', 'YRP Stock Entry', 'items', 1, 'Yarn-S', 'LOT-S', 60)""",
+		)
+		s_sum = get_mr_remaining_summary(mr_sum)
+		self.assertEqual(s_sum["items"][0]["delivered_qty"], 100.0)
+		self.assertEqual(s_sum["items"][0]["remaining_qty"], 0.0)
+		self.assertEqual(s_sum["total_remaining"], 0.0)
+
+		# Scenario 2 & 4: two WO deliverables with the same item & lot; only line 2 requested for 50
+		mr_dup = "_TEST-MR-DUP"
+		wo_dup = "_TEST-WO-DUP"
+		frappe.db.sql(
+			"""insert into `tabSD YRP Material Request`
+			(name, docstatus, against, against_id, lot, posting_date)
+			values (%s, 1, 'YRP Work Order', %s, 'LOT-D', %s)""",
+			(mr_dup, wo_dup, today()),
+		)
+		frappe.db.sql(
+			"""insert into `tabSD YRP Material Request Item`
+			(name, parent, parenttype, parentfield, idx, ref_docname, item_variant, lot, uom, requested_qty)
+			values ('_TEST-MRI-D2', %s, 'SD YRP Material Request', 'items', 1, 'D-2', 'Yarn-Dup', 'LOT-D', 'Kg', 50)""",
+			(mr_dup,),
+		)
+		dc_rows = _apply_material_request_quantities(
+			[
+				{"ref_docname": "D-1", "item_variant": "Yarn-Dup", "lot": "LOT-D", "qty": 100},
+				{"ref_docname": "D-2", "item_variant": "Yarn-Dup", "lot": "LOT-D", "qty": 100},
+			],
+			mr_dup,
+			"LOT-D",
+		)
+		self.assertEqual(dc_rows[0]["qty"], 0.0)
+		self.assertEqual(dc_rows[1]["qty"], 50.0)
+
+		# Two MR lines with same item & lot: DC for line 1 (100) must NOT count toward line 2 (50)
+		mr_two = "_TEST-MR-TWO"
+		frappe.db.sql(
+			"""insert into `tabSD YRP Material Request`
+			(name, docstatus, against, against_id, lot, posting_date)
+			values (%s, 1, 'YRP Work Order', %s, 'LOT-D', %s)""",
+			(mr_two, wo_dup, today()),
+		)
+		frappe.db.sql(
+			"""insert into `tabSD YRP Material Request Item`
+			(name, parent, parenttype, parentfield, idx, ref_docname, item_variant, lot, uom, requested_qty)
+			values
+				('_TEST-MRI-T1', %s, 'SD YRP Material Request', 'items', 1, 'D-1', 'Yarn-Dup', 'LOT-D', 'Kg', 100),
+				('_TEST-MRI-T2', %s, 'SD YRP Material Request', 'items', 2, 'D-2', 'Yarn-Dup', 'LOT-D', 'Kg', 50)""",
+			(mr_two, mr_two),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan`
+			(name, docstatus, work_order, lot, material_request, posting_date)
+			values ('_TEST-DC-T1', 1, %s, 'LOT-D', %s, %s)""",
+			(wo_dup, mr_two, today()),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan Item`
+			(name, parent, parenttype, parentfield, idx, ref_docname, item_variant, lot, qty, delivered_quantity)
+			values ('_TEST-DCI-T1', '_TEST-DC-T1', 'YRP Delivery Challan', 'items', 1, 'D-1', 'Yarn-Dup', 'LOT-D', 100, 100)""",
+		)
+		s_two = get_mr_remaining_summary(mr_two)
+		self.assertEqual(s_two["items"][0]["delivered_qty"], 100.0)
+		self.assertEqual(s_two["items"][0]["remaining_qty"], 0.0)
+		self.assertEqual(s_two["items"][1]["delivered_qty"], 0.0)
+		self.assertEqual(s_two["items"][1]["remaining_qty"], 50.0)
+		self.assertFalse(s_two["is_fulfilled"])
+
+	def test_fully_requested_wo_deliverable_suggests_zero_on_next_mr(self):
+		ctx = self._find_funded_open_wo()
+		if not ctx:
+			self.skipTest("No funded open Work Order available on yrp.site.")
+		defaults1 = get_material_request_defaults(against="YRP Work Order", against_id=ctx.name)
+		target_row = next(r for r in defaults1["items"] if r["ref_docname"] == ctx.deliverable_name)
+		save_material_request(
+			{
+				"against": "YRP Work Order",
+				"against_id": ctx.name,
+				"posting_date": today(),
+				"items": [{**target_row, "requested_qty": target_row["pending_qty"]}],
+			},
+			submit=True,
+		)
+		defaults2 = get_material_request_defaults(against="YRP Work Order", against_id=ctx.name)
+		after_row = next(r for r in defaults2["items"] if r["ref_docname"] == ctx.deliverable_name)
+		self.assertEqual(after_row["requested_qty"], 0.0)
+
+	def test_second_mr_suggested_qty_does_not_double_subtract_dc_deliveries(self):
+		"""WO needs 100, MR-1 requests 60, DC-1 delivers 60 (or partial 25) -> MR-2 must still suggest 40."""
+		ctx = self._find_funded_open_wo()
+		if not ctx:
+			self.skipTest("No funded open Work Order available on yrp.site.")
+
+		defaults0 = get_material_request_defaults(against="YRP Work Order", against_id=ctx.name)
+		target_row = next(r for r in defaults0["items"] if r["ref_docname"] == ctx.deliverable_name)
+		orig_pending = flt(target_row["pending_qty"], 3)
+		if orig_pending < 4:
+			self.skipTest("Need a WO deliverable with pending_qty >= 4.")
+
+		mr1_qty = round(orig_pending * 0.6, 3)
+		expected_remaining = round(orig_pending - mr1_qty, 3)
+
+		ws1 = save_material_request(
+			{
+				"against": "YRP Work Order",
+				"against_id": ctx.name,
+				"posting_date": today(),
+				"items": [{**target_row, "requested_qty": mr1_qty}],
+			},
+			submit=True,
+		)
+		mr1_name = ws1["record"]["name"]
+
+		# Before any DC: pending is still orig_pending, MR-1 open is mr1_qty -> suggests expected_remaining
+		d_before_dc = get_material_request_defaults(against="YRP Work Order", against_id=ctx.name)
+		row_before_dc = next(r for r in d_before_dc["items"] if r["ref_docname"] == ctx.deliverable_name)
+		self.assertAlmostEqual(row_before_dc["requested_qty"], expected_remaining, places=3)
+
+		# After partial DC against MR-1 (half of mr1_qty): WO pending decreases by partial_dc,
+		# MR-1 open decreases by partial_dc -> MR-2 must STILL suggest expected_remaining
+		partial_dc = round(mr1_qty / 2, 3)
+		from_address, to_warehouse, supplier_address = self._dc_addresses(ctx)
+		dc1 = frappe.new_doc("YRP Delivery Challan")
+		dc1.work_order = ctx.name
+		dc1.material_request = mr1_name
+		dc1.edit_posting_date_and_time = 1
+		dc1.posting_date = today()
+		dc1.posting_time = "23:41:00"
+		dc1.from_location = ctx.from_location
+		dc1.from_warehouse = ctx.from_warehouse
+		dc1.from_address = from_address
+		dc1.supplier = ctx.supplier
+		dc1.to_warehouse = to_warehouse
+		dc1.supplier_address = supplier_address
+		dc1.append(
+			"items",
+			{
+				"item_variant": ctx.item_variant,
+				"qty": partial_dc,
+				"delivered_quantity": partial_dc,
+				"uom": ctx.uom,
+				"lot": ctx.lot,
+				"received_type": ctx.received_type or "Accepted",
+				"ref_doctype": "YRP Work Order Deliverables",
+				"ref_docname": ctx.deliverable_name,
+			},
+		)
+		dc1.insert()
+		dc1.submit()
+
+		d_after_partial = get_material_request_defaults(against="YRP Work Order", against_id=ctx.name)
+		row_after_partial = next(r for r in d_after_partial["items"] if r["ref_docname"] == ctx.deliverable_name)
+		self.assertAlmostEqual(row_after_partial["pending_qty"], round(orig_pending - partial_dc, 3), places=3)
+		self.assertAlmostEqual(row_after_partial["requested_qty"], expected_remaining, places=3)
+
+		# After second DC completes the rest of MR-1: WO pending is now expected_remaining,
+		# MR-1 open is 0 -> MR-2 must STILL suggest expected_remaining (NOT 0!)
+		rest_dc = round(mr1_qty - partial_dc, 3)
+		dc2 = frappe.new_doc("YRP Delivery Challan")
+		dc2.work_order = ctx.name
+		dc2.material_request = mr1_name
+		dc2.edit_posting_date_and_time = 1
+		dc2.posting_date = today()
+		dc2.posting_time = "23:42:00"
+		dc2.from_location = ctx.from_location
+		dc2.from_warehouse = ctx.from_warehouse
+		dc2.from_address = from_address
+		dc2.supplier = ctx.supplier
+		dc2.to_warehouse = to_warehouse
+		dc2.supplier_address = supplier_address
+		dc2.append(
+			"items",
+			{
+				"item_variant": ctx.item_variant,
+				"qty": rest_dc,
+				"delivered_quantity": rest_dc,
+				"uom": ctx.uom,
+				"lot": ctx.lot,
+				"received_type": ctx.received_type or "Accepted",
+				"ref_doctype": "YRP Work Order Deliverables",
+				"ref_docname": ctx.deliverable_name,
+			},
+		)
+		dc2.insert()
+		dc2.submit()
+
+		d_after_full = get_material_request_defaults(against="YRP Work Order", against_id=ctx.name)
+		row_after_full = next(r for r in d_after_full["items"] if r["ref_docname"] == ctx.deliverable_name)
+		self.assertAlmostEqual(row_after_full["pending_qty"], expected_remaining, places=3)
+		self.assertAlmostEqual(row_after_full["requested_qty"], expected_remaining, places=3)

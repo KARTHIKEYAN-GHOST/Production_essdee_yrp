@@ -59,6 +59,7 @@
 									doctype="Item"
 									label=""
 									placeholder="Select Item…"
+									:allow-variants="true"
 									:allow-create="false"
 									:disabled="isBusy"
 									@update:model-value="onRowItemChange(row)"
@@ -79,13 +80,14 @@
 							<td class="mr-num">{{ formatQty(row.already_requested_qty) }}</td>
 							<td class="mr-num">
 								<input
-									type="number"
+									type="text"
+									inputmode="decimal"
 									class="mr-qty-input"
-									min="0"
-									step="any"
-									:value="row.requested_qty"
+									:value="rowQtyText(row)"
 									:disabled="isBusy"
-									@input="updateQty(row, $event.target.value)"
+									@input="applyRowQtyInput(row, $event.target.value)"
+									@blur="commitRowQtyInput(row)"
+									@keydown.enter.prevent="commitRowQtyInput(row)"
 								/>
 							</td>
 							<td class="mr-col-check">
@@ -122,7 +124,7 @@ import { computed, ref, watch } from "vue"
 import { getMaterialRequestDefaults, saveMaterialRequest } from "../../../api/materialRequest.js"
 import DateField from "../../../components/common/DateField.vue"
 import LinkField from "../../../components/common/LinkField.vue"
-import { formatQty, normalizeEditableItems, selectedPayloadItems } from "./materialRequestViews.js"
+import { applyRowQtyInput, commitRowQtyInput, formatQty, normalizeEditableItems, rowQtyText, selectedPayloadItems } from "./materialRequestViews.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -169,15 +171,10 @@ function toggleAll(checked) {
 	for (const row of rows.value) {
 		row.selected = Boolean(checked)
 		if (checked && Number(row.requested_qty) <= 0 && Number(row.pending_qty) > 0) {
+			delete row._qtyText
 			row.requested_qty = Number(row.pending_qty)
 		}
 	}
-}
-
-function updateQty(row, raw) {
-	const num = Number(raw)
-	row.requested_qty = Number.isFinite(num) && num >= 0 ? num : 0
-	row.selected = row.requested_qty > 0
 }
 
 function addRow() {

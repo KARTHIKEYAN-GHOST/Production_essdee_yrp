@@ -110,9 +110,11 @@ const previewing = ref(false)
 const saving = ref(false)
 let previewRequest = 0
 let previewTimer = null
+let lastConfirmed = { adds: [], removes: [], edits: [], preview: null }
 const form = reactive(emptyForm())
 
-const rows = computed(() => preview.value?.rows || props.data.rows)
+const cloneList = (list) => JSON.parse(JSON.stringify(list || []))
+const rows = computed(() => (preview.value?.rows || props.data.rows).filter((row) => !removes.value.includes(row.action)))
 const slots = computed(() => getInsertSlots(rows.value))
 const dependsOnOptions = computed(() => getDependsOnOptions(rows.value, form.after_action))
 const requiredByOptions = computed(() => getRequiredByOptions(rows.value, form.after_action))
@@ -138,6 +140,7 @@ function reset() {
 	removes.value = []
 	edits.value = []
 	preview.value = null
+	lastConfirmed = { adds: [], removes: [], edits: [], preview: null }
 	previewing.value = false
 	error.value = ""
 	resetForm()
@@ -170,9 +173,12 @@ const leadTimeFor = (row) => {
 }
 const isLeadTimeEdited = (row) => !isNew(row.action) && edits.value.some((edit) => edit.action === row.action && edit.lead_time !== undefined)
 
-async function refresh(nextAdds, nextRemoves, nextEdits = edits.value) {
+async function refresh(rawAdds = adds.value, rawRemoves = removes.value, rawEdits = edits.value) {
 	clearPreviewTimer()
 	const request = ++previewRequest
+	const nextAdds = cloneList(rawAdds)
+	const nextRemoves = [...rawRemoves]
+	const nextEdits = cloneList(rawEdits)
 	previewing.value = true
 	error.value = ""
 	try {
@@ -183,29 +189,39 @@ async function refresh(nextAdds, nextRemoves, nextEdits = edits.value) {
 		adds.value = nextAdds
 		removes.value = nextRemoves
 		edits.value = nextEdits
+		lastConfirmed = { adds: cloneList(nextAdds), removes: [...nextRemoves], edits: cloneList(nextEdits), preview: result }
 		return true
 	} catch (reason) {
-		if (request === previewRequest) error.value = reason?.message || "Unable to apply this change."
+		if (request === previewRequest) {
+			adds.value = cloneList(lastConfirmed.adds)
+			removes.value = [...lastConfirmed.removes]
+			edits.value = cloneList(lastConfirmed.edits)
+			preview.value = lastConfirmed.preview
+			error.value = reason?.message || "Unable to apply this change."
+		}
 		return false
 	} finally {
 		if (request === previewRequest) previewing.value = false
 	}
 }
 
-function schedulePreview(nextAdds, nextRemoves, nextEdits) {
+function schedulePreview(nextAdds = adds.value, nextRemoves = removes.value, nextEdits = edits.value) {
 	clearPreviewTimer()
+	previewRequest += 1
 	previewing.value = true
 	error.value = ""
+	const snapshotAdds = cloneList(nextAdds)
+	const snapshotRemoves = [...nextRemoves]
+	const snapshotEdits = cloneList(nextEdits)
 	previewTimer = setTimeout(() => {
 		previewTimer = null
-		refresh(nextAdds, nextRemoves, nextEdits)
+		refresh(snapshotAdds, snapshotRemoves, snapshotEdits)
 	}, 180)
 }
 
 async function changeDependsOn(action, dependsOn) {
-	const previous = edits.value
-	edits.value = setDependencyEdit(previous, props.data.rows, action, dependsOn)
-	if (!(await refresh(adds.value, removes.value, edits.value)) && error.value) edits.value = previous
+	edits.value = setDependencyEdit(edits.value, props.data.rows, action, dependsOn)
+	await refresh(adds.value, removes.value, edits.value)
 }
 
 function applyLeadTime(action, value, debounce = false) {
@@ -244,17 +260,23 @@ function stepFormLeadTime(delta) {
 
 async function addRow() {
 	const item = { ...form, depends_on: [...form.depends_on], required_by: [...form.required_by], work_station: form.work_station || null }
-	if (await refresh([...adds.value, item], removes.value)) resetForm()
+	adds.value = [...adds.value, item]
+	if (await refresh(adds.value, removes.value, edits.value)) resetForm()
 }
 
 function removeRow(action) {
-	const nextEdits = pruneEditsForRemove(edits.value, action)
-	if (isNew(action)) refresh(adds.value.filter((item) => item.action !== action), removes.value, nextEdits)
-	else refresh(adds.value, [...removes.value, action], nextEdits)
+	edits.value = pruneEditsForRemove(edits.value, action)
+	if (isNew(action)) {
+		adds.value = adds.value.filter((item) => item.action !== action)
+	} else if (!removes.value.includes(action)) {
+		removes.value = [...removes.value, action]
+	}
+	refresh(adds.value, removes.value, edits.value)
 }
 
 function undoRemove(action) {
-	refresh(adds.value, removes.value.filter((item) => item !== action))
+	removes.value = removes.value.filter((item) => item !== action)
+	refresh(adds.value, removes.value, edits.value)
 }
 
 async function confirm() {

@@ -83,12 +83,17 @@ class SDYRPMaterialRequest(Document):
 			limit_page_length=0,
 		)
 		by_ref = {row.name: row for row in deliverables}
-		by_item_lot = {}
-		by_item = {}
+		by_item_lot: dict[tuple[str, str], list] = {}
+		by_item: dict[str, list] = {}
 		for row in deliverables:
-			by_item_lot.setdefault((row.item_variant, row.lot or self.lot or ""), row)
-			by_item.setdefault(row.item_variant, row)
+			by_item_lot.setdefault((row.item_variant, row.lot or self.lot or ""), []).append(row)
+			by_item.setdefault(row.item_variant, []).append(row)
 
+		used_refs: set[str] = {
+			row.ref_docname
+			for row in (self.get("items") or [])
+			if row.ref_docname and row.ref_docname in by_ref and flt(row.requested_qty) > 0
+		}
 		cleaned = []
 		for row in self.get("items") or []:
 			qty = flt(row.requested_qty)
@@ -102,13 +107,15 @@ class SDYRPMaterialRequest(Document):
 				continue
 			if not row.item_variant:
 				frappe.throw(_("Row {0}: Item is required.").format(row.idx))
-			target = (
-				by_ref.get(row.ref_docname)
-				or by_item_lot.get((row.item_variant, row.lot or self.lot or ""))
-				or by_item.get(row.item_variant)
-			)
+			target = by_ref.get(row.ref_docname) if row.ref_docname else None
+			if target and target.item_variant != row.item_variant:
+				target = None
+			if not target:
+				candidates = by_item_lot.get((row.item_variant, row.lot or self.lot or "")) or by_item.get(row.item_variant) or []
+				target = next((cand for cand in candidates if cand.name not in used_refs), None)
 			if target and target.item_variant == row.item_variant:
 				row.ref_docname = target.name
+				used_refs.add(target.name)
 				row.uom = row.uom or target.uom
 				row.lot = row.lot or target.lot or self.lot
 				row.pending_qty = flt(target.pending_quantity)

@@ -108,6 +108,7 @@
 										doctype="Item"
 										label=""
 										placeholder="Select Item…"
+										:allow-variants="true"
 										:allow-create="false"
 										:disabled="busy"
 										@update:model-value="onRowItemChange(row)"
@@ -132,13 +133,14 @@
 								<td class="mr-num">
 									<input
 										v-if="editable"
-										type="number"
+										type="text"
+										inputmode="decimal"
 										class="mr-qty-input"
-										min="0"
-										step="any"
-										:value="row.requested_qty"
+										:value="rowQtyText(row)"
 										:disabled="busy"
-										@input="updateQty(row, $event.target.value)"
+										@input="applyRowQtyInput(row, $event.target.value)"
+										@blur="commitRowQtyInput(row)"
+										@keydown.enter.prevent="commitRowQtyInput(row)"
 									/>
 									<strong v-else>{{ formatQty(row.requested_qty) }}</strong>
 								</td>
@@ -307,10 +309,13 @@ import {
 	FABRIC_STORE_MATERIAL_REQUEST_ROUTES,
 	MATERIAL_REQUEST_DOCTYPE,
 	againstLabel,
+	applyRowQtyInput,
 	cancelBlockedMessage,
+	commitRowQtyInput,
 	formatQty,
 	materialRequestActions,
 	normalizeEditableItems,
+	rowQtyText,
 	selectedPayloadItems,
 	valuesSignature,
 } from "./materialRequestViews.js"
@@ -588,15 +593,10 @@ function toggleAll(checked) {
 	for (const row of values.items) {
 		row.selected = Boolean(checked)
 		if (checked && Number(row.requested_qty) <= 0 && Number(row.pending_qty) > 0) {
+			delete row._qtyText
 			row.requested_qty = Number(row.pending_qty)
 		}
 	}
-}
-
-function updateQty(row, raw) {
-	const num = Number(raw)
-	row.requested_qty = Number.isFinite(num) && num >= 0 ? num : 0
-	row.selected = row.requested_qty > 0
 }
 
 async function save() {

@@ -126,7 +126,7 @@
 					<div class="stock-composer__table-scroll" tabindex="0" role="region" :aria-label="`${group.name || group.item || 'Added items'} table`">
 						<table>
 							<thead><tr><th v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select :checked="isGroupSelected(groupIndex)" :indeterminate="isGroupPartlySelected(groupIndex)" :disabled="disabled || preparing" :aria-label="`Select all ${group.name || group.item || 'added'} rows`" @change="toggleGroup(groupIndex, $event.target.checked)"></th><th>#</th><th>Item</th><th v-for="dimension in dimensions" :key="dimension.fieldname">{{ dimension.label }}</th><th v-for="attribute in group.attributes" :key="attribute">{{ attribute }}</th><template v-if="operation === 'purchase_order'"><th>Delivery location</th><th>Required by</th><th class="stock-composer__number">Discount</th></template><th v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number">{{ value }}</th><th v-if="!group.primary_attribute">{{ quantityLabel }}</th><th class="stock-composer__number">Total</th><th>UOM</th><th v-if="rowComments">Comments</th><th v-if="!readOnly"></th></tr></thead>
-								<tbody><tr v-for="(row, itemIndex) in group.items" :key="`${row.name}-${itemIndex}`"><td v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(rowKey(groupIndex, itemIndex))" :disabled="disabled || preparing" :aria-label="`Select ${row.name}`" @change="rowSelection.toggle(rowKey(groupIndex, itemIndex), $event.target.checked)"></td><td>{{ itemIndex + 1 }}</td><td><strong>{{ row.name }}</strong><span v-if="rowNote(row)" class="stock-composer__row-note">{{ rowNote(row) }}</span><slot name="row-warning" :row="row" :group="group" :group-index="groupIndex" :item-index="itemIndex" /></td><td v-for="dimension in dimensions" :key="dimension.fieldname">{{ row.dimensions?.[dimension.fieldname] || "—" }}</td><td v-for="attribute in group.attributes" :key="attribute">{{ attributeDisplay(row, attribute) || "—" }}</td><template v-if="operation === 'purchase_order'"><td>{{ row.delivery_location || "—" }}</td><td>{{ formatDate(row.schedule_date) }}</td><td class="stock-composer__number">{{ formatQty(row.discount_percentage) }}%</td></template><td v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number stock-composer__metric"><input v-if="inlineEditable && !readOnly" type="number" min="0" step="0.001" class="stock-composer__inline-qty" :value="row.values?.[value]?.qty ?? 0" :disabled="disabled || preparing" :aria-label="`${quantityLabel} ${value} for ${row.name}`" @input="updateInlineQty(row, value, $event.target.value)" /><strong v-else>{{ formatQty(row.values?.[value]?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.[value])" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.[value]) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.[value]?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.[value]?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.[value])) }}</span></template></td><td v-if="!group.primary_attribute" class="stock-composer__number stock-composer__metric"><input v-if="inlineEditable && !readOnly" type="number" min="0" step="0.001" class="stock-composer__inline-qty" :value="row.values?.default?.qty ?? 0" :disabled="disabled || preparing" :aria-label="`${quantityLabel} for ${row.name}`" @input="updateInlineQty(row, 'default', $event.target.value)" /><strong v-else>{{ formatQty(row.values?.default?.qty) }}</strong><span v-if="rowSecondaryText(row, row.values?.default)" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.default) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.default?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.default?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.default)) }}</span></template></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(rowTotal(row)) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(rowAmount(row)) }}</span></td><td>{{ row.default_uom || "—" }}</td><td v-if="rowComments" class="stock-composer__comments">{{ row.comments || "—" }}</td><td v-if="!readOnly"><div class="stock-composer__actions"><button type="button" title="Edit item" :aria-label="`Edit ${row.name}`" :disabled="disabled || preparing" @click="editItem(groupIndex, itemIndex)"><i class="pi pi-pencil" aria-hidden="true"></i></button></div></td></tr></tbody>
+								<tbody><tr v-for="(row, itemIndex) in group.items" :key="`${row.name}-${itemIndex}`"><td v-if="!readOnly" class="stock-composer__select"><input type="checkbox" class="stock-composer__checkbox" data-row-select tabindex="-1" :checked="rowSelection.isSelected(rowKey(groupIndex, itemIndex))" :disabled="disabled || preparing" :aria-label="`Select ${row.name}`" @change="rowSelection.toggle(rowKey(groupIndex, itemIndex), $event.target.checked)"></td><td>{{ itemIndex + 1 }}</td><td><strong>{{ row.name }}</strong><span v-if="rowNote(row)" class="stock-composer__row-note">{{ rowNote(row) }}</span><slot name="row-warning" :row="row" :group="group" :group-index="groupIndex" :item-index="itemIndex" /></td><td v-for="dimension in dimensions" :key="dimension.fieldname">{{ row.dimensions?.[dimension.fieldname] || "—" }}</td><td v-for="attribute in group.attributes" :key="attribute">{{ attributeDisplay(row, attribute) || "—" }}</td><template v-if="operation === 'purchase_order'"><td>{{ row.delivery_location || "—" }}</td><td>{{ formatDate(row.schedule_date) }}</td><td class="stock-composer__number">{{ formatQty(row.discount_percentage) }}%</td></template><td v-for="value in group.primary_attribute_values" :key="value" class="stock-composer__number stock-composer__metric"><input v-if="inlineEditable && !readOnly" type="text" inputmode="decimal" class="stock-composer__inline-qty" :value="inlineQtyText(groupIndex, itemIndex, row, value)" :disabled="disabled || preparing" :aria-label="`${quantityLabel} ${value} for ${row.name}`" @input="onInlineQtyInput(groupIndex, itemIndex, row, value, $event.target.value)" @blur="commitInlineQty(groupIndex, itemIndex, row, value)" /><strong v-else>{{ formatQty(row.values?.[value]?.qty) }}</strong><SecondaryQtyInputs v-if="inlineEditable && !readOnly && rowOffersSecondary(row)" :cell="ensureCell(row, value)" :item-rule="rowSecondaryRule(row)" :fallback-uom="row.secondary_uom" :label="`Secondary Qty ${value} for ${row.name}`" :disabled="disabled || preparing" :require-mandatory="Number(row.values?.[value]?.qty || 0) > 0" class="stock-composer__inline-secondary" @update="updateInlineSecondary(row, value, $event)" /><span v-else-if="rowSecondaryText(row, row.values?.[value])" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.[value]) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.[value]?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.[value]?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.[value])) }}</span></template></td><td v-if="!group.primary_attribute" class="stock-composer__number stock-composer__metric"><input v-if="inlineEditable && !readOnly" type="text" inputmode="decimal" class="stock-composer__inline-qty" :value="inlineQtyText(groupIndex, itemIndex, row, 'default')" :disabled="disabled || preparing" :aria-label="`${quantityLabel} for ${row.name}`" @input="onInlineQtyInput(groupIndex, itemIndex, row, 'default', $event.target.value)" @blur="commitInlineQty(groupIndex, itemIndex, row, 'default')" /><strong v-else>{{ formatQty(row.values?.default?.qty) }}</strong><SecondaryQtyInputs v-if="inlineEditable && !readOnly && rowOffersSecondary(row)" :cell="ensureCell(row, 'default')" :item-rule="rowSecondaryRule(row)" :fallback-uom="row.secondary_uom" :label="`Secondary Qty for ${row.name}`" :disabled="disabled || preparing" :require-mandatory="Number(row.values?.default?.qty || 0) > 0" class="stock-composer__inline-secondary" @update="updateInlineSecondary(row, 'default', $event)" /><span v-else-if="rowSecondaryText(row, row.values?.default)" class="stock-composer__price">{{ rowSecondaryText(row, row.values?.default) }}</span><span v-if="rateLabel" class="stock-composer__price">{{ rateLabel }} {{ formatMoney(row.values?.default?.rate) }}</span><span v-if="operation === 'purchase_order'" class="stock-composer__price">Tax {{ formatTaxPercent(row.values?.default?.tax) }}</span><template v-if="operation === 'purchase_order'"><span class="stock-composer__price">Amount {{ formatMoney(cellAmount(row.values?.default)) }}</span></template></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(rowTotal(row)) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(rowAmount(row)) }}</span></td><td>{{ row.default_uom || "—" }}</td><td v-if="rowComments" class="stock-composer__comments">{{ row.comments || "—" }}</td><td v-if="!readOnly"><div class="stock-composer__actions"><button type="button" title="Edit item" :aria-label="`Edit ${row.name}`" :disabled="disabled || preparing" @click="editItem(groupIndex, itemIndex)"><i class="pi pi-pencil" aria-hidden="true"></i></button></div></td></tr></tbody>
 							<tfoot v-if="group.items.length > 1"><tr v-for="bucket in groupTotals(group)" :key="bucket.uom" class="stock-composer__footer"><th :colspan="footerLabelSpan(group)" scope="row">{{ footerLabel(group, bucket) }}</th><td v-for="value in valueKeys(group)" :key="value" class="stock-composer__number stock-composer__metric"><strong>{{ formatQty(bucket.values[value].qty) }}</strong><span v-if="operation === 'purchase_order'" class="stock-composer__price">Amount {{ formatMoney(bucket.values[value].amount) }}</span></td><td class="stock-composer__number stock-composer__total stock-composer__metric"><strong>{{ formatQty(bucket.total.qty) }}</strong><span v-if="operation === 'purchase_order' || bucket.total.amount" class="stock-composer__price">Amount {{ formatMoney(bucket.total.amount) }}</span></td><td>{{ bucket.uom || "—" }}</td><td v-if="rowComments"></td><td v-if="!readOnly"></td></tr></tfoot>
 						</table>
 					</div>
@@ -148,7 +148,7 @@ import { computed, reactive, ref, watch } from "vue"
 
 import LinkField from "../../components/common/LinkField.vue"
 import SecondaryQtyInputs from "./SecondaryQtyInputs.vue"
-import { formatSecondaryQuantities, secondaryEntries, secondaryQtyLabel, secondaryRule, setSecondaryEntries, stageSecondaryRule } from "../../engine/stock/secondaryQuantities.js"
+import { clearSecondaryQuantities, formatSecondaryQuantities, hasSecondaryQuantity, secondaryEntries, secondaryQtyLabel, secondaryRule, setSecondaryEntries, stageSecondaryRule } from "../../engine/stock/secondaryQuantities.js"
 import { callMethod } from "../../api/frappe.js"
 import { formatTaxPercent, getEntryPrimaryValues, mergeStockItemDraft, offersSecondaryQuantity, stockRateLabels } from "../../utils/stockItemComposer.js"
 import { cellAmount, getEntryTotals, getUomTotals, rowAmount } from "../../engine/stock/stockItemTotals.js"
@@ -193,6 +193,7 @@ const allowZeroValuation = ref(false)
 const rowRemarks = ref("")
 const editing = ref(null)
 const preparing = ref(false)
+const inlineQtyDrafts = reactive({})
 
 const dimensions = computed(() => props.editor.dimensions || [])
 const rowNoteField = computed(() => props.rowComments ? "comments" : props.operation === "stock_entry" ? "remarks" : "")
@@ -248,6 +249,7 @@ watch(() => props.entryDefaults, (value) => {
 
 function resetAll() {
 	groups.value = clone(props.modelValue || [])
+	clearReactive(inlineQtyDrafts)
 	resetEditor()
 }
 
@@ -369,6 +371,7 @@ async function stageItem() {
 		values,
 		default_uom: activeUom.value,
 		secondary_uom: offersSecondary.value ? activeSecondaryRule.value.primary || activeSecondaryRule.value.uoms[0] : "",
+		secondary_uoms: offersSecondary.value ? clone(activeSecondaryRule.value) : null,
 		allow_zero_valuation_rate: zeroValuationEditable.value ? allowZeroValuation.value : false,
 	})
 	if (props.operation === "lot_transfer") Object.assign(row, clone(dimensionValues))
@@ -494,11 +497,77 @@ function commit() {
 	emit("dirty")
 }
 
-function updateInlineQty(row, key, rawValue) {
-	const parsed = Number(rawValue)
-	const qty = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+function rowSecondaryRule(row) {
+	return secondaryRule(row?.secondary_uoms, row?.secondary_uom)
+}
+
+function rowOffersSecondary(row) {
+	return offersSecondaryQuantity(props.operation, rowSecondaryRule(row))
+}
+
+function ensureCell(row, key) {
 	row.values = row.values || {}
-	row.values[key] = { ...(row.values[key] || { rate: 0 }), qty }
+	if (!row.values[key]) row.values[key] = { qty: 0, rate: 0 }
+	return row.values[key]
+}
+
+function inlineDraftKey(groupIndex, itemIndex, key) {
+	return `${groupIndex}:${itemIndex}:${key}`
+}
+
+function inlineQtyText(groupIndex, itemIndex, row, key) {
+	const draftKey = inlineDraftKey(groupIndex, itemIndex, key)
+	if (Object.prototype.hasOwnProperty.call(inlineQtyDrafts, draftKey)) return inlineQtyDrafts[draftKey]
+	const qty = row.values?.[key]?.qty
+	return qty == null ? "0" : String(qty)
+}
+
+function applyInlineQty(row, key, qty) {
+	row.values = row.values || {}
+	const prevCell = row.values[key] || { rate: 0 }
+	const prevQty = Number(prevCell.qty || 0)
+	if (qty === prevQty && row.values[key]) return
+	const nextCell = { ...prevCell, qty }
+	if (qty !== prevQty && hasSecondaryQuantity(nextCell)) {
+		clearSecondaryQuantities(nextCell)
+	}
+	row.values[key] = nextCell
+	commit()
+}
+
+function onInlineQtyInput(groupIndex, itemIndex, row, key, rawValue) {
+	const draftKey = inlineDraftKey(groupIndex, itemIndex, key)
+	const text = String(rawValue ?? "")
+	inlineQtyDrafts[draftKey] = text
+	const trimmed = text.trim()
+	if (trimmed === "") {
+		applyInlineQty(row, key, 0)
+		return
+	}
+	if (!/^\d*\.?\d*$/.test(trimmed) || trimmed === ".") return
+	const parsed = Number(trimmed)
+	if (!Number.isFinite(parsed) || parsed < 0) return
+	applyInlineQty(row, key, Math.round(parsed * 1000) / 1000)
+}
+
+function commitInlineQty(groupIndex, itemIndex, row, key) {
+	const draftKey = inlineDraftKey(groupIndex, itemIndex, key)
+	if (!Object.prototype.hasOwnProperty.call(inlineQtyDrafts, draftKey)) return
+	const text = String(inlineQtyDrafts[draftKey] ?? "").trim()
+	delete inlineQtyDrafts[draftKey]
+	if (text === "" || text === ".") {
+		applyInlineQty(row, key, 0)
+		return
+	}
+	const parsed = Number(text)
+	if (Number.isFinite(parsed) && parsed >= 0) {
+		applyInlineQty(row, key, Math.round(parsed * 1000) / 1000)
+	}
+}
+
+function updateInlineSecondary(row, key, entries) {
+	const cell = ensureCell(row, key)
+	setSecondaryEntries(cell, entries)
 	commit()
 }
 
@@ -1093,7 +1162,7 @@ function clone(value) { return value === undefined ? {} : JSON.parse(JSON.string
 }
 
 .stock-composer__inline-qty {
-	width: 88px;
+	width: 96px;
 	height: 32px;
 	padding: 4px 8px;
 	border: 1px solid var(--erp-border-strong);
@@ -1108,6 +1177,19 @@ function clone(value) { return value === undefined ? {} : JSON.parse(JSON.string
 .stock-composer__inline-qty:focus {
 	outline: none;
 	border-color: var(--erp-accent);
+}
+
+.stock-composer__inline-secondary {
+	margin-top: 4px;
+	min-width: 112px;
+}
+
+.stock-composer__inline-secondary :deep(.p-inputnumber-input) {
+	height: 28px;
+	min-height: 28px;
+	padding: 2px 6px;
+	text-align: right;
+	font-size: var(--erp-font-size-caption);
 }
 
 @media (max-width: 980px) {
