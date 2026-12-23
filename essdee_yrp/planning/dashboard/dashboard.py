@@ -86,7 +86,7 @@ def get_dashboard_data():
 	latest_dcs = get_latest_delivery_challans_by_process(lot_names)
 	latest_grns = get_latest_goods_received_notes_by_process(lot_names)
 	sewing = get_sewing_processes()
-	metrics = LotMetrics(lots, sewing)
+	metrics = LotMetrics(lots, sewing, include_dashboard=True)
 	ppos = get_ppo_details(
 		production_orders, lots, {lot["name"]: metrics.get_lot_quantity(lot["name"]) for lot in lots}
 	)
@@ -120,6 +120,7 @@ def get_dashboard_data():
 					lot_name in started,
 					last_dc=pick_latest_stage_document(latest_dcs, lot_name, dc_processes),
 					last_grn=pick_latest_stage_document(latest_grns, lot_name, grn_processes),
+					summary=summary,
 				),
 				**get_ppo_ta_fields(lot_ta_summaries.get(lot_name), ppo_info.get("delivery")),
 			}
@@ -247,9 +248,14 @@ def get_ppo_only_row(order, ppo, status, closed_lots=None, purchase_orders=None)
 	}
 
 
-def get_lot_row(lot, ppo, metrics, has_work_order, last_dc=None, last_grn=None):
+def get_lot_row(lot, ppo, metrics, has_work_order, last_dc=None, last_grn=None, summary=None):
 	"""One Dashboard lot: pieces (sets for set items) with its share of the PPO and Balance = that share − dispatched."""
-	summary = metrics.get_summary(lot["name"])
+	if summary is None:
+		summary = (
+			metrics.get_summary(lot["name"], include_dashboard=True)
+			if isinstance(metrics, LotMetrics)
+			else metrics.get_summary(lot["name"])
+		)
 	figures = (
 		{key: summary[key] for key in ZERO_FIGURES} if has_work_order else dict.fromkeys(ZERO_FIGURES, 0.0)
 	)

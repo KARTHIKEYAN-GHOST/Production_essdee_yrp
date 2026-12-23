@@ -53,6 +53,12 @@ def strip_generated_invalid_zero_placeholders(doc):
 
 
 class EssdeeDeliveryChallan(DeliveryChallan):
+	def insert(self, *args, **kwargs):
+		from essdee_yrp.delivery_challan_hooks import clear_stale_other_lot_transfer
+
+		clear_stale_other_lot_transfer(self)
+		return super().insert(*args, **kwargs)
+
 	def validate(self):
 		super().validate()
 		from essdee_yrp.delivery_challan_hooks import (
@@ -101,7 +107,15 @@ class EssdeeDeliveryChallan(DeliveryChallan):
 			if not self.flags.get("cloth_execution_lot_locked"):
 				frappe.throw(_("Versioned cloth Delivery Challan cancel requires the Lot lock."))
 			self._lock_current_work_order()
+		delivery_challan_hooks.validate_other_lot_transfer_cancel(self)
 		return super().before_cancel()
+
+	def on_cancel(self):
+		from essdee_yrp import delivery_challan_hooks
+
+		result = super().on_cancel()
+		delivery_challan_hooks.cancel_other_lot_transfer(self)
+		return result
 
 	def validate_against_work_order_pending(self):
 		work_order = self.flags.get("cloth_execution_locked_work_order")

@@ -1,6 +1,7 @@
 from collections import defaultdict
 
 import frappe
+from frappe.model.db_query import DatabaseQuery
 from frappe.utils import flt
 
 from essdee_yrp.planning.dashboard import ladder
@@ -200,18 +201,37 @@ def get_lots_with_work_orders(lot_names):
 	)
 
 
-def _latest_lot_documents_by_process(doctype, lot_names, extra_filters=None):
-	"""{lot: {process_name: (recency_rank, {name, posting_date, process_name})}} for submitted readable docs."""
+def _latest_lot_documents_by_process(doctype, lot_names, *, non_return_only=False):
+	"""{lot: {process_name: (recency_rank, {name, posting_date, process_name})}} for submitted readable docs.
+
+	Picks the single most recent document per `(lot, process_name)` inside SQL using a window function so
+	the Dashboard does not transfer every historical DC and GRN of all open lots into Python.
+	"""
 	names = list(dict.fromkeys(name for name in lot_names if name))
 	if not names or not frappe.has_permission(doctype, "read"):
 		return {}
-	filters = {"lot": ["in", names], "docstatus": 1, **(extra_filters or {})}
-	rows = frappe.get_list(
-		doctype,
-		filters=filters,
-		fields=["name", "lot", "posting_date", "process_name"],
-		order_by="posting_date desc, posting_time desc, creation desc, name desc",
-		limit_page_length=0,
+	conditions = ["lot in %(names)s", "docstatus = 1"]
+	if non_return_only:
+		conditions.append("ifnull(is_return, 0) = 0")
+	match_conditions = DatabaseQuery(doctype).build_match_conditions(as_condition=True)
+	if match_conditions:
+		conditions.append(f"({match_conditions})")
+	where_sql = " and ".join(conditions)
+	rows = frappe.db.sql(
+		f"""select name, lot, posting_date, process_name
+		from (
+			select name, lot, posting_date, posting_time, creation, process_name,
+				row_number() over (
+					partition by lot, ifnull(process_name, '')
+					order by posting_date desc, posting_time desc, creation desc, name desc
+				) as rn
+			from `tab{doctype}`
+			where {where_sql}
+		) ranked
+		where rn = 1
+		order by posting_date desc, posting_time desc, creation desc, name desc""",
+		{"names": tuple(names)},
+		as_dict=True,
 	)
 	by_lot = defaultdict(dict)
 	for rank, row in enumerate(rows):
@@ -219,15 +239,14 @@ def _latest_lot_documents_by_process(doctype, lot_names, extra_filters=None):
 		if not lot:
 			continue
 		process = row.get("process_name") or ""
-		if process not in by_lot[lot]:
-			by_lot[lot][process] = (
-				rank,
-				{
-					"name": row["name"],
-					"posting_date": get_iso_date(row.get("posting_date")),
-					"process_name": process or None,
-				},
-			)
+		by_lot[lot][process] = (
+			rank,
+			{
+				"name": row["name"],
+				"posting_date": get_iso_date(row.get("posting_date")),
+				"process_name": process or None,
+			},
+		)
 	return dict(by_lot)
 
 
@@ -238,25 +257,7 @@ def get_latest_delivery_challans_by_process(lot_names):
 
 def get_latest_goods_received_notes_by_process(lot_names):
 	"""{lot: {process_name: (rank, doc)}} of the latest submitted non-return GRN per lot & process."""
-	return _latest_lot_documents_by_process(GOODS_RECEIVED_NOTE, lot_names, {"is_return": 0})
-
-
-def get_latest_delivery_challans(lot_names):
-	"""{lot: {name, posting_date, process_name}} of the latest submitted Delivery Challan per lot."""
-	return {
-		lot: min(docs.values(), key=lambda entry: entry[0])[1]
-		for lot, docs in get_latest_delivery_challans_by_process(lot_names).items()
-		if docs
-	}
-
-
-def get_latest_goods_received_notes(lot_names):
-	"""{lot: {name, posting_date, process_name}} of the latest submitted non-return GRN per lot."""
-	return {
-		lot: min(docs.values(), key=lambda entry: entry[0])[1]
-		for lot, docs in get_latest_goods_received_notes_by_process(lot_names).items()
-		if docs
-	}
+	return _latest_lot_documents_by_process(GOODS_RECEIVED_NOTE, lot_names, non_return_only=True)
 
 
 def get_delivery_challan_details(dc_names):
@@ -388,21 +389,6 @@ def get_goods_received_note_details(grn_names):
 	return result
 
 
-def get_time_and_actions(against, against_ids):
-	"""Set of `against_id` names with at least one non-cancelled SD YRP Time and Action."""
-	names = list(dict.fromkeys(name for name in against_ids if name))
-	if not names:
-		return set()
-	return set(
-		frappe.db.sql(
-			"""select distinct against_id from `tabSD YRP Time and Action`
-			where against=%(against)s and against_id in %(names)s and docstatus<>2""",
-			{"against": against, "names": tuple(names)},
-			pluck=True,
-		)
-	)
-
-
 def get_time_and_action_summaries(against, against_ids):
 	"""{against_id: {name, status, expected_delivery, last_action, last_rescheduled_date, last_actual_date}} for non-cancelled T&As.
 
@@ -414,35 +400,52 @@ def get_time_and_action_summaries(against, against_ids):
 		return {}
 	tas = frappe.db.sql(
 		"""select name, against_id, status, end_date
-		from `tabSD YRP Time and Action`
-		where against=%(against)s and against_id in %(names)s and docstatus<>2
-		order by case status when 'In Progress' then 0 when 'Completed' then 1 else 2 end,
-			creation desc, name desc""",
+		from (
+			select name, against_id, status, end_date,
+				row_number() over (
+					partition by against_id
+					order by case status when 'In Progress' then 0 when 'Completed' then 1 else 2 end,
+						creation desc, name desc
+				) as rn
+			from `tabSD YRP Time and Action`
+			where against=%(against)s and against_id in %(names)s and docstatus<>2
+		) ranked
+		where rn = 1""",
 		{"against": against, "names": tuple(names)},
 		as_dict=True,
 	)
 	if not tas:
 		return {}
-	chosen = {}
-	for ta in tas:
-		chosen.setdefault(ta["against_id"], ta)
+	chosen = {ta["against_id"]: ta for ta in tas}
 	details = frappe.db.sql(
-		"""select parent, action, rescheduled_date, actual_date
-		from `tabSD YRP Time and Action Detail`
-		where parenttype=%(parenttype)s and parentfield='details' and parent in %(parents)s
-		order by parent asc, idx asc""",
+		"""select parent, action, rescheduled_date, actual_date, last_completed_rn, last_row_rn
+		from (
+			select parent, action, rescheduled_date, actual_date,
+				case when actual_date is not null then
+					row_number() over (
+						partition by parent, case when actual_date is not null then 1 else 0 end
+						order by idx desc
+					)
+				end as last_completed_rn,
+				row_number() over (partition by parent order by idx desc) as last_row_rn
+			from `tabSD YRP Time and Action Detail`
+			where parenttype=%(parenttype)s and parentfield='details' and parent in %(parents)s
+		) ranked
+		where last_completed_rn = 1 or last_row_rn = 1""",
 		{"parenttype": TIME_AND_ACTION, "parents": tuple(ta["name"] for ta in chosen.values())},
 		as_dict=True,
 	)
-	by_parent = defaultdict(list)
+	last_completed_by_parent = {}
+	last_row_by_parent = {}
 	for detail in details:
-		by_parent[detail["parent"]].append(detail)
+		if detail.get("last_completed_rn") == 1:
+			last_completed_by_parent[detail["parent"]] = detail
+		if detail.get("last_row_rn") == 1:
+			last_row_by_parent[detail["parent"]] = detail
 	result = {}
 	for target_id, ta in chosen.items():
-		rows = by_parent.get(ta["name"], [])
-		completed = [detail for detail in rows if detail.get("actual_date")]
-		last_completed = completed[-1] if completed else None
-		last_row = rows[-1] if rows else None
+		last_completed = last_completed_by_parent.get(ta["name"])
+		last_row = last_row_by_parent.get(ta["name"])
 		expected_delivery = ta.get("end_date") or (
 			(last_row.get("actual_date") or last_row.get("rescheduled_date")) if last_row else None
 		)

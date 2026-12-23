@@ -433,17 +433,46 @@ class TestLatestLotDocuments(TestCase):
 				(name, lot, posting_date, posting_time, process, docstatus, is_return),
 			)
 
-	def test_returns_latest_submitted_dc_and_non_return_grn_per_lot(self):
+	def test_returns_latest_submitted_dc_and_non_return_grn_per_lot_and_process(self):
 		lot_a, lot_b = f"{TA_PREFIX}LOT-A", f"{TA_PREFIX}LOT-B"
-		dcs = production_orders.get_latest_delivery_challans([lot_a, lot_b])
-		grns = production_orders.get_latest_goods_received_notes([lot_a, lot_b])
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan`
+			(name, lot, posting_date, posting_time, process_name, docstatus)
+			values (%s, %s, %s, %s, %s, 1)""",
+			(f"{TA_PREFIX}DC-KNIT-OLDER", lot_a, "2026-12-08", "08:00:00", "Knitting"),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note`
+			(name, lot, posting_date, posting_time, process_name, docstatus, is_return)
+			values (%s, %s, %s, %s, %s, 1, 0)""",
+			(f"{TA_PREFIX}GRN-KNIT-OLDER", lot_a, "2026-12-09", "08:00:00", "Knitting"),
+		)
+		dcs = production_orders.get_latest_delivery_challans_by_process([lot_a, lot_b])
+		grns = production_orders.get_latest_goods_received_notes_by_process([lot_a, lot_b])
+		self.assertNotIn(lot_b, dcs)
+		self.assertNotIn(lot_b, grns)
 		self.assertEqual(
-			dcs,
-			{lot_a: {"name": f"{TA_PREFIX}DC-NEW", "posting_date": "2026-12-15", "process_name": "Dyeing"}},
+			{proc: entry[1] for proc, entry in dcs[lot_a].items()},
+			{
+				"Knitting": {"name": f"{TA_PREFIX}DC-OLD", "posting_date": "2026-12-10", "process_name": "Knitting"},
+				"Dyeing": {"name": f"{TA_PREFIX}DC-NEW", "posting_date": "2026-12-15", "process_name": "Dyeing"},
+			},
 		)
 		self.assertEqual(
-			grns,
-			{lot_a: {"name": f"{TA_PREFIX}GRN-NEW", "posting_date": "2026-12-16", "process_name": "Dyeing"}},
+			{proc: entry[1] for proc, entry in grns[lot_a].items()},
+			{
+				"Knitting": {"name": f"{TA_PREFIX}GRN-OLD", "posting_date": "2026-12-11", "process_name": "Knitting"},
+				"Dyeing": {"name": f"{TA_PREFIX}GRN-NEW", "posting_date": "2026-12-16", "process_name": "Dyeing"},
+			},
+		)
+		# Dyeing is newer than Knitting, so pick_latest_stage_document across both returns Dyeing.
+		self.assertEqual(
+			dashboard.pick_latest_stage_document(dcs, lot_a, {"Knitting", "Dyeing"})["name"],
+			f"{TA_PREFIX}DC-NEW",
+		)
+		self.assertEqual(
+			dashboard.pick_latest_stage_document(grns, lot_a, {"Knitting", "Dyeing"})["name"],
+			f"{TA_PREFIX}GRN-NEW",
 		)
 
 	def test_stage_picker_returns_only_current_stage_dc_and_grn_never_previous_stage(self):
@@ -516,14 +545,14 @@ class TestLatestLotDocuments(TestCase):
 		self.assertEqual(grn_details[grn_name]["items"], [{"item": "Jersey Fabric-20-White", "qty": 54.0, "uom": "Kg"}])
 
 	def test_empty_or_unpermitted_makes_no_query(self):
-		with patch.object(production_orders.frappe, "get_list") as get_list:
-			self.assertEqual(production_orders.get_latest_delivery_challans([]), {})
-			self.assertEqual(production_orders.get_latest_goods_received_notes([]), {})
-		get_list.assert_not_called()
+		with patch.object(production_orders.frappe.db, "sql") as sql:
+			self.assertEqual(production_orders.get_latest_delivery_challans_by_process([]), {})
+			self.assertEqual(production_orders.get_latest_goods_received_notes_by_process([]), {})
+		sql.assert_not_called()
 		with (
 			patch.object(production_orders.frappe, "has_permission", return_value=False),
-			patch.object(production_orders.frappe, "get_list") as get_list,
+			patch.object(production_orders.frappe.db, "sql") as sql,
 		):
-			self.assertEqual(production_orders.get_latest_delivery_challans(["L-1"]), {})
-			self.assertEqual(production_orders.get_latest_goods_received_notes(["L-1"]), {})
-		get_list.assert_not_called()
+			self.assertEqual(production_orders.get_latest_delivery_challans_by_process(["L-1"]), {})
+			self.assertEqual(production_orders.get_latest_goods_received_notes_by_process(["L-1"]), {})
+		sql.assert_not_called()

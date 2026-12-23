@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import flt
 
 from essdee_yrp.delivery_challan_hooks import (
+	cancel_other_lot_transfer,
 	execute_other_lot_transfer,
 	validate_other_lot_fetch,
 )
@@ -64,6 +65,19 @@ class TestDeliveryChallanOtherLotValidation(TestCase):
 			execute_other_lot_transfer(doc)
 			execute_other_lot_transfer(self.make_dc(docstatus=0, fetch_from_other_lot=1))
 		new_doc.assert_not_called()
+
+	def test_cancel_helper_skips_missing_or_already_cancelled_transfer(self):
+		with patch("frappe.get_doc") as get_doc:
+			cancel_other_lot_transfer(self.make_dc(other_lot_transfer=None))
+		get_doc.assert_not_called()
+
+		already_cancelled = frappe._dict(docstatus=2)
+		already_cancelled.cancel = lambda: self.fail("should not cancel already-cancelled transfer")
+		with (
+			patch("frappe.db.exists", return_value=True),
+			patch("frappe.get_doc", return_value=already_cancelled),
+		):
+			cancel_other_lot_transfer(self.make_dc(other_lot_transfer="LT-001"))
 
 	def test_validation_rejects_missing_or_same_lot_or_missing_warehouse_or_zero_qty(self):
 		with self.assertRaises(frappe.ValidationError):
@@ -255,6 +269,80 @@ class TestDeliveryChallanOtherLotTransferIntegration(TestCase):
 		self.assertAlmostEqual(src_after_submit, src_before - qty_to_transfer, places=3)
 		expected_after_submit = tgt_before + qty_to_transfer if from_warehouse == to_warehouse else tgt_before
 		self.assertAlmostEqual(tgt_after_submit, expected_after_submit, places=3)
+
+		# 5. Cancelling the DC automatically cancels the linked Lot Transfer and restores both Lots' stock.
+		dc.reload()
+		dc.cancel()
+		self.assertEqual(dc.docstatus, 2)
+		lt.reload()
+		self.assertEqual(lt.docstatus, 2)
+		src_after_cancel = flt(
+			get_stock_balance(
+				ctx.item_variant,
+				from_warehouse,
+				posting_date=posting_date,
+				posting_time="23:59:59",
+				lot=source_lot,
+				received_type=received_type,
+			)
+		)
+		tgt_after_cancel = flt(
+			get_stock_balance(
+				ctx.item_variant,
+				from_warehouse,
+				posting_date=posting_date,
+				posting_time="23:59:59",
+				lot=ctx.lot,
+				received_type=received_type,
+			)
+		)
+		self.assertAlmostEqual(src_after_cancel, src_before, places=3)
+		self.assertAlmostEqual(tgt_after_cancel, tgt_before, places=3)
+
+		# 6. Amending (via web command, which uses copy_doc) and resubmitting clears the cancelled transfer link
+		#    and creates one fresh Lot Transfer without double-moving stock.
+		from essdee_yrp.fabric_store.documents.delivery_challan import execute_delivery_challan_command
+
+		amended_ws = execute_delivery_challan_command(dc.name, "amend")
+		amended = frappe.get_doc("YRP Delivery Challan", amended_ws["record"]["name"])
+		self.assertEqual(amended.docstatus, 0)
+		self.assertEqual(amended.amended_from, dc.name)
+		self.assertFalse(amended.other_lot_transfer)
+		self.assertEqual(amended.fetch_from_other_lot, 1)
+		self.assertEqual(amended.source_lot, source_lot)
+		amended.submit()
+		self.assertEqual(amended.docstatus, 1)
+		self.assertTrue(amended.other_lot_transfer)
+		self.assertNotEqual(amended.other_lot_transfer, lt.name)
+		lt2 = frappe.get_doc("SD YRP Lot Transfer", amended.other_lot_transfer)
+		self.assertEqual(lt2.docstatus, 1)
+		src_after_amend_submit = flt(
+			get_stock_balance(
+				ctx.item_variant,
+				from_warehouse,
+				posting_date=posting_date,
+				posting_time="23:59:59",
+				lot=source_lot,
+				received_type=received_type,
+			)
+		)
+		self.assertAlmostEqual(src_after_amend_submit, src_before - qty_to_transfer, places=3)
+
+		amended.reload()
+		amended.cancel()
+		lt2.reload()
+		self.assertEqual(lt2.docstatus, 2)
+		src_after_amend_cancel = flt(
+			get_stock_balance(
+				ctx.item_variant,
+				from_warehouse,
+				posting_date=posting_date,
+				posting_time="23:59:59",
+				lot=source_lot,
+				received_type=received_type,
+			)
+		)
+		self.assertAlmostEqual(src_after_amend_cancel, src_before, places=3)
 
 	def test_insufficient_stock_in_source_lot_raises_negative_stock_error(self):
 		ctx = self._find_wo_and_funded_source()

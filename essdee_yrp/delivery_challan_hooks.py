@@ -425,6 +425,12 @@ def _has_submitted_other_lot_transfer(doc):
 	return cint(frappe.db.get_value("SD YRP Lot Transfer", transfer_name, "docstatus")) == 1
 
 
+def clear_stale_other_lot_transfer(doc):
+	"""Clear a copied/cancelled Lot Transfer link on a draft or amended DC before link validation."""
+	if doc.get("other_lot_transfer") and not _has_submitted_other_lot_transfer(doc):
+		doc.other_lot_transfer = None
+
+
 def validate_other_lot_fetch(doc, method=None):
 	"""Validate Fetch from other Lot inputs on draft save and submit."""
 	del method
@@ -445,6 +451,7 @@ def validate_other_lot_fetch(doc, method=None):
 				doc.source_lot = saved.source_lot
 				doc.other_lot_transfer = saved.other_lot_transfer
 		return
+	clear_stale_other_lot_transfer(doc)
 	if not cint(doc.get("fetch_from_other_lot")):
 		doc.source_lot = None
 		return
@@ -526,3 +533,22 @@ def execute_other_lot_transfer(doc, method=None):
 	transfer.submit()
 	doc.db_set("other_lot_transfer", transfer.name, update_modified=False)
 	doc.other_lot_transfer = transfer.name
+
+
+def validate_other_lot_transfer_cancel(doc, method=None):
+	"""Ensure the user can cancel the linked SD YRP Lot Transfer when cancelling the DC."""
+	del method
+	if _has_submitted_other_lot_transfer(doc):
+		frappe.has_permission("SD YRP Lot Transfer", ptype="cancel", throw=True)
+
+
+def cancel_other_lot_transfer(doc, method=None):
+	"""Cancel the auto-created SD YRP Lot Transfer after its Delivery Challan is cancelled."""
+	del method
+	transfer_name = doc.get("other_lot_transfer")
+	if not transfer_name or not frappe.db.exists("SD YRP Lot Transfer", transfer_name):
+		return
+	transfer = frappe.get_doc("SD YRP Lot Transfer", transfer_name)
+	if cint(transfer.docstatus) != 1:
+		return
+	transfer.cancel()

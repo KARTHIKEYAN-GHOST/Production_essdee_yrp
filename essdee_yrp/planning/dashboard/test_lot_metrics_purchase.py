@@ -254,6 +254,7 @@ class TestLotMetricsPurchaseStatus(TestCase):
 		metrics = LotMetrics(
 			[{"name": name, "item": "Vest", "total_order_quantity": 1000} for name in (cut_lot, sew_lot, pack_lot)],
 			sewing_processes=["Stitching"],
+			include_dashboard=True,
 		)
 		cut_s = metrics.get_summary(cut_lot)
 		sew_s = metrics.get_summary(sew_lot)
@@ -327,6 +328,7 @@ class TestLotMetricsPurchaseStatus(TestCase):
 				{"name": disp_lot, "item": "Vest", "total_order_quantity": 1000, "production_detail": "IPD-1"},
 			],
 			sewing_processes=["Stitching"],
+			include_dashboard=True,
 		)
 		pack_s = metrics.get_summary(pack_lot)
 		disp_s = metrics.get_summary(disp_lot)
@@ -338,6 +340,44 @@ class TestLotMetricsPurchaseStatus(TestCase):
 			(disp_s["status"], disp_s["process_delivered"], disp_s["process_received"]),
 			("Dispatched", 1000.0, 1000.0),
 		)
+
+	def test_default_get_summary_skips_dashboard_only_queries(self):
+		lot = self.lot("NODASH")
+		self.route(lot, ["Knitting"])
+		self.purchase(lot, 1000, 100)
+		self.work_order(lot, "Knitting", delivered=250)
+		insert(
+			"SD YRP Finishing Plan",
+			name=f"{lot}-FP",
+			lot=lot,
+			work_order=f"{lot}-WO-Knitting",
+			pieces_per_box=12,
+		)
+		insert(
+			"SD YRP Finishing Plan Detail",
+			name=f"{lot}-FPD",
+			parent=f"{lot}-FP",
+			parenttype="SD YRP Finishing Plan",
+			parentfield="finishing_plan_details",
+			dc_qty=600,
+		)
+		metrics = LotMetrics(
+			[{"name": lot, "item": "Vest", "total_order_quantity": 1000, "production_detail": "IPD-1"}],
+			sewing_processes=[],
+		)
+		summary = metrics.get_summary(lot)
+		self.assertEqual(summary["status"], "Knitting")
+		for key in (
+			"previous_stage",
+			"process_delivered",
+			"process_received",
+			"process_delivered_uom",
+			"process_received_uom",
+			"purchase_orders",
+		):
+			self.assertNotIn(key, summary)
+		for prop in ("process_deliverables_received", "finishing_plan_dc_totals", "purchase_order_statuses"):
+			self.assertNotIn(prop, metrics.__dict__)
 
 	def test_dashboard_lot_row_lists_only_qualifying_purchase_orders_with_status(self):
 		lot = self.lot("K2")

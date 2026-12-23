@@ -1175,5 +1175,6 @@ def execute_delivery_challan_command(
 	amended = frappe.copy_doc(doc)
 	amended.docstatus = 0
 	amended.amended_from = doc.name
+	amended.other_lot_transfer = None
 	amended.insert()
 	return get_delivery_challan_workspace(amended.name)

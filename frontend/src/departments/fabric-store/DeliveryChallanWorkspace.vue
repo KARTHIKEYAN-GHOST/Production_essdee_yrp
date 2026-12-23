@@ -802,7 +802,14 @@ async function runCommand(command, payload = {}, destructive = false) {
 }
 const lifecycleConfirmTitle = computed(() => pendingLifecycleCommand.value === "submit" ? "Submit Delivery Challan?" : pendingLifecycleCommand.value === "cancel" ? "Cancel Delivery Challan?" : "Amend Delivery Challan?")
 const lifecycleConfirmLabel = computed(() => pendingLifecycleCommand.value === "submit" ? "Submit" : pendingLifecycleCommand.value === "cancel" ? "Cancel Delivery Challan" : "Create Amendment")
-const completionCancellationMessage = computed(() => (workspace.value?.related?.completion_entries || []).filter(entry => Number(entry.docstatus) === 1).map(entry => ` This also cancels DC Completion ${entry.name}.`).join(""))
+const completionCancellationMessage = computed(() => {
+	const parts = (workspace.value?.related?.completion_entries || [])
+		.filter((entry) => Number(entry.docstatus) === 1)
+		.map((entry) => ` This also cancels DC Completion ${entry.name}.`)
+	const lotTransfer = workspace.value?.record?.other_lot_transfer || form.other_lot_transfer
+	if (lotTransfer) parts.push(` This also cancels Lot Transfer ${lotTransfer}.`)
+	return parts.join("")
+})
 const lifecycleConfirmMessage = computed(() => pendingLifecycleCommand.value === "submit" ? `Permanently submit ${currentName.value}?` : pendingLifecycleCommand.value === "cancel" ? `Cancel ${currentName.value}? This keeps the document for audit and reverses its submitted effect.${completionCancellationMessage.value}` : `Create a new draft amendment from ${currentName.value}?`)
 function requestLifecycleAction(command) { pendingLifecycleCommand.value = command; lifecycleConfirmVisible.value = true }
 async function confirmLifecycleAction() { const command = pendingLifecycleCommand.value; lifecycleConfirmVisible.value = false; pendingLifecycleCommand.value = ""; if (command === "submit") await save(true); else if (command) await runCommand(command) }
