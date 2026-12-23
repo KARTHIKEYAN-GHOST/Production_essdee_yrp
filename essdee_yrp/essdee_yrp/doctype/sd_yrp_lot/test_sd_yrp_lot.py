@@ -9,11 +9,13 @@ from unittest.mock import Mock, patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot import sd_yrp_lot
 from essdee_yrp.essdee_yrp.doctype.sd_yrp_lot.sd_yrp_lot import (
 	Lot,
 	calculate_bom,
 	drop_non_bom_cloth_rows,
 	get_ocr_details,
+	save_order_item_details,
 )
 from essdee_yrp.fabric_program import SERVER_OWNED_TABLES, refresh_server_owned_tables
 
@@ -360,4 +362,189 @@ class TestLot(FrappeTestCase):
 				"actual_quantity",
 			),
 			7,
+		)
+
+	def _order_item_details_fixture(self, extra_size_qty=0, m_qty=50, include_extra_size=True):
+		lot_order_details = [
+			frappe._dict(
+				item_variant="Shirt-Blue-S",
+				quantity=100,
+				cut_qty=40,
+				pack_qty=10,
+				stich_qty=20,
+				row_index=0,
+				set_combination='{"major_colour": "Blue"}',
+			),
+			frappe._dict(
+				item_variant="Shirt-Blue-M",
+				quantity=50,
+				cut_qty=15,
+				pack_qty=5,
+				stich_qty=10,
+				row_index=0,
+				set_combination='{"major_colour": "Blue"}',
+			),
+		]
+		values = {"S": {"qty": 100}, "M": {"qty": m_qty}}
+		sizes = ["S", "M"]
+		if include_extra_size:
+			values["XL"] = {"qty": extra_size_qty}
+			sizes.append("XL")
+		item_details = [
+			{
+				"attributes": ["Colour"],
+				"primary_attribute": "Size",
+				"primary_attribute_values": sizes,
+				"items": [
+					{
+						"name": "Shirt",
+						"attributes": {"Colour": "Blue"},
+						"item_keys": {"major_colour": "Blue"},
+						"primary_attribute": "Size",
+						"values": values,
+					}
+				],
+			}
+		]
+		existing_variants = {
+			("Shirt", (("Colour", "Blue"), ("Size", "S"))): "Shirt-Blue-S",
+			("Shirt", (("Colour", "Blue"), ("Size", "M"))): "Shirt-Blue-M",
+		}
+		return lot_order_details, item_details, existing_variants
+
+	def test_save_order_item_details_skips_extra_ipd_size_at_zero(self):
+		lot_order_details, item_details, existing_variants = self._order_item_details_fixture(
+			extra_size_qty=0
+		)
+		created_variants = []
+
+		def fake_get_variant(template, attrs):
+			return existing_variants.get((template, tuple(sorted(attrs.items()))))
+
+		def fake_get_or_create_variant(template, attrs):
+			key = (template, tuple(sorted(attrs.items())))
+			if key in existing_variants:
+				return existing_variants[key]
+			variant = f"{template}-{attrs['Colour']}-{attrs['Size']}"
+			created_variants.append(variant)
+			existing_variants[key] = variant
+			return variant
+
+		with (
+			patch.object(sd_yrp_lot, "get_or_create_variant", side_effect=fake_get_or_create_variant),
+			patch.object(sd_yrp_lot, "get_variant", side_effect=fake_get_variant),
+		):
+			rows = save_order_item_details("_Test IPD", lot_order_details, item_details)
+
+		self.assertEqual(created_variants, [])
+		self.assertEqual(
+			[
+				(row["item_variant"], row["quantity"], row["cut_qty"], row["pack_qty"], row["stich_qty"])
+				for row in rows
+			],
+			[
+				("Shirt-Blue-S", 100, 40, 10, 20),
+				("Shirt-Blue-M", 50, 15, 5, 10),
+			],
+		)
+
+		# Even when another Lot already created the extra-size variant, keep it out at qty 0.
+		existing_variants[("Shirt", (("Colour", "Blue"), ("Size", "XL")))] = "Shirt-Blue-XL"
+		with (
+			patch.object(sd_yrp_lot, "get_or_create_variant", side_effect=fake_get_or_create_variant),
+			patch.object(sd_yrp_lot, "get_variant", side_effect=fake_get_variant),
+		):
+			rows_with_existing_variant = save_order_item_details("_Test IPD", lot_order_details, item_details)
+
+		self.assertEqual([row["item_variant"] for row in rows_with_existing_variant], ["Shirt-Blue-S", "Shirt-Blue-M"])
+
+	def test_save_order_item_details_keeps_extra_ipd_size_with_positive_qty(self):
+		lot_order_details, item_details, existing_variants = self._order_item_details_fixture(
+			extra_size_qty=12
+		)
+
+		def fake_get_variant(template, attrs):
+			return existing_variants.get((template, tuple(sorted(attrs.items()))))
+
+		def fake_get_or_create_variant(template, attrs):
+			key = (template, tuple(sorted(attrs.items())))
+			return existing_variants.setdefault(key, f"{template}-{attrs['Colour']}-{attrs['Size']}")
+
+		with (
+			patch.object(sd_yrp_lot, "get_or_create_variant", side_effect=fake_get_or_create_variant),
+			patch.object(sd_yrp_lot, "get_variant", side_effect=fake_get_variant),
+		):
+			rows = save_order_item_details("_Test IPD", lot_order_details, item_details)
+
+		self.assertEqual(
+			[
+				(row["item_variant"], row["quantity"], row["cut_qty"], row["pack_qty"], row["stich_qty"])
+				for row in rows
+			],
+			[
+				("Shirt-Blue-S", 100, 40, 10, 20),
+				("Shirt-Blue-M", 50, 15, 5, 10),
+				("Shirt-Blue-XL", 12, 0, 0, 0),
+			],
+		)
+
+		# Downstream box derivation rejects the unmapped extra size with its clear message.
+		lot = SimpleNamespace(
+			production_detail="_Test IPD",
+			lot_order_details=[frappe._dict(row) for row in rows],
+			items=[
+				frappe._dict(item_variant="Box-S", qty=10),
+				frappe._dict(item_variant="Box-M", qty=5),
+			],
+			flags=frappe._dict(),
+		)
+		ipd = frappe._dict(packing_combo=12, is_set_item=0, primary_item_attribute="Size")
+		attributes = {
+			"Shirt-Blue-S": {"Size": "S"},
+			"Shirt-Blue-M": {"Size": "M"},
+			"Shirt-Blue-XL": {"Size": "XL"},
+			"Box-S": {"Size": "S"},
+			"Box-M": {"Size": "M"},
+		}
+		with (
+			patch.object(frappe, "get_cached_doc", return_value=ipd),
+			patch.object(sd_yrp_lot, "get_variant_attr_details", side_effect=lambda v: attributes[v]),
+			self.assertRaisesRegex(frappe.ValidationError, "no box row for that size"),
+		):
+			Lot.derive_items_from_order_details(lot)
+
+	def test_save_order_item_details_keeps_existing_row_changed_to_zero(self):
+		lot_order_details, item_details, existing_variants = self._order_item_details_fixture(
+			m_qty=0, include_extra_size=False
+		)
+		created_variants = []
+
+		def fake_get_variant(template, attrs):
+			return existing_variants.get((template, tuple(sorted(attrs.items()))))
+
+		def fake_get_or_create_variant(template, attrs):
+			key = (template, tuple(sorted(attrs.items())))
+			if key in existing_variants:
+				return existing_variants[key]
+			variant = f"{template}-{attrs['Colour']}-{attrs['Size']}"
+			created_variants.append(variant)
+			existing_variants[key] = variant
+			return variant
+
+		with (
+			patch.object(sd_yrp_lot, "get_or_create_variant", side_effect=fake_get_or_create_variant),
+			patch.object(sd_yrp_lot, "get_variant", side_effect=fake_get_variant),
+		):
+			rows = save_order_item_details("_Test IPD", lot_order_details, item_details)
+
+		self.assertEqual(created_variants, [])
+		self.assertEqual(
+			[
+				(row["item_variant"], row["quantity"], row["cut_qty"], row["pack_qty"], row["stich_qty"])
+				for row in rows
+			],
+			[
+				("Shirt-Blue-S", 100, 40, 10, 20),
+				("Shirt-Blue-M", 0, 15, 5, 10),
+			],
 		)

@@ -9,9 +9,9 @@ export const PO_MATERIAL_REQUEST_COLUMNS = ["posting_date", "docstatus", "owner"
 export const SUMMARY_TAB = "__summary__"
 
 export const MERCH_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch", departmentPath: "/merch", listPath: "/merch/po-material-requests", list: MERCH_ROUTES.poMaterialRequests, new: MERCH_ROUTES.poMaterialRequestNew, view: MERCH_ROUTES.poMaterialRequest }
-export const MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch & Purchase", departmentPath: "/merch-purchase", listPath: "/merch-purchase/po-material-requests", list: MERCH_PURCHASE_ROUTES.poMaterialRequests, new: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, view: MERCH_PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new" }
-export const PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Purchase", departmentPath: "/purchase", listPath: "/purchase/po-material-requests", list: PURCHASE_ROUTES.poMaterialRequests, new: PURCHASE_ROUTES.poMaterialRequestNew, view: PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new" }
-export const MERCH_PD_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch PD", departmentPath: "/merch-pd", listPath: "/merch-pd/po-material-requests", list: MERCH_PD_ROUTES.poMaterialRequests, new: MERCH_PD_ROUTES.poMaterialRequestNew, view: MERCH_PD_ROUTES.poMaterialRequest }
+export const MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch & Purchase", departmentPath: "/merch-purchase", listPath: "/merch-purchase/po-material-requests", list: MERCH_PURCHASE_ROUTES.poMaterialRequests, new: MERCH_PURCHASE_ROUTES.poMaterialRequestNew, view: MERCH_PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new", purchaseOrderViewPath: "/purchase/purchase-orders" }
+export const PURCHASE_PO_MATERIAL_REQUEST_ROUTES = { department: "Purchase", departmentPath: "/purchase", listPath: "/purchase/po-material-requests", list: PURCHASE_ROUTES.poMaterialRequests, new: PURCHASE_ROUTES.poMaterialRequestNew, view: PURCHASE_ROUTES.poMaterialRequest, purchaseOrderPath: "/purchase/purchase-orders/new", purchaseOrderViewPath: "/purchase/purchase-orders" }
+export const MERCH_PD_PO_MATERIAL_REQUEST_ROUTES = { department: "Merch PD", departmentPath: "/merch-pd", listPath: "/merch-pd/po-material-requests", list: MERCH_PD_ROUTES.poMaterialRequests, new: MERCH_PD_ROUTES.poMaterialRequestNew, view: MERCH_PD_ROUTES.poMaterialRequest, purchaseOrderViewPath: "/purchase/purchase-orders" }
 
 export function draftValues(record = {}, lots = [], clothPrograms = []) {
 	return {
@@ -51,6 +51,7 @@ export function requestActions(workspace, state) {
 	const { record = {}, permissions = {} } = workspace || {}
 	const isDraft = Number(record.docstatus) === 0
 	const isSubmitted = Number(record.docstatus) === 1
+	const isCancelled = Number(record.docstatus) === 2
 	if (isDraft) return [
 		...((record.name ? permissions.can_write : permissions.can_create) ? [{ key: "save", label: "Save", icon: "pi pi-save", primary: state.dirty || !record.name || !permissions.can_submit, disabled: state.busy || !state.dirty, command: state.save }] : []),
 		...(permissions.can_submit ? [{ key: "submit", label: "Submit", icon: "pi pi-check", primary: Boolean(record.name) && !state.dirty && Boolean(permissions.can_write), disabled: state.busy || state.dirty || !record.name, command: state.submit }] : []),
@@ -59,6 +60,9 @@ export function requestActions(workspace, state) {
 	if (isSubmitted) return [
 		...(permissions.can_read && state.purchaseOrderPath ? [{ key: "purchase-order", label: "Create Purchase Order", icon: "pi pi-plus", primary: true, disabled: state.busy, command: state.purchaseOrder }] : []),
 		...(permissions.can_cancel ? [{ key: "cancel", label: "Cancel", icon: "pi pi-ban", severity: "danger", menuOnly: true, disabled: state.busy, command: state.cancel }] : []),
+	]
+	if (isCancelled) return [
+		...(permissions.can_amend ? [{ key: "amend", label: "Amend", icon: "pi pi-copy", primary: true, disabled: state.busy, command: state.amend }] : []),
 	]
 	return []
 }
@@ -113,4 +117,25 @@ export function valuesSignature(values) {
 		.map((row) => [row.lot, row.cloth_item, row.fabric_type, row.colour || "", Number(row.additional_weight) || 0, Number(row.selected ?? 1) ? 1 : 0])
 		.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
 	return JSON.stringify([values.posting_date || "", values.supplier || "", (values.lots || []).map((row) => row.lot), rows])
+}
+
+export function purchaseOrderStatus(po = {}) {
+	if (po.status) return String(po.status)
+	return { 0: "Draft", 1: "Submitted", 2: "Cancelled" }[Number(po.docstatus)] || ""
+}
+
+export function purchaseOrderLink(name, routes = {}) {
+	if (!name || !routes?.purchaseOrderViewPath) return ""
+	return `${routes.purchaseOrderViewPath}/${encodeURIComponent(name)}`
+}
+
+export function purchaseOrderDisplay(purchaseOrders = []) {
+	const items = (purchaseOrders || []).map((po) => ({
+		name: po.name,
+		docstatus: Number(po.docstatus),
+		status: purchaseOrderStatus(po),
+		cancelled: Number(po.docstatus) === 2,
+		transaction_date: po.transaction_date || "",
+	}))
+	return { created: items.some((po) => !po.cancelled), items }
 }

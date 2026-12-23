@@ -449,6 +449,7 @@ def get_purchase_order_editor(name: str | None = None, source=None, *, _adapter=
 			)
 			mapped_items = mapped.get_onload().get("item_details") or []
 			doc.set("items", ungroup_items_from_ui(mapped_items, "Purchase Order"))
+			doc.po_material_request = mapped.get("po_material_request") or source["po_material_request"]
 			if mapped.get("supplier"):
 				doc.supplier = mapped.supplier
 			if source.get("delivery_location") and "default_delivery_location" in PURCHASE_ORDER_EDITOR_FIELDS:
@@ -465,6 +466,8 @@ def get_purchase_order_editor(name: str | None = None, source=None, *, _adapter=
 
 	values = {fieldname: doc.get(fieldname) for fieldname in PURCHASE_ORDER_EDITOR_FIELDS}
 	values[PRODUCTION_ORDERS_FIELD] = get_production_order_table(doc)
+	if doc.get("po_material_request"):
+		values["po_material_request"] = doc.get("po_material_request")
 	values["is_yrp_managed"] = 1
 	dimensions = []
 	for source in stock_dimensions():
@@ -553,6 +556,8 @@ def save_purchase_order_document(
 	header["is_yrp_managed"] = 1
 	if not name:
 		header[PRODUCTION_ORDERS_FIELD] = get_production_order_rows(values.get(PRODUCTION_ORDERS_FIELD))
+		if values.get("po_material_request"):
+			header["po_material_request"] = str(values["po_material_request"]).strip()
 	doc.update(header)
 	if name:
 		_sync_supplier_tax_details(

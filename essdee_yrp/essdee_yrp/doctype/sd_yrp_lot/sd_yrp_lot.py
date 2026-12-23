@@ -16,7 +16,12 @@ from yrp.attribute_links import value as _attribute_value
 from yrp.attribute_values import get_mapping_document
 from yrp.utils import get_variant_attr_details, update_if_string_instance
 from yrp.yrp.doctype.yrp_holiday_list.yrp_holiday_list import get_next_date
-from yrp.yrp.doctype.yrp_item.yrp_item import get_attribute_details, get_or_create_variant, get_parent_item
+from yrp.yrp.doctype.yrp_item.yrp_item import (
+	get_attribute_details,
+	get_or_create_variant,
+	get_parent_item,
+	get_variant,
+)
 from yrp.yrp.doctype.yrp_item_dependent_attribute_mapping.yrp_item_dependent_attribute_mapping import (
 	get_dependent_attribute_details,
 )
@@ -455,23 +460,31 @@ def save_order_item_details(name, lot_order_details, item_details):
 		table_index += 1
 		for item in group["items"]:
 			item_name = item["name"]
-			item_attributes = item["attributes"]
+			item_attributes = item["attributes"].copy()
+			set_comb = update_if_string_instance(item["item_keys"])
+			set_comb_key = tuple(sorted(set_comb.items()))
 			for attr, values in item["values"].items():
-				item1 = {}
 				quantity = values.get("qty")
 				if not quantity:
 					quantity = 0
-				item_attributes[item.get("primary_attribute")] = attr
-				variant = get_or_create_variant(item_name, item_attributes)
+				if item.get("primary_attribute"):
+					item_attributes[item.get("primary_attribute")] = attr
+				variant = (
+					get_or_create_variant(item_name, item_attributes)
+					if flt(quantity) > 0
+					else get_variant(item_name, item_attributes)
+				)
+				stored = qty_dict.get((variant, set_comb_key)) if variant else None
+				if stored is None and flt(quantity) <= 0:
+					continue
+				item1 = {}
 				item1["item_variant"] = variant
 				item1["quantity"] = quantity
 				item1["row_index"] = row_index
 				item1["table_index"] = 0
-				set_comb = update_if_string_instance(item["item_keys"])
-				key = (variant, tuple(sorted(set_comb.items())))
-				item1["cut_qty"] = qty_dict[key]["cut_qty"]
-				item1["pack_qty"] = qty_dict[key]["pack_qty"]
-				item1["stich_qty"] = qty_dict[key]["stich_qty"]
+				item1["cut_qty"] = stored["cut_qty"] if stored is not None else 0
+				item1["pack_qty"] = stored["pack_qty"] if stored is not None else 0
+				item1["stich_qty"] = stored["stich_qty"] if stored is not None else 0
 				item1["set_combination"] = item["item_keys"]
 				items.append(item1)
 			row_index += 1

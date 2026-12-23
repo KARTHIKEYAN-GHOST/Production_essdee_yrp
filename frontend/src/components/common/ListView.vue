@@ -260,7 +260,7 @@
 					:header="columnLabel(column)"
 					:header-class="isNumericColumn(column) ? 'list-number-column' : ''"
 					:body-class="isNumericColumn(column) ? 'list-number-column' : ''"
-					:sortable="!unsortableColumns.includes(column.fieldname)"
+					:sortable="!column.computed && !unsortableColumns.includes(column.fieldname)"
 				>
 					<template #body="{ data }">
 						<slot :name="`cell-${column.fieldname}`" :row="data" :value="data[column.fieldname]">
@@ -576,6 +576,7 @@ const props = defineProps({
 	defaultOrderBy: { type: String, default: "modified desc" },
 	defaultColumns: { type: Array, default: () => [] },
 	extraFields: { type: Array, default: () => [] },
+	extraColumns: { type: Array, default: () => [] },
 	unsortableColumns: { type: Array, default: () => [] },
 	initialPageSize: { type: Number, default: 50 },
 	minTableWidth: { type: String, default: "900px" },
@@ -851,6 +852,7 @@ const columnOptions = computed(() =>
 const activeColumns = computed(() => [
 	{ fieldname: "name", fieldtype: "Data", label: "Name" },
 	...columnOptions.value.filter((column) => column.enabled && column.fieldname !== "name"),
+	...props.extraColumns.map((column) => ({ fieldtype: "Data", ...column, computed: true })),
 ])
 const mobileColumns = computed(() => {
 	const columns = activeColumns.value
