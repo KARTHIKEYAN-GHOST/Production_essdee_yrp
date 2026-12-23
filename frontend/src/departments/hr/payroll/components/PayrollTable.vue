@@ -20,7 +20,7 @@
 			<button type="button" class="payroll-chip" :class="{ 'payroll-chip--on': !issueType }" @click="emit('update:issueType', '')">All issues<b>{{ issuePool.length }}</b></button>
 			<button v-for="[type, count] in issueTypes" :key="type" type="button" class="payroll-chip payroll-chip--danger" :class="{ 'payroll-chip--on': issueType === type }" :title="issueInfo(type).why" @click="emit('update:issueType', type)">{{ type }}<b>{{ count }}</b></button>
 		</div>
-		<div ref="tableWrap" class="payroll-table-wrap">
+		<div ref="tableWrap" class="payroll-table-wrap" data-arrow-nav>
 			<table class="payroll-table" :class="{ 'payroll-table--focused': layout.focused, 'payroll-table--fix': Boolean(layout.issueText) }">
 				<thead>
 					<tr>
@@ -28,8 +28,13 @@
 						<th>Employee</th>
 						<th class="payroll-col-dept">Unit · Dept</th>
 						<th v-if="layout.mode" class="payroll-col-mode">Mode</th>
-						<th v-for="item in layout.columns" :key="item.key" class="payroll-right" :title="item.title">
-							<template v-if="item.short"><span class="payroll-label-full">{{ item.label }}</span><span class="payroll-label-short">{{ item.short }}</span></template>
+						<th v-for="item in layout.columns" :key="item.key" class="payroll-right" :class="{ 'payroll-th--sortable': item.sortable, 'payroll-th--sorted': isSorted(item) }" :aria-sort="ariaSort(item)" :title="item.sortable ? undefined : item.title">
+							<button v-if="item.sortable" type="button" class="payroll-sort-btn" :data-sort-key="item.key" :title="sortTitle(item)" @click="toggleSort(item.key)">
+								<template v-if="item.short"><span class="payroll-label-full">{{ item.label }}</span><span class="payroll-label-short">{{ item.short }}</span></template>
+								<template v-else>{{ item.label }}</template>
+								<i class="pi payroll-sort-icon" :class="sortIcon(item)" aria-hidden="true" />
+							</button>
+							<template v-else-if="item.short"><span class="payroll-label-full">{{ item.label }}</span><span class="payroll-label-short">{{ item.short }}</span></template>
 							<template v-else>{{ item.label }}</template>
 						</th>
 						<th v-if="layout.issueColumn || layout.issueText">{{ layout.issueText ? "Issue" : "Issues" }}</th>
@@ -52,14 +57,15 @@
 								type="number"
 								min="0"
 								:step="item.step || 'any'"
-								:value="row[item.key]"
+								:value="cellValue(row, item)"
 								:data-key="item.key"
 								:disabled="!isEditable(item) || Boolean(lockReason(row, item))"
 								:title="lockReason(row, item)"
 								:aria-label="`${item.label} for ${row.employee_name}`"
-								@input="markInvalid(row, item, $event.target)"
-								@change="changeCell(row, item, $event.target)"
-								@keydown.enter.prevent="moveDown($event, item.key, $event.shiftKey ? -1 : 1)"
+								@input="onInput(row, item, $event.target)"
+								@change="commitCell(row, item, $event.target)"
+								@blur="commitCell(row, item, $event.target)"
+								@keydown="onCellKeydown($event, row, item)"
 							>
 							<template v-else-if="item.kind === 'yes-no'"><span v-if="columnValue(row, item, profiles)">✓</span><span v-else class="payroll-muted">—</span></template>
 							<span v-else-if="item.blankZero && !toNumber(columnValue(row, item, profiles))" class="payroll-muted">—</span>
@@ -95,9 +101,9 @@ import IconField from "primevue/iconfield"
 import InputIcon from "primevue/inputicon"
 import InputText from "primevue/inputtext"
 import Select from "primevue/select"
-import { computed, ref } from "vue"
+import { computed, ref, watch } from "vue"
 
-import { canEdit, chipsFor, columnsFor, columnValue, departmentOptions, fieldError, formatMoney, hasViaCash, isMigrant, issueFields, issueGroups, issueInfo, pfLockReason, toNumber, toPaise } from "../payrollRules.js"
+import { canEdit, chipsFor, columnsFor, columnValue, departmentOptions, fieldError, formatMoney, hasViaCash, isMigrant, issueFields, issueGroups, issueInfo, nextSortState, pfLockReason, toNumber, toPaise } from "../payrollRules.js"
 
 const props = defineProps({
 	step: { type: String, required: true },
@@ -118,10 +124,15 @@ const props = defineProps({
 	deleteCount: { type: Number, default: 0 },
 	view: { type: String, default: "all" },
 	issueType: { type: String, default: "" },
+	sortField: { type: String, default: "" },
+	sortOrder: { type: Number, default: 0 },
 })
-const emit = defineEmits(["update:search", "update:department", "update:employmentType", "update:view", "update:issueType", "edit", "open", "fix", "invalid", "toggle", "toggle-all", "delete"])
+const emit = defineEmits(["update:search", "update:department", "update:employmentType", "update:view", "update:issueType", "update:sortField", "update:sortOrder", "edit", "open", "fix", "invalid", "toggle", "toggle-all", "delete"])
 const searchField = ref(null)
 const tableWrap = ref(null)
+// In-flight typed strings keyed by `rowName:field`, so background saves/re-renders never overwrite an active cell.
+const drafts = ref(new Map())
+watch(() => [props.step, props.status], () => { if (drafts.value.size) drafts.value = new Map() })
 
 const layout = computed(() => columnsFor(props.step, props.view, { rows: props.allRows }))
 const context = computed(() => ({ profiles: props.profiles, editedNames: props.editedNames }))
@@ -134,6 +145,36 @@ const issueTypes = computed(() => issueGroups(issuePool.value))
 
 function isEditable(item) {
 	return props.editable && canEdit(props.status, item.key, props.editContext)
+}
+
+function isSorted(item) {
+	return Boolean(item.sortable && props.sortField === item.key && (props.sortOrder === 1 || props.sortOrder === -1))
+}
+
+function ariaSort(item) {
+	if (!item.sortable) return undefined
+	if (!isSorted(item)) return "none"
+	return props.sortOrder === 1 ? "ascending" : "descending"
+}
+
+function sortIcon(item) {
+	if (!isSorted(item)) return "pi-sort-alt"
+	return props.sortOrder === 1 ? "pi-sort-amount-up-alt payroll-sort-icon--active" : "pi-sort-amount-down payroll-sort-icon--active"
+}
+
+function sortTitle(item) {
+	const action = !isSorted(item)
+		? "Click to sort ascending"
+		: props.sortOrder === 1
+			? "Sorted ascending · click to sort descending"
+			: "Sorted descending · click to reset"
+	return item.title ? `${item.title} · ${action}` : action
+}
+
+function toggleSort(key) {
+	const next = nextSortState(props.sortField, props.sortOrder, key)
+	emit("update:sortField", next.field)
+	emit("update:sortOrder", next.order)
 }
 
 function lockReason(row, item) {
@@ -149,34 +190,112 @@ function shownIssues(row) {
 	return [...row.issueList].sort((left, right) => Number(issueInfo(right).type === props.issueType) - Number(issueInfo(left).type === props.issueType))
 }
 
+function cellKey(row, item) {
+	return `${row.name}:${item.key}`
+}
+
+function cellValue(row, item) {
+	const key = cellKey(row, item)
+	return drafts.value.has(key) ? drafts.value.get(key) : row[item.key]
+}
+
+function onInput(row, item, input) {
+	const next = new Map(drafts.value)
+	next.set(cellKey(row, item), input.value)
+	drafts.value = next
+	markInvalid(row, item, input)
+}
+
 function markInvalid(row, item, input) {
 	const error = fieldError(item.key, input.value, row)
 	input.classList.toggle("payroll-cell-input--bad", Boolean(error))
 	input.title = error
 }
 
-function changeCell(row, item, input) {
-	const error = fieldError(item.key, input.value, row)
+function commitCell(row, item, input) {
+	const key = cellKey(row, item)
+	const hadDraft = drafts.value.has(key)
+	const raw = hadDraft ? drafts.value.get(key) : input.value
+	if (hadDraft) {
+		const next = new Map(drafts.value)
+		next.delete(key)
+		drafts.value = next
+	}
+	const error = fieldError(item.key, raw, row)
 	input.classList.remove("payroll-cell-input--bad")
+	input.title = lockReason(row, item)
 	if (error) {
 		input.value = row[item.key]
 		emit("invalid", `${row.employee_name || row.employee}: ${item.label} ${error.charAt(0).toLowerCase()}${error.slice(1)}`)
 		return
 	}
-	const value = Math.max(item.step ? toNumber(input.value) : toPaise(input.value), 0)
+	const value = Math.max(item.step ? toNumber(raw) : toPaise(raw), 0)
+	const current = item.step ? toNumber(row[item.key]) : toPaise(row[item.key])
 	// A negative becomes 0; when the row was already 0 nothing re-renders, so put 0 in the cell here.
 	input.value = value
-	emit("edit", row.name, { [item.key]: value })
+	if (!hadDraft && value === current && toNumber(raw) >= 0) return
+	if (value !== current || toNumber(raw) < 0) emit("edit", row.name, { [item.key]: value })
+}
+
+function columnInputs(event, item) {
+	const root = tableWrap.value?.querySelectorAll ? tableWrap.value : event.target?.closest?.("table")
+	return [...(root?.querySelectorAll?.(`input[data-key="${item.key}"]:not(:disabled)`) || [])]
+}
+
+/** Handles Enter, Shift+Enter, and arrow-key navigation across editable cells. */
+function onCellKeydown(event, row, item) {
+	if (event.isComposing) return
+	if (event.key === "Enter") {
+		if (event.ctrlKey || event.metaKey || event.altKey) return
+		event.preventDefault()
+		moveDown(event, row, item, event.shiftKey ? -1 : 1)
+		return
+	}
+	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		event.preventDefault()
+		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+		moveVertical(event, row, item, event.key === "ArrowDown" ? 1 : -1)
+		return
+	}
+	if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+		moveHorizontal(event, row, item, event.key === "ArrowRight" ? 1 : -1)
+	}
 }
 
 /** Enter saves the cell and moves to the same column on the next row; Shift+Enter goes up. */
-function moveDown(event, key, direction) {
-	const inputs = [...tableWrap.value.querySelectorAll(`input[data-key="${key}"]:not(:disabled)`)]
-	const target = inputs[inputs.indexOf(event.target) + direction]
+function moveDown(event, row, item, direction) {
+	commitCell(row, item, event.target)
+	const inputs = columnInputs(event, item)
+	const index = inputs.indexOf(event.target)
+	const target = index >= 0 ? inputs[index + direction] : null
 	if (!target) {
 		event.target.blur()
 		return
 	}
+	target.focus()
+	target.select()
+}
+
+/** ArrowDown/ArrowUp commits the cell and moves to the same column on the adjacent enabled row. */
+function moveVertical(event, row, item, direction) {
+	commitCell(row, item, event.target)
+	const inputs = columnInputs(event, item)
+	const index = inputs.indexOf(event.target)
+	const target = index >= 0 ? inputs[index + direction] : null
+	if (!target) return
+	target.focus()
+	target.select()
+}
+
+/** ArrowRight/ArrowLeft commits the cell and moves to the adjacent enabled editable cell on the same row. */
+function moveHorizontal(event, row, item, direction) {
+	commitCell(row, item, event.target)
+	const inputs = [...(event.target?.closest?.("tr")?.querySelectorAll?.('input.payroll-cell-input:not(:disabled)') || [])]
+	const index = inputs.indexOf(event.target)
+	const target = index >= 0 ? inputs[index + direction] : null
+	if (!target) return
+	event.preventDefault()
 	target.focus()
 	target.select()
 }
