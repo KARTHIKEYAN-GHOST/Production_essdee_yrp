@@ -13,7 +13,7 @@
 							<thead><tr><th>Item</th><th class="erp-number">Quantity</th><th class="erp-number">Secondary qty</th></tr></thead>
 							<tbody>
 								<tr v-for="row in section.rows" :key="row.name">
-									<td><strong>{{ row.item_variant }}</strong></td>
+									<td><strong>{{ row.item_variant }}</strong><small v-if="row.fabric_type" style="display:block;">{{ row.fabric_type }}</small></td>
 									<td class="erp-number">{{ quantity(row.qty) }} <small>{{ row.uom }}</small></td>
 									<td class="work-order-secondary-qty__input">
 										<div v-if="row.secondary_uom"><InputNumber v-model="row.secondary_qty" :aria-label="`Secondary qty in ${row.secondary_uom} for ${row.item_variant}`" :min="0" :max-fraction-digits="3" :disabled="busy" fluid /><span>{{ row.secondary_uom }}</span></div>

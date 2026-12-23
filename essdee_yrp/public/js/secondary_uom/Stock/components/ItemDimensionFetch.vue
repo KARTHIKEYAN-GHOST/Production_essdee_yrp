@@ -12,6 +12,7 @@
                                     @change="toggle_group(item_index, $event.target.checked)"></th>
                                 <th>S.No.</th>
                                 <th>Item</th>
+                                <th v-if="has_fabric_type(i)">Fabric Type</th>
                                 <th v-for="dim in visible_dimensions" :key="dim.fieldname">{{ dim.label }}</th>
                                 <th v-for="attr in i.attributes" :key="attr">{{ attr }}</th>
                                 <th v-for="attr in i.primary_attribute_values" :key="attr">{{ attr }}</th>
@@ -25,6 +26,7 @@
                                     @change="selection.toggle(row_key(item_index, item1_index), $event.target.checked)"></td>
                                 <td>{{ item1_index + 1 }}</td>
                                 <td>{{ j.name }}</td>
+                                <td v-if="has_fabric_type(i)">{{ j.fabric_type || '' }}</td>
                                 <td v-for="dim in visible_dimensions" :key="dim.fieldname">{{ (j.dimensions || {})[dim.fieldname] }}</td>
                                 <td v-for="attr in i.attributes" :key="attr">{{ attributeDisplay(j, attr) }}</td>
                                 <td v-for="(attr, key) in j.values" :key="key">
@@ -92,6 +94,7 @@
                                     @change="toggle_group(item_index, $event.target.checked)"></th>
                                 <th>S.No.</th>
                                 <th>Item</th>
+                                <th v-if="has_fabric_type(i)">Fabric Type</th>
                                 <th v-for="dim in visible_dimensions" :key="dim.fieldname">{{ dim.label }}</th>
                                 <th v-for="attr in i.attributes" :key="attr">{{ attr }}</th>
                                 <th>Quantity</th>
@@ -106,6 +109,7 @@
                                     @change="selection.toggle(row_key(item_index, item1_index), $event.target.checked)"></td>
                                 <td>{{ item1_index + 1 }}</td>
                                 <td>{{ j.name }}</td>
+                                <td v-if="has_fabric_type(i)">{{ j.fabric_type || '' }}</td>
                                 <td v-for="dim in visible_dimensions" :key="dim.fieldname">{{ (j.dimensions || {})[dim.fieldname] }}</td>
                                 <td v-for="attr in i.attributes" :key="attr">{{ attributeDisplay(j, attr) }}</td>
                                 <td>
@@ -340,6 +344,10 @@ const row_key = (group_index, row_index) => `${group_index}:${row_index}`;
 const group_row_keys = (group_index) => (props.items?.[group_index]?.items || []).map((_, row_index) => row_key(group_index, row_index));
 const selection = useRowSelection(() => can_select_rows.value
     ? (props.items || []).flatMap((_, group_index) => group_row_keys(group_index)) : []);
+
+function has_fabric_type(group) {
+    return (group?.items || []).some((entry) => Boolean(entry?.fabric_type));
+}
 
 function is_group_selected(group_index) {
     const keys = group_row_keys(group_index);

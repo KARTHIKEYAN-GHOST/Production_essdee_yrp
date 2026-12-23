@@ -13,6 +13,17 @@
 					<DateField v-model="values.posting_date" label="Date *" :disabled="!editable || busy" />
 					<LinkField v-model="values.supplier" doctype="Supplier" label="Supplier" placeholder="Search Supplier…" :allow-create="false" :disabled="!editable || busy" />
 					<div class="pmr-lot-picker"><span class="erp-field-label">Lots<span v-if="editable" class="erp-required-mark">*</span></span><div class="pmr-chips"><span v-for="row in lots" :key="row.lot" class="pmr-chip"><strong>{{ row.lot }}</strong><small>{{ row.item }}</small><Button v-if="editable" text rounded severity="secondary" icon="pi pi-times" :disabled="busy" :aria-label="`Remove ${row.lot}`" @click="removeLot(row.lot)" /></span><LinkField v-if="editable" ref="lotPicker" model-value="" :reset-version="lotPickerVersion" doctype="SD YRP Lot" label="" placeholder="Search Lot…" :allow-create="false" :disabled="busy" @select="pickLot" /></div></div>
+					<div v-if="record.name" class="pmr-purchase-orders">
+						<span class="erp-field-label">Purchase Order</span>
+						<div class="pmr-po-list">
+							<span v-if="!poDisplay.created" class="pmr-po-empty">Not created</span>
+							<span v-for="po in poDisplay.items" :key="po.name" class="pmr-po-item">
+								<RouterLink v-if="poLink(po.name)" class="pmr-po-link" :to="poLink(po.name)">{{ po.name }}</RouterLink>
+								<strong v-else>{{ po.name }}</strong>
+								<DocumentStatusBadge :docstatus="po.docstatus" :label="po.status" />
+							</span>
+						</div>
+					</div>
 				</div>
 			</section>
 			<PoMaterialRequestProgram :lots="lots" :previews="previews" :cloth-programs="values.cloth_programs" :yarns="yarns" :editable="editable && !busy" :dirty="dirty" :fetched="fetched" :updating="previewing" :preview-error="previewError" @addition="changeAddition" @selection="changeSelection" @cloth-selection="changeClothSelection" />
@@ -30,8 +41,8 @@ import Button from "primevue/button"
 import Message from "primevue/message"
 import { useToast } from "primevue/usetoast"
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
-import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router"
-import { cancelPoMaterialRequest, deletePoMaterialRequest, fetchPoMaterialRequestYarns, getPoMaterialRequestDefaults, getPoMaterialRequestWorkspace, previewPoMaterialRequest, savePoMaterialRequest, submitPoMaterialRequest } from "../../../api/poMaterialRequest.js"
+import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from "vue-router"
+import { amendPoMaterialRequest, cancelPoMaterialRequest, deletePoMaterialRequest, fetchPoMaterialRequestYarns, getPoMaterialRequestDefaults, getPoMaterialRequestWorkspace, previewPoMaterialRequest, savePoMaterialRequest, submitPoMaterialRequest } from "../../../api/poMaterialRequest.js"
 import DateField from "../../../components/common/DateField.vue"
 import InlinePageNavigation from "../../../components/navigation/InlinePageNavigation.vue"
 import LinkField from "../../../components/common/LinkField.vue"
@@ -45,7 +56,7 @@ import WorkspaceLoadError from "../../../components/common/WorkspaceLoadError.vu
 import PoMaterialRequestProgram from "./PoMaterialRequestProgram.vue"
 import PoMaterialRequestPurchaseOrderDialog from "./PoMaterialRequestPurchaseOrderDialog.vue"
 import PoMaterialRequestSubmitDialog from "./PoMaterialRequestSubmitDialog.vue"
-import { applyAddition, draftValues, setClothSelected, setColourSelected, valuesSignature, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, PO_MATERIAL_REQUEST_DOCTYPE, requestActions } from "./poMaterialRequestViews.js"
+import { applyAddition, draftValues, purchaseOrderDisplay, purchaseOrderLink, setClothSelected, setColourSelected, valuesSignature, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, PO_MATERIAL_REQUEST_DOCTYPE, requestActions } from "./poMaterialRequestViews.js"
 
 const props = defineProps({ requestId: { type: String, default: "" }, poMaterialRequestRoutes: { type: Object, default: () => MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES } })
 const poMaterialRequestRoutes = props.poMaterialRequestRoutes
@@ -68,6 +79,7 @@ const lots = ref([])
 const values = reactive({ posting_date: "", supplier: "", lots: [], cloth_programs: [] })
 const previews = ref({})
 const yarns = ref([])
+const purchaseOrders = ref([])
 const lotPickerVersion = ref(0)
 const fetched = ref(false)
 const baseline = ref("")
@@ -85,10 +97,13 @@ const name = computed(() => props.requestId || String(route.params.requestId || 
 const title = computed(() => record.name || "New PO Material Request")
 const editable = computed(() => !record.name || Number(record.docstatus) === 0 && Boolean(permissions.value.can_write))
 const dirty = computed(() => valuesSignature(values) !== baseline.value)
+const poDisplay = computed(() => purchaseOrderDisplay(purchaseOrders.value))
+const poLink = (poName) => purchaseOrderLink(poName, poMaterialRequestRoutes)
 const actions = computed(() => requestActions({ record, permissions: permissions.value }, {
 	dirty: dirty.value, busy: busy.value, purchaseOrderPath: poMaterialRequestRoutes.purchaseOrderPath, save, submit: () => { submitIndex.value = 0; submitVisible.value = true },
 	remove: () => { confirmation.value = { action: "delete", title: "Delete PO Material Request", message: `Delete draft ${record.name}? This cannot be undone.`, label: "Delete", severity: "danger" } },
 	cancel: () => { confirmation.value = { action: "cancel", title: "Cancel PO Material Request", message: `Cancel ${record.name}?`, label: "Cancel Request", severity: "danger" } },
+	amend: () => { confirmation.value = { action: "amend", title: "Amend PO Material Request?", message: `Create a new draft from ${record.name}?`, label: "Amend", severity: "primary" } },
 	purchaseOrder: () => { poVisible.value = true },
 }))
 
@@ -116,7 +131,7 @@ async function load() {
 			record.name = ""; record.docstatus = 0; record.modified = ""
 			permissions.value = defaults.permissions
 			values.posting_date = defaults.posting_date || ""; values.supplier = ""; values.lots = []; values.cloth_programs = []
-			lots.value = []; previews.value = {}; yarns.value = []; fetched.value = false; baseline.value = valuesSignature(values)
+			lots.value = []; previews.value = {}; yarns.value = []; purchaseOrders.value = []; fetched.value = false; baseline.value = valuesSignature(values)
 		}
 	} catch (reason) { if (sequence === loadSequence) loadError.value = reason.message }
 	finally { if (sequence === loadSequence) loading.value = false }
@@ -126,7 +141,7 @@ function applyWorkspace(workspace) {
 	permissions.value = workspace.permissions || {}
 	lots.value = workspace.lots || []
 	Object.assign(values, draftValues(workspace.record, workspace.lots, workspace.cloth_programs))
-	previews.value = workspace.previews || {}; yarns.value = workspace.yarns || []; fetched.value = true
+	previews.value = workspace.previews || {}; yarns.value = workspace.yarns || []; purchaseOrders.value = workspace.purchase_orders || []; fetched.value = true
 	baseline.value = valuesSignature(values)
 }
 function reload() { operationError.value = ""; isStale.value = false; load() }
@@ -226,6 +241,15 @@ async function confirmAction() {
 	const action = confirmation.value.action; busy.value = true
 	try {
 		if (action === "delete") { await deletePoMaterialRequest(record.name, record.modified); confirmation.value = null; isLeaveAllowed = true; await router.push(poMaterialRequestRoutes.listPath); return }
+		if (action === "amend") {
+			const amended = await amendPoMaterialRequest(record.name, record.modified)
+			pageError.value = ""; previewError.value = ""
+			applyWorkspace(amended)
+			confirmation.value = null
+			await router.push({ name: poMaterialRequestRoutes.view, params: { requestId: amended.record.name } })
+			toast.add({ severity: "success", summary: "Amended", life: 2500 })
+			return
+		}
 		applyWorkspace(await cancelPoMaterialRequest(record.name, record.modified)); toast.add({ severity: "success", summary: "Cancelled", life: 2500 })
 		confirmation.value = null
 	} catch (reason) { confirmation.value = null; showError(reason) }
@@ -257,6 +281,12 @@ async function discardAndLeave() { const to = pendingRoute; leaveVisible.value =
 .pmr-chip :deep(.p-button) { width: var(--erp-control-height-compact); height: var(--erp-control-height-compact); }
 .pmr-chips :deep(.common-field) { flex: 1 1 190px; min-width: 170px; }
 .pmr-chips :deep(.common-field__label) { display: none; }
+.pmr-purchase-orders { display: grid; gap: 6px; min-width: 0; grid-column: 1 / -1; }
+.pmr-po-list { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: var(--erp-control-height); }
+.pmr-po-item { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--erp-border); border-radius: var(--erp-pill-radius); background: var(--erp-surface-muted); font-size: var(--erp-font-size-table); }
+.pmr-po-link { color: var(--erp-accent-ink); font-weight: 600; text-decoration: none; }
+.pmr-po-link:hover { text-decoration: underline; }
+.pmr-po-empty { color: var(--erp-text-muted); font-size: var(--erp-font-size-table); }
 .pmr-loading { padding: 28px; text-align: center; }
 @media(max-width:760px) { .pmr-fields { grid-template-columns: minmax(0,1fr); } }
 @media(max-width:640px) { .pmr-card { padding: 12px; } .pmr-header { align-items: flex-start; } .pmr-header-actions { width: 100%; justify-content: flex-start; } }

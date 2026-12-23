@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { additionRows, applyAddition, clothSelection, setClothSelected, draftValues, isColourSelected, setColourSelected, valuesSignature, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
+import { additionRows, applyAddition, clothSelection, setClothSelected, draftValues, isColourSelected, setColourSelected, valuesSignature, MERCH_PO_MATERIAL_REQUEST_ROUTES, MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES, MERCH_PD_PO_MATERIAL_REQUEST_ROUTES, PURCHASE_PO_MATERIAL_REQUEST_ROUTES, purchaseOrderDisplay, purchaseOrderLink, purchaseOrderStatus, requestActions, summaryRows, yarnTotals } from "../src/departments/merch-purchase/po-material-request/poMaterialRequestViews.js"
 import { merchLauncherItems, visibleMerchLauncherItems } from "../src/departments/merch/merchViews.js"
 import { merchPurchaseLauncherItems } from "../src/departments/merch-purchase/merchPurchaseViews.js"
 import { merchPdLauncherItems } from "../src/departments/merch-pd/merchPdViews.js"
@@ -91,6 +91,26 @@ test("an unsaved new request offers no Delete", async () => {
 	assert.ok(keys({ name: "YRP-PMR-1", docstatus: 0 }).includes("delete"))
 })
 
+test("Amend shows only for cancelled requests when the user has amend permission", () => {
+	const allPerms = { can_read: true, can_create: true, can_write: true, can_submit: true, can_cancel: true, can_amend: true, can_delete: true }
+	const amend = () => {}
+	const keys = (record, permissions, state = {}) =>
+		requestActions({ record, permissions }, { dirty: false, busy: false, purchaseOrderPath: "/purchase/purchase-orders/new", amend, ...state }).map((action) => action.key)
+
+	assert.ok(!keys({ name: "", docstatus: 0 }, allPerms).includes("amend"))
+	assert.ok(!keys({ name: "YRP-PMR-1", docstatus: 0 }, allPerms).includes("amend"))
+	assert.ok(!keys({ name: "YRP-PMR-1", docstatus: 1 }, allPerms).includes("amend"))
+
+	const cancelledActions = requestActions({ record: { name: "YRP-PMR-1", docstatus: 2 }, permissions: allPerms }, { busy: false, amend })
+	assert.deepEqual(cancelledActions, [{ key: "amend", label: "Amend", icon: "pi pi-copy", primary: true, disabled: false, command: amend }])
+
+	const busyCancelled = requestActions({ record: { name: "YRP-PMR-1", docstatus: 2 }, permissions: allPerms }, { busy: true, amend })
+	assert.equal(busyCancelled[0].disabled, true)
+
+	assert.deepEqual(requestActions({ record: { name: "YRP-PMR-1", docstatus: 2 }, permissions: { ...allPerms, can_amend: false } }, { busy: false, amend }), [])
+	assert.deepEqual(requestActions({ record: { name: "YRP-PMR-1", docstatus: 2 }, permissions: { can_read: true } }, { busy: false, amend }), [])
+})
+
 test("colour header checkbox ticks every fabric row of that lot, cloth and colour", () => {
 	const values = draftValues({ posting_date: "2026-12-04", supplier: "S1" }, [{ lot: "L1" }], [
 		{ lot: "L1", cloth_item: "C", fabric_type: "Main", colour: "Red", selected: 1 },
@@ -127,4 +147,42 @@ test("fabric card checkbox selects and clears every row of that lot's cloth only
 	setClothSelected(values, "L1", "C", false)
 	assert.deepEqual(values.cloth_programs.map((row) => row.selected), [0, 0, 0, 0])
 	assert.equal(clothSelection([], "L1", "C"), "none")
+})
+
+test("Purchase Order display marks created only when a draft or submitted PO exists and keeps cancelled POs listed", () => {
+	assert.deepEqual(purchaseOrderDisplay([]), { created: false, items: [] })
+
+	const draft = purchaseOrderDisplay([{ name: "YRP-PO-1", docstatus: 0, status: "Draft", transaction_date: "2026-12-23" }])
+	assert.equal(draft.created, true)
+	assert.deepEqual(draft.items.map((po) => [po.name, po.status, po.cancelled]), [["YRP-PO-1", "Draft", false]])
+
+	const submitted = purchaseOrderDisplay([{ name: "YRP-PO-2", docstatus: 1, status: "To Receive and Bill", transaction_date: "2026-12-23" }])
+	assert.equal(submitted.created, true)
+	assert.deepEqual(submitted.items.map((po) => [po.name, po.status, po.cancelled]), [["YRP-PO-2", "To Receive and Bill", false]])
+
+	const onlyCancelled = purchaseOrderDisplay([{ name: "YRP-PO-3", docstatus: 2, status: "Cancelled", transaction_date: "2026-12-23" }])
+	assert.equal(onlyCancelled.created, false)
+	assert.deepEqual(onlyCancelled.items.map((po) => [po.name, po.status, po.cancelled]), [["YRP-PO-3", "Cancelled", true]])
+
+	const mixed = purchaseOrderDisplay([
+		{ name: "YRP-PO-4", docstatus: 1, status: "To Receive and Bill" },
+		{ name: "YRP-PO-3", docstatus: 2, status: "Cancelled" },
+	])
+	assert.equal(mixed.created, true)
+	assert.deepEqual(mixed.items.map((po) => [po.name, po.status, po.cancelled]), [
+		["YRP-PO-4", "To Receive and Bill", false],
+		["YRP-PO-3", "Cancelled", true],
+	])
+
+	assert.equal(purchaseOrderStatus({ docstatus: 0 }), "Draft")
+	assert.equal(purchaseOrderStatus({ docstatus: 1 }), "Submitted")
+	assert.equal(purchaseOrderStatus({ docstatus: 2 }), "Cancelled")
+})
+
+test("Purchase Order links open only in departments that have a Purchase Order page", () => {
+	assert.equal(purchaseOrderLink("YRP-PO-1", MERCH_PO_MATERIAL_REQUEST_ROUTES), "")
+	assert.equal(purchaseOrderLink("YRP-PO-1", PURCHASE_PO_MATERIAL_REQUEST_ROUTES), "/purchase/purchase-orders/YRP-PO-1")
+	assert.equal(purchaseOrderLink("YRP-PO-1", MERCH_PURCHASE_PO_MATERIAL_REQUEST_ROUTES), "/purchase/purchase-orders/YRP-PO-1")
+	assert.equal(purchaseOrderLink("YRP-PO-1", MERCH_PD_PO_MATERIAL_REQUEST_ROUTES), "/purchase/purchase-orders/YRP-PO-1")
+	assert.equal(purchaseOrderLink("", PURCHASE_PO_MATERIAL_REQUEST_ROUTES), "")
 })

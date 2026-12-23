@@ -138,6 +138,17 @@ class EssdeeWorkOrder(WorkOrder):
 		super().apply_item_receivable_process_costs(process_cost, receivables)
 		divide_cutting_panel_rates(self, process_cost, receivables)
 
+	def get_secondary_quantity_rows(self):
+		rows = super().get_secondary_quantity_rows()
+		by_key = {
+			(table, row.name): row.get("fabric_type") or ""
+			for table in ("deliverables", "receivables")
+			for row in self.get(table) or []
+		}
+		for row in rows:
+			row["fabric_type"] = by_key.get((row.get("table"), row.get("name")), "")
+		return rows
+
 
 def apply_garment_panel_process_costs(work_order, process_cost, receivables):
 	"""Allocate a finished-garment rate equally across its panel types.

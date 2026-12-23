@@ -140,6 +140,7 @@ const displayGroups = computed(() => {
 })
 
 const fieldLabels = {
+	fabric_type: "Fabric Type",
 	lot: "Lot",
 	received_type: "Received Type",
 	warehouse: "Warehouse",
@@ -166,7 +167,8 @@ function contextColumns(group) {
 		if (dimensionKeys.includes(key)) return false
 		return (group.items || []).some((row) => row[key] !== null && row[key] !== undefined && row[key] !== "")
 	})
-	return [...dimensionKeys, ...extras]
+	const fabricTypes = (group.items || []).some((row) => Boolean(row.fabric_type)) ? ["fabric_type"] : []
+	return [...fabricTypes, ...dimensionKeys, ...extras]
 		.filter((key) => !(props.groupByItem && key === "lot" && !props.showLotColumn))
 		.map((key) => ({ key, label: fieldLabels[key] || titleCase(key), dimension: dimensionKeys.includes(key) }))
 }

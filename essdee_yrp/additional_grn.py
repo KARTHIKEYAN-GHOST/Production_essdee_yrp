@@ -54,6 +54,8 @@ def get_receivable_rows(wo, existing_rows=None):
 				rate=source.cost,
 				lot=wo.get("lot"),
 			)
+			if source.get("fabric_type"):
+				row.fabric_type = source.get("fabric_type")
 			if received_type:
 				row.received_type = received_type
 			rows.append(row)

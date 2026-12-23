@@ -258,3 +258,34 @@ class EssdeeDeliveryChallan(DeliveryChallan):
 		# contract after that sync and before persistence.
 		strip_generated_invalid_zero_placeholders(self)
 		strip_unselected_cpm_items(self)
+		_stamp_dc_fabric_types(self)
+
+
+def _stamp_dc_fabric_types(doc):
+	if not frappe.db.has_column("YRP Work Order Deliverables", "fabric_type"):
+		return
+	all_rows = list(doc.get("items") or []) + list(doc.get("correction_items") or [])
+	ref_names = sorted(
+		{
+			row.ref_docname
+			for row in all_rows
+			if row.get("ref_doctype") == "YRP Work Order Deliverables"
+			and row.get("ref_docname")
+			and not row.get("fabric_type")
+		}
+	)
+	if not ref_names:
+		return
+	by_name = {
+		row.name: row.fabric_type
+		for row in frappe.get_all(
+			"YRP Work Order Deliverables",
+			filters={"name": ["in", ref_names]},
+			fields=["name", "fabric_type"],
+		)
+		if row.get("fabric_type")
+	}
+	for row in all_rows:
+		ft = by_name.get(row.get("ref_docname"))
+		if ft and not row.get("fabric_type"):
+			row.fabric_type = ft

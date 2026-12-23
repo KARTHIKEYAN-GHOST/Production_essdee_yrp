@@ -220,7 +220,8 @@ async function renderMatrix(row) {
 		data: () => ({ matrix, showTitle: false, drafts: {}, quantities, totals: matrixTotals(matrix, quantities), allSelected: isMatrixAllSelected(matrix) }),
 		methods: {
 			matrixCellIndex, isMatrixCellEnabled, setMatrixAllSelected, setMatrixColumnSelected, setMatrixRowSelected,
-			display: (value) => String(value || 0), cellText: () => "", moveFocus() {}, typeCell() {},
+			display: (value) => String(value || 0), cellText: () => "", cellSecondaryUom: () => "", secondaryCellText: () => "",
+			moveFocus() {}, typeCell() {}, typeSecondaryCell() {},
 			cellClass: (matrixRow, column) => matrixCellIndex(matrix, matrixRow.key, column.key) === undefined ? "fabric-matrix__cell--na" : isMatrixCellEnabled(matrix, matrixRow.key, column.key) ? "fabric-matrix__cell" : "fabric-matrix__cell--off",
 		},
 	}
