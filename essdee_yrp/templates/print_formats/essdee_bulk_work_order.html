@@ -56,24 +56,55 @@
     <table style="width:100%;border-collapse:collapse;">
         <tr class="font_weight">
             <td>S.No.</td><td>Lot</td><td>Item</td>
+            {% if data.has_fabric_type %}<td>Fabric Type</td>{% endif %}
             {% for attribute in data.attributes %}<td>{{ attribute }}</td>{% endfor %}
             <td>Qty</td><td>UOM</td>
             {% if data.has_secondary_qty %}<td>Secondary Qty</td>{% endif %}
         </tr>
-        {% for line in data.lines %}
-        <tr>
-            <td>{{ loop.index }}</td><td>{{ line.lot }}</td><td>{{ line.item }}</td>
-            {% for attribute in data.attributes %}<td>{{ line.attributes.get(attribute) or "" }}</td>{% endfor %}
-            <td style="text-align:right;">{{ line.qty }}</td><td>{{ line.uom }}</td>
-            {% if data.has_secondary_qty %}<td>{% if line.secondary_qty %}{{ line.secondary_qty }} {{ line.secondary_uom }}{% endif %}</td>{% endif %}
-        </tr>
-        {% endfor %}
-        {% for uom, qty in data.totals.items() %}
-        <tr class="font_weight">
-            <td colspan="{{ 3 + data.attributes | length }}" style="text-align:right;">Total</td><td style="text-align:right;">{{ qty }}</td><td>{{ uom }}</td>
-            {% if data.has_secondary_qty %}<td></td>{% endif %}
-        </tr>
-        {% endfor %}
+        {% if data.has_fabric_type %}
+            {% set ns = namespace(sno=0) %}
+            {% for section in data.fabric_sections %}
+                {% for line in section.lines %}
+                    {% set ns.sno = ns.sno + 1 %}
+                    <tr>
+                        <td>{{ ns.sno }}</td><td>{{ line.lot }}</td><td>{{ line.item }}</td>
+                        <td>{{ line.fabric_type or "" }}</td>
+                        {% for attribute in data.attributes %}<td>{{ line.attributes.get(attribute) or "" }}</td>{% endfor %}
+                        <td style="text-align:right;">{{ line.qty }}</td><td>{{ line.uom }}</td>
+                        {% if data.has_secondary_qty %}<td>{% if line.secondary_qty %}{{ line.secondary_qty }} {{ line.secondary_uom }}{% endif %}</td>{% endif %}
+                    </tr>
+                {% endfor %}
+                {% for uom, qty in section.totals.items() %}
+                <tr class="font_weight" style="background:#f3f3f3;">
+                    <td colspan="{{ 4 + data.attributes | length }}" style="text-align:right;">{{ section.total_label }}</td>
+                    <td style="text-align:right;">{{ qty }}</td><td>{{ uom }}</td>
+                    {% if data.has_secondary_qty %}<td>{% if loop.first %}{{ section.secondary_total_text }}{% endif %}</td>{% endif %}
+                </tr>
+                {% endfor %}
+            {% endfor %}
+            {% for uom, qty in data.totals.items() %}
+            <tr class="font_weight" style="background:#e7e7e7;">
+                <td colspan="{{ 4 + data.attributes | length }}" style="text-align:right;">Total</td>
+                <td style="text-align:right;">{{ qty }}</td><td>{{ uom }}</td>
+                {% if data.has_secondary_qty %}<td>{% if loop.first %}{{ data.secondary_total_text }}{% endif %}</td>{% endif %}
+            </tr>
+            {% endfor %}
+        {% else %}
+            {% for line in data.lines %}
+            <tr>
+                <td>{{ loop.index }}</td><td>{{ line.lot }}</td><td>{{ line.item }}</td>
+                {% for attribute in data.attributes %}<td>{{ line.attributes.get(attribute) or "" }}</td>{% endfor %}
+                <td style="text-align:right;">{{ line.qty }}</td><td>{{ line.uom }}</td>
+                {% if data.has_secondary_qty %}<td>{% if line.secondary_qty %}{{ line.secondary_qty }} {{ line.secondary_uom }}{% endif %}</td>{% endif %}
+            </tr>
+            {% endfor %}
+            {% for uom, qty in data.totals.items() %}
+            <tr class="font_weight">
+                <td colspan="{{ 3 + data.attributes | length }}" style="text-align:right;">Total</td><td style="text-align:right;">{{ qty }}</td><td>{{ uom }}</td>
+                {% if data.has_secondary_qty %}<td></td>{% endif %}
+            </tr>
+            {% endfor %}
+        {% endif %}
     </table>
     {% else %}
     <div class="border-style" style="padding:6px;">No Delivery Challan was created by this Bulk Work Order.</div>

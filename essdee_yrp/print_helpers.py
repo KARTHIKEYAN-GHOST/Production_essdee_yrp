@@ -119,6 +119,7 @@ def _group_items(rows, parent_doctype, *, lot=None):
 		for item in group.get("items") or []:
 			dimensions = item.get("dimensions") or {}
 			item["lot"] = dimensions.get("lot") or item.get("lot") or lot or ""
+			item["fabric_type"] = (item.get("fabric_type") or "").strip()
 			group_lot = group_lot or item["lot"]
 			item_comments = item.get("comments") or ""
 			for detail in (item.get("values") or {}).values():
@@ -483,6 +484,163 @@ def get_cloth_program_matrix(lot_doc, program_rows, fabric_types):
 	}
 
 
+def _format_uom_totals(uom_totals):
+	parts = []
+	for uom, qty in (uom_totals or {}).items():
+		rounded_qty = flt(qty, 3)
+		if not rounded_qty:
+			continue
+		text = f"{rounded_qty:.3f}".rstrip("0").rstrip(".")
+		parts.append(f"{text} {uom}" if uom else text)
+	return ", ".join(parts) or "0"
+
+
+def _add_uom_qty(target, uom, qty):
+	value = flt(qty)
+	if not value:
+		return
+	key = uom or ""
+	target[key] = flt(target.get(key, 0.0) + value, 6)
+
+
+def _item_print_quantities(item, primary_attribute, primary_values, *, mode):
+	"""Return (uom_totals, primary_uom_totals) for one grouped DC/WO/GRN item."""
+	uom = item.get("default_uom") or ""
+	uom_totals = OrderedDict()
+	primary_uom_totals = {attr: OrderedDict() for attr in (primary_values or [])}
+	values = item.get("values") or {}
+	if mode == "grn":
+		types = item.get("types") or []
+		if primary_attribute:
+			for attr in primary_values or []:
+				detail = values.get(attr) or {}
+				type_map = detail.get("types") or {}
+				for t in types:
+					qty = flt(type_map.get(t))
+					if qty > 0:
+						_add_uom_qty(primary_uom_totals[attr], uom, qty)
+						_add_uom_qty(uom_totals, uom, qty)
+		else:
+			type_map = (values.get("default") or {}).get("types") or {}
+			for t in types:
+				qty = flt(type_map.get(t))
+				if qty > 0:
+					_add_uom_qty(uom_totals, uom, qty)
+	else:
+		if primary_attribute:
+			for attr in primary_values or []:
+				detail = values.get(attr) or {}
+				qty = flt(detail.get("delivered_quantity"))
+				if qty > 0:
+					_add_uom_qty(primary_uom_totals[attr], uom, qty)
+					_add_uom_qty(uom_totals, uom, qty)
+		else:
+			qty = flt((values.get("default") or {}).get("delivered_quantity"))
+			if qty > 0:
+				_add_uom_qty(uom_totals, uom, qty)
+	return uom_totals, primary_uom_totals
+
+
+def enrich_fabric_print_groups(groups, *, mode="dc"):
+	"""Group items by Fabric Type (Main Fabric first) and attach per-fabric and overall per-UOM totals.
+
+	Groups where no item carries ``fabric_type`` are left untouched so old/yarn/garment prints
+	keep their exact existing layout and ordering.
+	"""
+	from essdee_yrp.fabric_requirement import get_fabric_type
+
+	main_label = get_fabric_type("cloth")
+	for group in groups or []:
+		items = group.get("items") or []
+		has_fabric_type = any((item.get("fabric_type") or "").strip() for item in items)
+		group["has_fabric_type"] = has_fabric_type
+		if not has_fabric_type:
+			group["fabric_sections"] = []
+			continue
+
+		ordered = sorted(
+			enumerate(items),
+			key=lambda pair: (
+				(pair[1].get("fabric_type") or "").strip() != main_label,
+				(pair[1].get("fabric_type") or "").strip() == "",
+				(pair[1].get("fabric_type") or "").strip(),
+				pair[0],
+			),
+		)
+		sorted_items = [item for _idx, item in ordered]
+		group["items"] = sorted_items
+
+		primary_attribute = group.get("primary_attribute")
+		primary_values = list(group.get("primary_attribute_values") or [])
+
+		sections_map = OrderedDict()
+		for item in sorted_items:
+			ft = (item.get("fabric_type") or "").strip()
+			sections_map.setdefault(ft, []).append(item)
+
+		fabric_sections = []
+		overall_uom_totals = OrderedDict()
+		overall_primary_totals = {attr: OrderedDict() for attr in primary_values}
+		overall_secondary_totals = OrderedDict()
+
+		for ft, section_items in sections_map.items():
+			sec_uom_totals = OrderedDict()
+			sec_primary_totals = {attr: OrderedDict() for attr in primary_values}
+			sec_secondary_totals = OrderedDict()
+			for item in section_items:
+				item_uoms, item_primary = _item_print_quantities(
+					item, primary_attribute, primary_values, mode=mode
+				)
+				for uom, qty in item_uoms.items():
+					_add_uom_qty(sec_uom_totals, uom, qty)
+					_add_uom_qty(overall_uom_totals, uom, qty)
+				for attr in primary_values:
+					for uom, qty in item_primary[attr].items():
+						_add_uom_qty(sec_primary_totals[attr], uom, qty)
+						_add_uom_qty(overall_primary_totals[attr], uom, qty)
+				add_secondary_totals(sec_secondary_totals, item.get("secondary_totals"))
+				add_secondary_totals(overall_secondary_totals, item.get("secondary_totals"))
+
+			fabric_sections.append(
+				{
+					"fabric_type": ft,
+					"total_label": f"{ft} Total" if ft else "Total",
+					"items": section_items,
+					"uom_totals": OrderedDict((u, flt(q, 3)) for u, q in sec_uom_totals.items()),
+					"total_text": _format_uom_totals(sec_uom_totals),
+					"primary_uom_totals": {
+						attr: OrderedDict((u, flt(q, 3)) for u, q in uoms.items())
+						for attr, uoms in sec_primary_totals.items()
+					},
+					"primary_total_text": {
+						attr: _format_uom_totals(uoms)
+						for attr, uoms in sec_primary_totals.items()
+					},
+					"secondary_totals": OrderedDict(
+						(u, flt(q, 3)) for u, q in sec_secondary_totals.items()
+					),
+					"secondary_total_text": format_secondary_totals(sec_secondary_totals),
+				}
+			)
+
+		group["fabric_sections"] = fabric_sections
+		group["uom_totals"] = OrderedDict((u, flt(q, 3)) for u, q in overall_uom_totals.items())
+		group["total_text"] = _format_uom_totals(overall_uom_totals)
+		group["primary_uom_totals"] = {
+			attr: OrderedDict((u, flt(q, 3)) for u, q in uoms.items())
+			for attr, uoms in overall_primary_totals.items()
+		}
+		group["primary_total_text"] = {
+			attr: _format_uom_totals(uoms)
+			for attr, uoms in overall_primary_totals.items()
+		}
+		group["secondary_totals"] = OrderedDict(
+			(u, flt(q, 3)) for u, q in overall_secondary_totals.items()
+		)
+		group["secondary_total_text"] = format_secondary_totals(overall_secondary_totals)
+	return groups
+
+
 def get_dc_structure(doc_name):
 	doc = frappe.get_doc("YRP Delivery Challan", doc_name)
 	lot = frappe.db.get_value("YRP Work Order", doc.work_order, "lot") if doc.get("work_order") else None
@@ -492,6 +650,7 @@ def get_dc_structure(doc_name):
 		# F15's get_item_group_index sorted attribute lists in place once a second row was grouped.
 		for group in items:
 			group["attributes"] = sorted(group.get("attributes") or [])
+	enrich_fabric_print_groups(items, mode="dc")
 	expected_delivery_date = (
 		frappe.db.get_value(
 			"YRP Work Order",
@@ -543,7 +702,7 @@ def get_work_order_challan_items(doc, table):
 	"""A Work Order's deliverables or receivables, plus its submitted corrections' rows, in the Delivery Challan print's grouped shape."""
 	rows = with_correction_rows(doc.get(table), get_work_order_correction_rows(doc, table))
 	groups = _group_items(rows, WORK_ORDER_CHALLAN_TABLES[table], lot=doc.get("lot"))
-	return sort_grouped_attributes(groups)
+	return enrich_fabric_print_groups(sort_grouped_attributes(groups), mode="dc")
 
 
 def get_grn_structure(doc_name):
@@ -556,7 +715,7 @@ def get_grn_structure(doc_name):
 	groups = _group_items(rows, "YRP Goods Received Note", lot=doc.get("lot"))
 	for group in groups:
 		group["items"] = merge_received_types(group.get("items") or [], type_positions)
-	return sort_grouped_attributes(groups)
+	return enrich_fabric_print_groups(sort_grouped_attributes(groups), mode="grn")
 
 
 def merge_received_types(items, type_positions=None):
@@ -573,6 +732,7 @@ def merge_received_types(items, type_positions=None):
 			item.get("name"),
 			frappe.as_json(item.get("attributes")),
 			str(item.get("set_combination") or ""),
+			(item.get("fabric_type") or "").strip(),
 		)
 		target = merged.setdefault(
 			key,
