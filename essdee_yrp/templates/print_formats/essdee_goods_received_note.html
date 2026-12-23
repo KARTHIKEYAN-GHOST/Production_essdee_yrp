@@ -235,6 +235,9 @@
                                         {% set primary_values = {} %}
                                         <tr>
                                             <td class="font_weight">S.No.</td>
+                                            {% if i.has_fabric_type %}
+                                                <td class="font_weight">Fabric Type</td>
+                                            {% endif %}
                                             {% for attr in i.attributes %}
                                                 <td class="font_weight">{{attr}}</td>
                                             {% endfor %}
@@ -246,68 +249,135 @@
                                             <td class="font_weight">Total</td>
                                                 <td class="font_weight">Secondary Qty</td>
                                             <td class="font_weight">Comments</td>
-                                        </tr>	
-                                        {% for j in i['items'] %}
-                                            {% for t in j['types']%}
-                                                <tr>
-                                                    <td>{{loop.index}}</td>
-                                                    {% for attr in i.attributes %}
-                                                        <td>
-                                                            {% if j.attributes[attr]%}
-                                                                {{ j.attributes[attr] }}
-                                                            {% endif %}
-                                                        </td>
-                                                    {% endfor %}
-                                                    <td>{{t}}</td>
-                                                    {% set total = {"total":0} %}
-                                                    {% for attr in j['values'] %}
-                                                        {% if j['values'][attr]['types']%}
-                                                            {% set types_dict = get_dict_object(j['values'][attr]['types']) %}
-                                                            {% for ty in types_dict %}
-                                                                {% if ty == t %}
-                                                                    <td>
-                                                                        {% set attr_qty = primary_values[attr] + types_dict[ty] %}
-                                                                        {% if primary_values.update({attr:attr_qty })%}{% endif %}
-                                                                        {% set qty = total["total"] + types_dict[ty] %}
-                                                                        {% if total.update({"total":qty })%}{% endif %}
-                                                                        {{types_dict[ty] | round(3)  }}
-                                                                        {% if j.default_uom %}
-                                                                            <span>{{ " " + j.default_uom }}</span>
-                                                                        {% endif %}
-                                                                        {% if (j['values'][attr].type_secondary_text or {}).get(t) %}
-                                                                            <br>({{ j['values'][attr].type_secondary_text[t] }})
-                                                                        {% endif %}
-                                                                    </td>
-                                                                {% endif %}	
-                                                            {% endfor %}	
-                                                        {% else %}
-                                                            <td></td>
-                                                        {% endif %}
-                                                    {% endfor %}
-                                                    <td class="font_weight" >{{total["total"] | round(3) }}</td>
-                                                        <td>
-                                                            {{ j.type_secondary_text[t] or '-' }}
-                                                        </td>
-                                                    <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
-                                                </tr>
-                                            {% endfor %}	
-                                        {% endfor %}
-                                        <tr>
-                                            {% set total_table_qty = {"total": 0} %}
-                                            <td class="font_weight">Total</td>
-                                            {% for attr in i.attributes %}
-                                                <td></td>
-                                            {% endfor %}
-                                            <td></td>
-                                            {% for attr in i.primary_attribute_values %}
-                                                <td class="font_weight">{{primary_values[attr] | round(3) }}</td>
-                                                {% set temp = primary_values[attr] + total_table_qty["total"] %}
-                                                {% if total_table_qty.update({"total": temp}) %}{% endif %}
-                                            {% endfor %}
-                                            <td class="font_weight">{{ total_table_qty["total"] }}</td>
-                                                <td class="font_weight">{{ get_secondary_total_text(i['items']) }}</td>
-                                            <td></td>
                                         </tr>
+                                        {% if i.has_fabric_type %}
+                                            {% set ns = namespace(sno=0) %}
+                                            {% for section in i.fabric_sections %}
+                                                {% for j in section['items'] %}
+                                                    {% for t in j['types'] %}
+                                                        {% set ns.sno = ns.sno + 1 %}
+                                                        <tr>
+                                                            <td>{{ ns.sno }}</td>
+                                                            <td>{{ j.fabric_type or "" }}</td>
+                                                            {% for attr in i.attributes %}
+                                                                <td>
+                                                                    {% if j.attributes[attr]%}
+                                                                        {{ j.attributes[attr] }}
+                                                                    {% endif %}
+                                                                </td>
+                                                            {% endfor %}
+                                                            <td>{{t}}</td>
+                                                            {% set total = {"total":0} %}
+                                                            {% for attr in j['values'] %}
+                                                                {% if j['values'][attr]['types']%}
+                                                                    {% set types_dict = get_dict_object(j['values'][attr]['types']) %}
+                                                                    {% for ty in types_dict %}
+                                                                        {% if ty == t %}
+                                                                            <td>
+                                                                                {% set qty = total["total"] + types_dict[ty] %}
+                                                                                {% if total.update({"total":qty })%}{% endif %}
+                                                                                {{types_dict[ty] | round(3)  }}
+                                                                                {% if j.default_uom %}
+                                                                                    <span>{{ " " + j.default_uom }}</span>
+                                                                                {% endif %}
+                                                                                {% if (j['values'][attr].type_secondary_text or {}).get(t) %}
+                                                                                    <br>({{ j['values'][attr].type_secondary_text[t] }})
+                                                                                {% endif %}
+                                                                            </td>
+                                                                        {% endif %}
+                                                                    {% endfor %}
+                                                                {% else %}
+                                                                    <td></td>
+                                                                {% endif %}
+                                                            {% endfor %}
+                                                            <td class="font_weight">{{total["total"] | round(3) }}{% if j.default_uom %} {{ j.default_uom }}{% endif %}</td>
+                                                            <td>{{ j.type_secondary_text[t] or '-' }}</td>
+                                                            <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
+                                                        </tr>
+                                                    {% endfor %}
+                                                {% endfor %}
+                                                <tr style="background:#f3f3f3;">
+                                                    <td class="font_weight" colspan="{{ 3 + i.attributes | length }}">{{ section.total_label }}</td>
+                                                    {% for attr in i.primary_attribute_values %}
+                                                        <td class="font_weight">{{ section.primary_total_text[attr] }}</td>
+                                                    {% endfor %}
+                                                    <td class="font_weight">{{ section.total_text }}</td>
+                                                    <td class="font_weight">{{ section.secondary_total_text }}</td>
+                                                    <td></td>
+                                                </tr>
+                                            {% endfor %}
+                                            <tr style="background:#e7e7e7;">
+                                                <td class="font_weight" colspan="{{ 3 + i.attributes | length }}">Total</td>
+                                                {% for attr in i.primary_attribute_values %}
+                                                    <td class="font_weight">{{ i.primary_total_text[attr] }}</td>
+                                                {% endfor %}
+                                                <td class="font_weight">{{ i.total_text }}</td>
+                                                <td class="font_weight">{{ i.secondary_total_text }}</td>
+                                                <td></td>
+                                            </tr>
+                                        {% else %}
+                                            {% for j in i['items'] %}
+                                                {% for t in j['types']%}
+                                                    <tr>
+                                                        <td>{{loop.index}}</td>
+                                                        {% for attr in i.attributes %}
+                                                            <td>
+                                                                {% if j.attributes[attr]%}
+                                                                    {{ j.attributes[attr] }}
+                                                                {% endif %}
+                                                            </td>
+                                                        {% endfor %}
+                                                        <td>{{t}}</td>
+                                                        {% set total = {"total":0} %}
+                                                        {% for attr in j['values'] %}
+                                                            {% if j['values'][attr]['types']%}
+                                                                {% set types_dict = get_dict_object(j['values'][attr]['types']) %}
+                                                                {% for ty in types_dict %}
+                                                                    {% if ty == t %}
+                                                                        <td>
+                                                                            {% set attr_qty = primary_values[attr] + types_dict[ty] %}
+                                                                            {% if primary_values.update({attr:attr_qty })%}{% endif %}
+                                                                            {% set qty = total["total"] + types_dict[ty] %}
+                                                                            {% if total.update({"total":qty })%}{% endif %}
+                                                                            {{types_dict[ty] | round(3)  }}
+                                                                            {% if j.default_uom %}
+                                                                                <span>{{ " " + j.default_uom }}</span>
+                                                                            {% endif %}
+                                                                            {% if (j['values'][attr].type_secondary_text or {}).get(t) %}
+                                                                                <br>({{ j['values'][attr].type_secondary_text[t] }})
+                                                                            {% endif %}
+                                                                        </td>
+                                                                    {% endif %}	
+                                                                {% endfor %}	
+                                                            {% else %}
+                                                                <td></td>
+                                                            {% endif %}
+                                                        {% endfor %}
+                                                        <td class="font_weight" >{{total["total"] | round(3) }}</td>
+                                                            <td>
+                                                                {{ j.type_secondary_text[t] or '-' }}
+                                                            </td>
+                                                        <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
+                                                    </tr>
+                                                {% endfor %}	
+                                            {% endfor %}
+                                            <tr>
+                                                {% set total_table_qty = {"total": 0} %}
+                                                <td class="font_weight">Total</td>
+                                                {% for attr in i.attributes %}
+                                                    <td></td>
+                                                {% endfor %}
+                                                <td></td>
+                                                {% for attr in i.primary_attribute_values %}
+                                                    <td class="font_weight">{{primary_values[attr] | round(3) }}</td>
+                                                    {% set temp = primary_values[attr] + total_table_qty["total"] %}
+                                                    {% if total_table_qty.update({"total": temp}) %}{% endif %}
+                                                {% endfor %}
+                                                <td class="font_weight">{{ total_table_qty["total"] }}</td>
+                                                    <td class="font_weight">{{ get_secondary_total_text(i['items']) }}</td>
+                                                <td></td>
+                                            </tr>
+                                        {% endif %}
                                     </table>
                                 {% endif %}
                             </td>	
@@ -319,6 +389,9 @@
                                         <tr>
                                             <td class="font_weight">S.No.</td>
                                             <td class="font_weight">Item</td>
+                                            {% if i.has_fabric_type %}
+                                                <td class="font_weight">Fabric Type</td>
+                                            {% endif %}
                                             {% for attr in i.attributes %}
                                                 <td class="font_weight">{{attr}}</td>
                                             {% endfor %}
@@ -327,45 +400,90 @@
                                                 <td class="font_weight">Secondary Qty</td>
                                             <td class="font_weight">Comments</td>
                                         </tr>
-                                        {% set total = {"total":0} %}
-                                        {% for j in i['items'] %}
-                                            {% for t in j['types']%}
-                                                <tr>
-                                                    <td>{{ loop.index }}</td>
-                                                    <td>{{ j.name }}</td>
-                                                    {% for attr in i.attributes %}
-                                                        <td>{{ j.attributes[attr] }}</td>
+                                        {% if i.has_fabric_type %}
+                                            {% set ns = namespace(sno=0) %}
+                                            {% for section in i.fabric_sections %}
+                                                {% for j in section['items'] %}
+                                                    {% for t in j['types'] %}
+                                                        {% set ns.sno = ns.sno + 1 %}
+                                                        <tr>
+                                                            <td>{{ ns.sno }}</td>
+                                                            <td>{{ j.name }}</td>
+                                                            <td>{{ j.fabric_type or "" }}</td>
+                                                            {% for attr in i.attributes %}
+                                                                <td>{{ j.attributes[attr] }}</td>
+                                                            {% endfor %}
+                                                            <td>{{t}}</td>
+                                                            <td>
+                                                                {% set type_qty = j['values']["default"]['types'][t] %}
+                                                                {% if type_qty > 0 %}
+                                                                    {{ type_qty | round(3) }}
+                                                                    {% if j.default_uom %}
+                                                                        <span>{{ " " + j.default_uom }}</span>
+                                                                    {% endif %}
+                                                                {% endif %}
+                                                            </td>
+                                                            <td>{{ j.type_secondary_text[t] or '-' }}</td>
+                                                            <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
+                                                        </tr>
                                                     {% endfor %}
-                                                    <td>{{t}}</td>
-                                                    <td>
-                                                        {% set type_qty = j['values']["default"]['types'][t] %}
-                                                        {% if type_qty > 0 %}
-                                                            {% set _ = total["total"] + type_qty %}
-                                                            {% if total.update({ "total":_ }) %}{% endif %}
-                                                            {{ type_qty | round(3) }}
-                                                            {% if j.default_uom %}
-                                                                <span>{{ " " + j.default_uom }}</span>
-                                                            {% endif %}	
-                                                        {% endif %}		
-                                                    </td>
-                                                        <td>
-                                                            {{ j.type_secondary_text[t] or '-' }}
-                                                        </td>
-                                                    <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
+                                                {% endfor %}
+                                                <tr style="background:#f3f3f3;">
+                                                    <td></td>
+                                                    <td class="font_weight" colspan="{{ 3 + i.attributes | length }}">{{ section.total_label }}</td>
+                                                    <td class="font_weight">{{ section.total_text }}</td>
+                                                    <td class="font_weight">{{ section.secondary_total_text }}</td>
+                                                    <td></td>
                                                 </tr>
-                                            {% endfor %}	
-                                        {% endfor %}
-                                        <tr>
-                                            <td></td>
-                                            <td class="font_weight">Total</td>
-                                            {% for attr in i.attributes %}
-                                                <td></td>
                                             {% endfor %}
-                                            <td></td>
-                                            <td class="font_weight">{{ total["total"] | round(3) }}</td>
-                                                <td class="font_weight">{{ get_secondary_total_text(i['items']) }}</td>
-                                            <td></td>
-                                        </tr>
+                                            <tr style="background:#e7e7e7;">
+                                                <td></td>
+                                                <td class="font_weight" colspan="{{ 3 + i.attributes | length }}">Total</td>
+                                                <td class="font_weight">{{ i.total_text }}</td>
+                                                <td class="font_weight">{{ i.secondary_total_text }}</td>
+                                                <td></td>
+                                            </tr>
+                                        {% else %}
+                                            {% set total = {"total":0} %}
+                                            {% for j in i['items'] %}
+                                                {% for t in j['types']%}
+                                                    <tr>
+                                                        <td>{{ loop.index }}</td>
+                                                        <td>{{ j.name }}</td>
+                                                        {% for attr in i.attributes %}
+                                                            <td>{{ j.attributes[attr] }}</td>
+                                                        {% endfor %}
+                                                        <td>{{t}}</td>
+                                                        <td>
+                                                            {% set type_qty = j['values']["default"]['types'][t] %}
+                                                            {% if type_qty > 0 %}
+                                                                {% set _ = total["total"] + type_qty %}
+                                                                {% if total.update({ "total":_ }) %}{% endif %}
+                                                                {{ type_qty | round(3) }}
+                                                                {% if j.default_uom %}
+                                                                    <span>{{ " " + j.default_uom }}</span>
+                                                                {% endif %}	
+                                                            {% endif %}		
+                                                        </td>
+                                                            <td>
+                                                                {{ j.type_secondary_text[t] or '-' }}
+                                                            </td>
+                                                        <td style="white-space:pre-line;">{{ j.type_comments[t] if j.type_comments and j.type_comments[t] }}</td>
+                                                    </tr>
+                                                {% endfor %}	
+                                            {% endfor %}
+                                            <tr>
+                                                <td></td>
+                                                <td class="font_weight">Total</td>
+                                                {% for attr in i.attributes %}
+                                                    <td></td>
+                                                {% endfor %}
+                                                <td></td>
+                                                <td class="font_weight">{{ total["total"] | round(3) }}</td>
+                                                    <td class="font_weight">{{ get_secondary_total_text(i['items']) }}</td>
+                                                <td></td>
+                                            </tr>
+                                        {% endif %}
                                     </table>
                                 {% endif %}	
                             </td>

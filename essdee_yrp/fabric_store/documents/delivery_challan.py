@@ -332,6 +332,7 @@ def _row_identity(row) -> tuple:
 		row.get("received_type") or "",
 		row.get("delivery_challan_item") or "",
 		row.get("work_order_correction") or "",
+		row.get("fabric_type") or "",
 		str(combination),
 	)
 
@@ -385,18 +386,27 @@ def _merge_authoritative_rows(
 	"""
 
 	entered = {}
+	entered_by_ref = {}
 	for row in browser_rows or []:
-		entered.setdefault(_row_identity(row), []).append(row)
+		ref_docname = row.get("ref_docname")
+		if ref_docname:
+			entered_by_ref.setdefault((row.get("item_variant"), ref_docname), []).append(row)
+		else:
+			entered.setdefault(_row_identity(row), []).append(row)
 
 	merged = []
 	for source in authoritative or []:
 		row = _row_dict(source)
-		matches = entered.get(_row_identity(row)) or []
+		ref_key = (row.get("item_variant"), row.get("ref_docname")) if row.get("ref_docname") else None
+		matches = (entered_by_ref.get(ref_key) or []) if ref_key else []
+		if not matches:
+			matches = entered.get(_row_identity(row)) or []
 		merged.append(_apply_browser_quantities(row, matches.pop(0) if matches else {}, quantity_field))
 
 	remaining_rows = [
 		row
-		for matches in entered.values()
+		for bucket in (entered_by_ref, entered)
+		for matches in bucket.values()
 		for row in matches
 		if flt(row.get(quantity_field)) > 0 or flt(row.get("secondary_qty")) > 0
 	]

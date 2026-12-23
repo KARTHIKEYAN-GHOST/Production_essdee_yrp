@@ -243,6 +243,10 @@ function dimensionLabel(fieldname) {
 
 function rowMeta(row) {
     const parts = [];
+    const fabricType = row.splits?.[0]?.entry?.fabric_type;
+    if (fabricType) {
+        parts.push(fabricType);
+    }
     for (const fieldname of row.dimensionFields || []) {
         const value = row.dimensions[fieldname];
         if (value) {

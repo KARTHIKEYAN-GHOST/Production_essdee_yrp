@@ -114,6 +114,7 @@ def get_saved_actual_dia_rows(grn, work_order, *, planned_rows=()):
 		payload["pending_quantity"] = flt(source.pending_quantity)
 		payload["max_receivable_quantity"] = None
 		payload["rate"] = flt(source.cost)
+		payload["fabric_type"] = row.get("fabric_type") or source.get("fabric_type") or ""
 		rows.append(payload)
 	return rows
 
@@ -411,6 +412,7 @@ def _get_output_demands(grn, wo):
 				"attrs": physical_attrs,
 				"qty": actual_qty,
 				"item_variant": row.item_variant,
+				"fabric_type": source.get("fabric_type") or row.get("fabric_type") or "",
 				"reference_item_variant": reference,
 				"reference_allocations": actual_allocations,
 				"execution_key": get_row_execution_parameters(source).get(
@@ -578,6 +580,7 @@ def _calculate_consumed_rows(ipd, process_name, demands, identity=False, dia_loc
 				"received_item_variant": demand["received_item_variant"],
 				"reference_item_variant": demand.get("reference_item_variant"),
 			}
+			fabric_type = demand.get("fabric_type") or ""
 			if identity:
 				parent_item = get_parent_item(demand["item_variant"])
 				rows.append(
@@ -586,6 +589,7 @@ def _calculate_consumed_rows(ipd, process_name, demands, identity=False, dia_loc
 						"item_variant": demand["item_variant"],
 						"qty": demand["qty"],
 						"uom": frappe.db.get_value("Item", parent_item, "stock_uom"),
+						"fabric_type": fabric_type,
 					}
 				)
 			else:
@@ -601,6 +605,7 @@ def _calculate_consumed_rows(ipd, process_name, demands, identity=False, dia_loc
 							"item_variant": _resolve_variant(input_row["item"], attrs),
 							"qty": input_row["qty"],
 							"uom": input_row.get("uom"),
+							"fabric_type": fabric_type if input_row.get("item") == ipd.item else "",
 						}
 					)
 
@@ -638,6 +643,7 @@ def _aggregate_rows(rows):
 			row["item_variant"],
 			row.get("uom"),
 			row.get("reference_item_variant"),
+			row.get("fabric_type") or "",
 		)
 		if key not in aggregated:
 			aggregated[key] = {
@@ -648,6 +654,7 @@ def _aggregate_rows(rows):
 				"qty": 0.0,
 				"uom": row.get("uom"),
 				"reference_item_variant": row.get("reference_item_variant"),
+				"fabric_type": row.get("fabric_type") or "",
 			}
 		aggregated[key]["qty"] += flt(row.get("qty"))
 	return [
@@ -773,8 +780,10 @@ def _matching_input_sources(sources, required, wo, exact_business_key):
 				"Calculated input {0} matches {1} Work Order Deliverables in {2}; expected exactly one."
 			).format(required["item_variant"], len(candidates), wo.name)
 		)
+	required_fabric_type = required.get("fabric_type") or ""
 	candidates.sort(
 		key=lambda item: (
+			0 if required_fabric_type and (item["row"].get("fabric_type") or "") == required_fabric_type else 1,
 			0 if reference and reference in item["references"] else 1,
 			item["row"].idx or 0,
 			item["row"].name or "",

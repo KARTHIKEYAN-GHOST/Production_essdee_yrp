@@ -44,11 +44,17 @@
 									</div>
 								</template>
 								<template v-else>
-									<label v-for="item in list.items" :key="item.key" class="work-order-fabric-contract__item">
-										<span><strong>{{ fabricContractItemText(item).title }}</strong><small>{{ fabricContractItemText(item).subtitle }}</small></span>
-										<InputNumber v-model="item.qty" :aria-label="`${list.title}: ${item.item} ${attributeText(item.attrs)}`" :min="0" :max-fraction-digits="3" fluid />
-										<small>{{ item.uom || 'Kg' }}</small>
-									</label>
+									<div v-for="item in list.items" :key="item.key" class="work-order-fabric-contract__item" :class="{ 'work-order-fabric-contract__item--with-secondary': Boolean(item.secondary_uom) }">
+										<span><strong>{{ fabricContractItemText(item).title }}</strong><small :class="{ 'work-order-fabric-contract__fabric-type': Boolean(item.fabric_type) }">{{ fabricContractItemText(item).subtitle }}</small></span>
+										<div class="work-order-fabric-contract__inputs">
+											<InputNumber v-model="item.qty" :aria-label="`${list.title}: ${item.fabric_type ? `${item.fabric_type} ` : ''}${item.item} ${attributeText(item.attrs)}`" :min="0" :max-fraction-digits="3" fluid />
+											<small>{{ item.uom || 'Kg' }}</small>
+											<template v-if="item.secondary_uom">
+												<InputNumber v-model="item.secondary_qty" :aria-label="`${list.title} ${item.secondary_uom}: ${item.fabric_type ? `${item.fabric_type} ` : ''}${item.item} ${attributeText(item.attrs)}`" :placeholder="item.secondary_uom" :min="0" :max-fraction-digits="3" fluid />
+												<small>{{ item.secondary_uom }}</small>
+											</template>
+										</div>
+									</div>
 									<p v-if="!list.items.length" class="work-order-fabric-contract__empty">Tick a yarn deliverable to show its fabric receivables.</p>
 								</template>
 							</section>
@@ -74,6 +80,16 @@
 										:max-fraction-digits="2"
 										fluid
 										@update:model-value="setFabricClothQuantity(row, entry, $event)"
+									/>
+								</label>
+								<label v-if="entry.secondary_uom || row.secondary_uom">
+									<span>{{ entry.secondary_uom || row.secondary_uom }}</span>
+									<InputNumber
+										v-model="entry.secondary_qty"
+										:aria-label="`${fabricEntryLabel(entry)} ${entry.secondary_uom || row.secondary_uom} for ${row.cloth_item || row.treated_item || 'fabric row'}`"
+										:min="0"
+										:max-fraction-digits="3"
+										fluid
 									/>
 								</label>
 								<template v-if="row.manual_io">
@@ -436,8 +452,12 @@ watch(() => props.visible, (value, previous) => { if (value && !previous) initia
 .work-order-fabric-contract__list > header { display: flex; justify-content: space-between; gap: 8px; }
 .work-order-fabric-contract__list > header span, .work-order-fabric-contract__item small { color: var(--erp-text-muted); font-size: var(--erp-font-size-min); }
 .work-order-fabric-contract__item { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; gap: var(--erp-space-2); align-items: center; }
+.work-order-fabric-contract__item--with-secondary { grid-template-columns: minmax(0, 1fr) auto; }
+.work-order-fabric-contract__inputs { display: grid; grid-template-columns: 7.5rem auto 5.5rem auto; gap: var(--erp-space-2); align-items: center; }
+.work-order-fabric-contract__item:not(.work-order-fabric-contract__item--with-secondary) .work-order-fabric-contract__inputs { grid-template-columns: 9rem auto; grid-column: 2 / span 2; }
 .work-order-fabric-contract__item > span, .work-order-fabric-contract__pick > span { display: grid; gap: 2px; min-width: 0; }
 .work-order-fabric-contract__item > span strong, .work-order-fabric-contract__pick > span strong { font-size: var(--erp-font-size-md); font-weight: 650; color: var(--erp-text); }
+.work-order-fabric-contract__item small.work-order-fabric-contract__fabric-type { color: var(--erp-text); font-size: var(--erp-font-size-table); font-weight: 600; }
 .work-order-fabric-contract__pick { display: flex; align-items: center; gap: var(--erp-space-2); min-width: 0; cursor: pointer; }
 .work-order-fabric-contract__item--off .work-order-fabric-contract__pick strong { color: var(--erp-text-muted); }
 .work-order-fabric-contract__empty { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }

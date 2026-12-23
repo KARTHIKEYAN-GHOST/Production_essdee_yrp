@@ -181,6 +181,7 @@ class EssdeeGoodsReceivedNote(GoodsReceivedNote):
 					)
 
 	def validate(self):
+		_stamp_grn_doc_fabric_types(self)
 		super().validate()
 		from essdee_yrp.fabric_grn import validate_actual_dia_rows, validate_dia_locked_receipt_rows
 
@@ -1083,6 +1084,8 @@ def get_work_order_defaults(work_order, delivery_challan=None):
 
 	defaults = get_base_work_order_defaults(work_order, delivery_challan)
 	items = _only_default_received_type(defaults.get("items") or [])
+	_stamp_receivable_fabric_types(items, work_order)
+	_stamp_correction_receivable_fabric_types(defaults.get("correction_items") or [])
 	items = normalize_cutting_grn_row_indexes(items)
 	items = merge_work_order_receivable_rows(work_order, items)
 	defaults["items"] = items
@@ -1157,6 +1160,7 @@ def get_draft_source_rows(grn):
 			else None
 		)
 		rows = _pending_receivable_rows(source, existing_rows=[], delivery_challan=delivery_challan)
+		_stamp_receivable_fabric_types(rows, source)
 		rows = normalize_cutting_grn_row_indexes(_only_default_received_type(rows))
 		rows = merge_grn_receivable_rows(grn, rows)
 	_apply_dimension_values_to_rows(rows, _get_production_group_dimensions(source))
@@ -1247,8 +1251,89 @@ def _selected_draft_receivable_rows(grn, existing_rows, *, include_actual_dia=Fa
 	]
 	_apply_dimension_values_to_rows(rows, _get_production_group_dimensions(work_order))
 	apply_dimension_defaults(rows)
+	_stamp_receivable_fabric_types(rows, work_order)
 	add_saved_row_secondary_quantities(rows, existing_rows)
 	return rows
+
+
+def _stamp_receivable_fabric_types(rows, work_order):
+	if not rows:
+		return
+	if isinstance(work_order, str):
+		if not frappe.db.has_column("YRP Work Order Receivables", "fabric_type"):
+			return
+		by_name = {
+			row.name: row.fabric_type
+			for row in frappe.get_all(
+				"YRP Work Order Receivables",
+				filters={"parent": work_order, "parenttype": "YRP Work Order"},
+				fields=["name", "fabric_type"],
+			)
+			if row.get("fabric_type")
+		}
+	else:
+		by_name = {
+			row.name: row.get("fabric_type")
+			for row in work_order.get("receivables") or []
+			if row.get("name") and row.get("fabric_type")
+		}
+	if not by_name:
+		return
+	for row in rows:
+		ft = by_name.get(row.get("ref_docname"))
+		if ft and not row.get("fabric_type"):
+			row["fabric_type"] = ft
+
+
+def _stamp_correction_receivable_fabric_types(rows):
+	if not rows or not frappe.db.has_column("YRP Work Order Receivables", "fabric_type"):
+		return
+	ref_names = sorted({row.get("ref_docname") for row in rows if row.get("ref_docname")})
+	if not ref_names:
+		return
+	by_name = {
+		row.name: row.fabric_type
+		for row in frappe.get_all(
+			"YRP Work Order Receivables",
+			filters={"name": ["in", ref_names]},
+			fields=["name", "fabric_type"],
+		)
+		if row.get("fabric_type")
+	}
+	for row in rows:
+		ft = by_name.get(row.get("ref_docname"))
+		if ft and not row.get("fabric_type"):
+			row["fabric_type"] = ft
+
+
+def _stamp_grn_doc_fabric_types(doc):
+	if not frappe.db.has_column("YRP Work Order Receivables", "fabric_type"):
+		return
+	all_rows = list(doc.get("items") or []) + list(doc.get("correction_items") or [])
+	ref_names = sorted(
+		{
+			row.ref_docname
+			for row in all_rows
+			if row.get("ref_doctype") == "YRP Work Order Receivables"
+			and row.get("ref_docname")
+			and not row.get("fabric_type")
+		}
+	)
+	if not ref_names:
+		return
+	by_name = {
+		row.name: row.fabric_type
+		for row in frappe.get_all(
+			"YRP Work Order Receivables",
+			filters={"name": ["in", ref_names]},
+			fields=["name", "fabric_type"],
+		)
+		if row.get("fabric_type")
+	}
+	for row in all_rows:
+		ft = by_name.get(row.get("ref_docname"))
+		if ft and not row.get("fabric_type"):
+			row.fabric_type = ft
 
 
 def normalize_cutting_grn_row_indexes(rows):
@@ -1293,6 +1378,7 @@ def normalize_cutting_grn_row_indexes(rows):
 			_canonical_json(row.get("set_combination")),
 			dimensions,
 			row.get("received_type") or "",
+			row.get("fabric_type") or "",
 		)
 		if key not in logical_indexes:
 			logical_indexes[key] = len(logical_indexes)

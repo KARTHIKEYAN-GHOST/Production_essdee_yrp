@@ -2593,33 +2593,50 @@ def _cutting_grn_output_rows(cls_doc, work_order, item_name, production_detail):
 			)
 			outputs[key]["quantity"] += flt(row.quantity) * flt(panel_qty.get(part) or 1)
 
-	for variant, quantity in _cutting_accessory_quantities(cls_doc).items():
-		outputs[(variant, _combination_key({}))] = {
+	for (variant, fabric_type), quantity in _cutting_accessory_quantities_by_type(cls_doc).items():
+		outputs[(variant, _combination_key({}), fabric_type)] = {
 			"item_variant": variant,
 			"quantity": quantity,
 			"set_combination": {},
+			"fabric_type": fabric_type,
 		}
 
 	default_received_type = frappe.db.get_single_value("YRP Stock Settings", "default_received_type")
 	pending_rows = []
+	from essdee_yrp.overrides.goods_received_note import (
+		_stamp_receivable_fabric_types,
+		normalize_cutting_grn_row_indexes,
+	)
 	from yrp.yrp.doctype.yrp_goods_received_note.yrp_goods_received_note import (
 		get_work_order_defaults,
 	)
 
 	defaults = get_work_order_defaults(work_order.name)
+	_stamp_receivable_fabric_types(defaults.get("items") or [], work_order)
 	for row in defaults.get("items") or []:
 		row = frappe._dict(row)
 		row.quantity = 0
 		pending_rows.append(row)
 
-	for (variant, combination_key), output in outputs.items():
+	for output_key, output in outputs.items():
+		variant = output_key[0]
+		combination_key = output_key[1]
+		fabric_type = output.get("fabric_type") or ""
 		candidates = [
 			row
 			for row in pending_rows
 			if row.item_variant == variant and _combination_key(row.get("set_combination")) == combination_key
 		]
+		if fabric_type:
+			typed = [row for row in candidates if (row.get("fabric_type") or "") == fabric_type]
+			if typed:
+				candidates = typed
 		if not candidates:
 			variant_rows = [row for row in pending_rows if row.item_variant == variant]
+			if fabric_type:
+				typed = [row for row in variant_rows if (row.get("fabric_type") or "") == fabric_type]
+				if typed:
+					variant_rows = typed
 			if len(variant_rows) == 1:
 				candidates = variant_rows
 		if not candidates:
@@ -2629,10 +2646,6 @@ def _cutting_grn_output_rows(cls_doc, work_order, item_name, production_detail):
 			candidates[0],
 		)
 		target.quantity += output["quantity"]
-
-	from essdee_yrp.overrides.goods_received_note import (
-		normalize_cutting_grn_row_indexes,
-	)
 
 	return (
 		defaults,
@@ -2648,27 +2661,44 @@ def _cutting_accessory_quantities(cls_doc):
 	return quantities
 
 
-def _cutting_grn_consumed_rows(cls_doc):
+def _cutting_accessory_quantities_by_type(cls_doc):
+	from essdee_yrp.fabric_requirement import get_fabric_type
+
+	quantities = {}
+	for row in cls_doc.get("cutting_laysheet_accessory_details") or []:
+		if flt(row.weight) > 0:
+			ft = get_fabric_type("accessory", row.get("accessory")) if row.get("accessory") else ""
+			key = (row.cloth_item_variant, ft)
+			quantities[key] = quantities.get(key, 0.0) + flt(row.weight)
+	return quantities
+
+
+def _cutting_grn_consumed_rows(cls_doc, *, split_by_fabric_type=False):
+	from essdee_yrp.fabric_requirement import get_fabric_type
+
 	quantities = {}
 	colours = {}
+	main_label = get_fabric_type("cloth")
 	for row in cls_doc.cutting_laysheet_details:
-		quantities[row.cloth_item_variant] = quantities.get(row.cloth_item_variant, 0.0) + flt(
-			row.used_weight
-		)
-		colours.setdefault(row.cloth_item_variant, set()).add(_attribute_value(row.colour))
+		key = (row.cloth_item_variant, main_label) if split_by_fabric_type else (row.cloth_item_variant, "")
+		quantities[key] = quantities.get(key, 0.0) + flt(row.used_weight)
+		colours.setdefault(key, set()).add(_attribute_value(row.colour))
 	for row in cls_doc.cutting_laysheet_accessory_details:
-		quantities[row.cloth_item_variant] = quantities.get(row.cloth_item_variant, 0.0) + flt(row.weight)
+		ft = get_fabric_type("accessory", row.get("accessory")) if (split_by_fabric_type and row.get("accessory")) else ""
+		key = (row.cloth_item_variant, ft)
+		quantities[key] = quantities.get(key, 0.0) + flt(row.weight)
 	rows = []
-	for variant, quantity in quantities.items():
+	for (variant, fabric_type), quantity in quantities.items():
 		if quantity <= 0:
 			continue
 		item = get_parent_item(variant)
 		rows.append(
 			{
 				"item_variant": variant,
+				"fabric_type": fabric_type,
 				"qty": quantity,
 				"uom": frappe.get_cached_value("Item", item, "stock_uom"),
-				"colours": colours.get(variant, set()),
+				"colours": colours.get((variant, fabric_type), set()),
 			}
 		)
 	return rows
@@ -2704,13 +2734,17 @@ def calculate_cutting_consumption_plan(grn):
 		)
 	work_order = frappe.get_doc("YRP Work Order", grn.against_id)
 	deliverables = {}
+	has_typed_deliverables = False
 	for row in work_order.get("deliverables") or []:
 		if row.get("is_calculated"):
 			deliverables.setdefault((row.item_variant, row.uom), []).append(row)
+			if row.get("fabric_type"):
+				has_typed_deliverables = True
 	outputs = [row for row in grn.get("items") or [] if flt(row.get("stock_qty") or row.get("quantity")) > 0]
 	if not outputs:
 		return []
 	accessory_quantities = _cutting_accessory_quantities(cls_doc)
+	accessory_quantities_by_type = _cutting_accessory_quantities_by_type(cls_doc)
 	panel_outputs = [row for row in outputs if row.item_variant not in accessory_quantities]
 	packing_attribute = frappe.get_cached_value(
 		"YRP Item Production Detail", work_order.production_detail, "packing_attribute"
@@ -2720,7 +2754,7 @@ def calculate_cutting_consumption_plan(grn):
 		for row in panel_outputs
 	}
 	plan = []
-	for consumed in _cutting_grn_consumed_rows(cls_doc):
+	for consumed in _cutting_grn_consumed_rows(cls_doc, split_by_fabric_type=has_typed_deliverables):
 		candidates = deliverables.get((consumed["item_variant"], consumed.get("uom")), [])
 		if not candidates:
 			frappe.throw(
@@ -2728,6 +2762,11 @@ def calculate_cutting_consumption_plan(grn):
 					consumed["item_variant"], consumed.get("uom") or "", work_order.name
 				)
 			)
+		consumed_ft = consumed.get("fabric_type") or ""
+		if len(candidates) > 1 and consumed_ft:
+			typed_candidates = [row for row in candidates if (row.get("fabric_type") or "") == consumed_ft]
+			if typed_candidates:
+				candidates = typed_candidates
 		if len(candidates) > 1:
 			frappe.throw(
 				_(
@@ -2754,10 +2793,23 @@ def calculate_cutting_consumption_plan(grn):
 			with_valuation_rate=True,
 			**dimensions,
 		)
+		if has_typed_deliverables and consumed_ft:
+			acc_qty = flt(accessory_quantities_by_type.get((source.item_variant, consumed_ft))) * factor
+			acc_outputs = [
+				row
+				for row in outputs
+				if row.item_variant == source.item_variant
+				and (not row.get("fabric_type") or row.get("fabric_type") == consumed_ft)
+			]
+			if acc_qty <= 0:
+				acc_outputs = []
+		else:
+			acc_qty = flt(accessory_quantities.get(source.item_variant)) * factor
+			acc_outputs = [row for row in outputs if row.item_variant == source.item_variant]
 		allocations = _allocate_cutting_input(
 			input_stock_qty,
-			flt(accessory_quantities.get(source.item_variant)) * factor,
-			[row for row in outputs if row.item_variant == source.item_variant],
+			acc_qty,
+			acc_outputs,
 			[row for row in panel_outputs if panel_colours[row.item_variant] in consumed["colours"]],
 		)
 		assigned_stock_qty = 0.0

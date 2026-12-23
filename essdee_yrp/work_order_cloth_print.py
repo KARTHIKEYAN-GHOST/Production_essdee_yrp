@@ -85,7 +85,10 @@ class ClothRowResolver:
 		return entries
 
 	def get_fabric_type_shares(self, row):
-		"""{fabric type: fraction of the row}, weighted by the row's reference quantities."""
+		"""{fabric type: fraction of the row}, using stored fabric_type when present."""
+		stored = (row.get("fabric_type") or "").strip()
+		if stored:
+			return {stored: 1}
 		references = get_reference_allocations(row) or {row.get("item_variant"): 1}
 		weights = {}
 		for variant, qty in references.items():

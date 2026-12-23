@@ -40,7 +40,9 @@ export function fabricSourceProcess(context) {
 }
 
 export function fabricEntryLabel(entry) {
-	return entry.display_label || entry.label || Object.values(entry.out_attrs || {}).join(" · ") || entry.key
+	const base = entry.display_label || entry.label || Object.values(entry.out_attrs || {}).join(" · ") || entry.key
+	if (entry.fabric_type && !String(base).includes(entry.fabric_type)) return `${entry.fabric_type} · ${base}`
+	return base
 }
 
 function hydrateEntry(source, index, colour, prefill, useInputPrefill = true) {
@@ -49,8 +51,10 @@ function hydrateEntry(source, index, colour, prefill, useInputPrefill = true) {
 		input_key: `${source.key}:${colour || index}`,
 		colour: colour || source.knit_colour,
 		qty: roundQuantity(quantity(prefill)),
+		secondary_qty: roundQuantity(quantity(source.secondary_prefill)) || null,
+		secondary_uom: source.output_secondary_uom || "",
 	}
-	if (colour) entry.display_label = `${colour} · ${fabricEntryLabel(source)}`
+	if (colour) entry.display_label = `${colour} · ${entry.label || Object.values(source.out_attrs || {}).join(" · ") || source.key}`
 	entry.inputs = (source.knitting_inputs || []).map((input) => {
 		const inputPrefill = useInputPrefill ? input.prefill : null
 		return { ...input, qty: roundQuantity(quantity(inputPrefill ?? entry.qty * quantity(input.qty_per_output))) }
@@ -103,6 +107,13 @@ export function fabricMatrixQuantities(row) {
 	return {
 		get: (index) => quantity(row.entries[index].qty),
 		set: (index, value) => setFabricClothQuantity(row, row.entries[index], value),
+	}
+}
+
+export function fabricMatrixSecondaryQuantities(row) {
+	return {
+		get: (index) => quantity(row.entries[index].secondary_qty),
+		set: (index, value) => { row.entries[index].secondary_qty = roundQuantity(quantity(value)) || null },
 	}
 }
 
@@ -163,6 +174,7 @@ function routeEntries(row) {
 		...route.qr,
 		colour: route.colour,
 		qty: route.qty,
+		secondary_qty: route.secondary_qty,
 		inputs: route.manualInputs,
 	}))
 }
@@ -186,18 +198,27 @@ function diaNumber(receivable) {
 	return Number.isNaN(number) ? Infinity : number
 }
 
-/** Display order: the linked deliverable's order, then Colour, then Dia ascending; quantities stay keyed. */
+/** Display order: the linked deliverable's order, Main Fabric first then accessories, Colour, Dia ascending. */
 export function fabricSortedReceivables(row) {
 	const rank = new Map()
 	row.manualEntry.manualDeliverables.forEach((deliverable, index) => {
 		for (const receivable of fabricDeliverableReceivables(row, deliverable)) if (!rank.has(receivable.key)) rank.set(receivable.key, index)
 	})
 	const colour = (receivable) => receivable.attrs?.Colour || ""
-	return [...row.manualEntry.manualReceivables].sort((left, right) => (
-		(rank.get(left.key) ?? Infinity) - (rank.get(right.key) ?? Infinity)
-		|| colour(left).localeCompare(colour(right))
-		|| diaNumber(left) - diaNumber(right)
-	))
+	const fabricRank = (receivable) => {
+		const ft = receivable.fabric_type || ""
+		if (!ft || ft === "Main Fabric") return [0, ft]
+		return [1, ft]
+	}
+	return [...row.manualEntry.manualReceivables].sort((left, right) => {
+		const [leftRank, leftFt] = fabricRank(left)
+		const [rightRank, rightFt] = fabricRank(right)
+		return (rank.get(left.key) ?? Infinity) - (rank.get(right.key) ?? Infinity)
+			|| leftRank - rightRank
+			|| leftFt.localeCompare(rightFt)
+			|| colour(left).localeCompare(colour(right))
+			|| diaNumber(left) - diaNumber(right)
+	})
 }
 
 function selectedManualEntry(row) {
@@ -218,11 +239,14 @@ function preselectSavedDeliverables(row) {
 	}
 }
 
-/** Contract row text: Colour then Dia as the title, the item as the small subtitle. */
+/** Contract row text: Colour then Dia as the title; Fabric Type alone when set, else item name. */
 export function fabricContractItemText(item) {
 	const { Colour: colour, ...rest } = item.attrs || {}
 	const values = [colour, ...Object.values(rest)].filter(Boolean)
-	return values.length ? { title: values.join(" · "), subtitle: item.item } : { title: item.item, subtitle: "" }
+	const fabricType = item.fabric_type || ""
+	return values.length
+		? { title: values.join(" · "), subtitle: fabricType || item.item || "" }
+		: { title: item.item, subtitle: fabricType }
 }
 
 export function fabricContractLists(row) {
@@ -245,12 +269,16 @@ export function canCalculateFabric(rows) {
 function buildManualEntry(entry) {
 	const line = { key: entry.key, matrix_key: entry.matrix_key || entry.key, out_attrs: entry.out_attrs, qty: entry.qty, inputs: entry.inputs }
 	if (entry.colour) line.colour = entry.colour
+	if (entry.fabric_type) line.fabric_type = entry.fabric_type
+	if (quantity(entry.secondary_qty) > 0) line.secondary_qty = roundQuantity(quantity(entry.secondary_qty))
 	return line
 }
 
 function buildEntry(entry, manual) {
 	const line = { key: entry.key, matrix_key: entry.matrix_key || entry.key, out_attrs: entry.out_attrs, qty: roundQuantity(quantity(entry.qty)) }
 	if (entry.colour) line.colour = entry.colour
+	if (entry.fabric_type) line.fabric_type = entry.fabric_type
+	if (quantity(entry.secondary_qty) > 0) line.secondary_qty = roundQuantity(quantity(entry.secondary_qty))
 	if (entry.source_item_variant) line.source_item_variant = entry.source_item_variant
 	if (manual) line.inputs = entry.inputs.map((input) => ({ key: input.key, qty: roundQuantity(quantity(input.qty)) }))
 	return line

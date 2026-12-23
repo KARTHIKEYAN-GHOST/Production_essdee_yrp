@@ -128,6 +128,41 @@ def _enable_zero_pending_excess_in_editor(item_details):
 	return item_details
 
 
+def _stamp_deliverable_fabric_types(rows, work_order):
+	by_name = {
+		row.name: row.get("fabric_type") or ""
+		for row in work_order.get("deliverables") or []
+		if row.get("name") and row.get("fabric_type")
+	}
+	if not by_name:
+		return
+	for row in rows or []:
+		ft = by_name.get(row.get("ref_docname"))
+		if ft:
+			row["fabric_type"] = ft
+
+
+def _stamp_correction_deliverable_fabric_types(rows):
+	if not rows or not frappe.db.has_column("YRP Work Order Deliverables", "fabric_type"):
+		return
+	ref_names = sorted({row.get("ref_docname") for row in rows if row.get("ref_docname")})
+	if not ref_names:
+		return
+	by_name = {
+		row.name: row.fabric_type
+		for row in frappe.get_all(
+			"YRP Work Order Deliverables",
+			filters={"name": ["in", ref_names]},
+			fields=["name", "fabric_type"],
+		)
+		if row.get("fabric_type")
+	}
+	for row in rows:
+		ft = by_name.get(row.get("ref_docname"))
+		if ft:
+			row["fabric_type"] = ft
+
+
 @frappe.whitelist()
 def get_delivery_challan_defaults(
 	work_order: str,
@@ -147,6 +182,8 @@ def get_delivery_challan_defaults(
 		posting_date=posting_date,
 		posting_time=posting_time,
 	)
+	_stamp_deliverable_fabric_types(defaults.get("items") or [], doc)
+	_stamp_correction_deliverable_fabric_types(defaults.get("correction_items") or [])
 	defaults["item_details"] = _enable_zero_pending_excess_in_editor(
 		group_items_for_ui(defaults.get("items") or [], "YRP Delivery Challan")
 	)

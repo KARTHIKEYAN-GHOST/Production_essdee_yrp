@@ -11,11 +11,15 @@ ENTRY_FIELDS = {
 	"YRP Work Order Deliverables": (
 		"fabric_reference_variant",
 		"fabric_reference_allocations",
+		"fabric_type",
 	),
 	"YRP Work Order Receivables": (
 		"fabric_reference_variant",
 		"fabric_reference_allocations",
+		"fabric_type",
 	),
+	"YRP Delivery Challan": ("fabric_type",),
+	"YRP Goods Received Note": ("fabric_type",),
 }
 
 

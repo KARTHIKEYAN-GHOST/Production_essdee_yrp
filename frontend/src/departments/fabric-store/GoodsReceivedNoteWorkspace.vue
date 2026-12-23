@@ -942,10 +942,10 @@ function leadingColumnCount(section, block) { return identityColumns(section.gro
 function hasSecondaryForValue(section, value) { return section.items.some((row) => secondaryUom(row, value)) }
 function secondaryUnit(section, value) { return section.items.map((row) => secondaryUom(row, value)).find(Boolean) || "" }
 function formatTotalQty(value) { return value === null ? "—" : formatQty(value) }
-function rowKey(row, index) { return [row.item_variant || row.name, row.row_index, row.received_type || row.dimensions?.received_type, row.delivery_challan_item, index].filter((value) => value !== undefined && value !== "").join("-") }
+function rowKey(row, index) { return [row.item_variant || row.name, row.fabric_type, row.row_index, row.received_type || row.dimensions?.received_type, row.delivery_challan_item, index].filter((value) => value !== undefined && value !== "").join("-") }
 function matrixInputLabel(action, section, row, value, uom = "") {
 	const item = section.name || row.item_variant || row.name || "item"
-	const context = [...Object.values(row.attributes || {}), value === "default" ? "" : value].filter(Boolean)
+	const context = [row.fabric_type, ...Object.values(row.attributes || {}), value === "default" ? "" : value].filter(Boolean)
 	return `${action} ${item}${context.length ? `, ${context.join(", ")}` : ""}${uom ? ` in ${uom}` : ""}`
 }
 function formatQty(value) { return Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 }) }
@@ -1041,14 +1041,22 @@ function deleteSelectedSubRows(section) {
 	for (const row of removalOrder(section.items, chosen)) if (canRemoveSubRow(section.group, row)) removeLot(section.group, row)
 }
 function identityColumns(group) {
-	const columns = (group.attributes || []).map((key) => ({ key, label: titleCase(key), source: "attributes" }))
+	const columns = []
+	if ((group.items || []).some((row) => Boolean(row.fabric_type))) {
+		columns.push({ key: "fabric_type", label: "Fabric Type", source: "entry" })
+	}
+	for (const key of group.attributes || []) columns.push({ key, label: titleCase(key), source: "attributes" })
 	const dimensions = []
 	for (const row of group.items || []) for (const key of Object.keys(row.dimensions || {})) if (key !== "lot" && !dimensions.includes(key)) dimensions.push(key)
 	for (const key of dimensions) columns.push({ key, label: titleCase(key), source: "dimensions" })
 	return columns.filter((column, index, values) => values.findIndex((entry) => entry.key === column.key) === index)
 }
 function identityValue(row, column) {
-	const value = column.source === "dimensions" ? row.dimensions?.[column.key] : (attributeDisplay(row, column.key) ?? row[column.key])
+	const value = column.source === "dimensions"
+		? row.dimensions?.[column.key]
+		: column.source === "entry"
+			? row[column.key]
+			: (attributeDisplay(row, column.key) ?? row[column.key])
 	return value === null || value === undefined || value === "" ? "—" : String(value)
 }
 function currentPostingDefaults() {

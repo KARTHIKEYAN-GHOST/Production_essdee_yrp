@@ -15,6 +15,7 @@ IDENTITY_FIELDS = (
 	"uom",
 	"process_cost",
 	"fabric_reference_variant",
+	"fabric_type",
 	"secondary_uom",
 )
 SUMMED_FIELDS = (
