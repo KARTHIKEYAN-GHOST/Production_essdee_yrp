@@ -8,8 +8,24 @@ export function isKnittingContract(context) {
 	return rows.length > 0 && rows.every((row) => row.manual_io)
 }
 
+function escapeHtml(value) {
+	return String(value ?? "")
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("'", "&#39;")
+}
+
 function contractItemLabel(item) {
 	return `${fabricContractItemText(item).title} (${item.uom || "Kg"})`
+}
+
+function receivableDescription(item) {
+	const { subtitle } = fabricContractItemText(item)
+	if (!subtitle) return ""
+	if (!item.fabric_type) return escapeHtml(subtitle)
+	return `<span class="yrp-knitting-contract-fabric-type" style="font-size: var(--text-md, 13px); font-weight: 600; color: var(--text-color);">${escapeHtml(subtitle)}</span>`
 }
 
 function contractFieldname(rowIndex, listIndex, itemIndex) {
@@ -54,7 +70,7 @@ function receivableFields(row, rowIndex) {
 			fieldtype: "Float",
 			fieldname: contractFieldname(rowIndex, 1, itemIndex),
 			label: contractItemLabel(item),
-			description: fabricContractItemText(item).subtitle,
+			description: receivableDescription(item),
 			default: item.qty,
 			depends_on: dependsOn,
 		}]

@@ -110,8 +110,20 @@ test("manual knitting keeps Main Fabric and two same-variant accessories separat
 			["Neck Seri Fabric", 10, 1, "Roll"],
 		],
 	)
-	assert.equal(fabricContractItemText(receivables[0]).subtitle, `Main Fabric · ${CLOTH}`)
-	assert.equal(fabricContractItemText(receivables[1]).subtitle, `Folding Fabric · ${CLOTH}`)
+	assert.deepEqual(fabricContractItemText(receivables[0]), { title: "Greige · 24 Dia", subtitle: "Main Fabric" })
+	assert.deepEqual(fabricContractItemText(receivables[1]), { title: "Greige · 24 Dia", subtitle: "Folding Fabric" })
+	assert.deepEqual(fabricContractItemText(receivables[2]), { title: "Greige · 24 Dia", subtitle: "Neck Seri Fabric" })
+	// Yarn deliverables keep the yarn name (with or without attributes)
+	assert.deepEqual(fabricContractItemText(row.manualEntry.manualDeliverables[0]), { title: YARN, subtitle: "" })
+	assert.deepEqual(
+		fabricContractItemText({ item: YARN, attrs: { Colour: "Greige" } }),
+		{ title: "Greige", subtitle: YARN },
+	)
+	// Fabric receivable without fabric_type keeps showing the cloth item name in small muted style
+	assert.deepEqual(
+		fabricContractItemText({ item: CLOTH, attrs: { Colour: "Greige", Dia: "24 Dia" }, fabric_type: "" }),
+		{ title: "Greige · 24 Dia", subtitle: CLOTH },
+	)
 
 	// Tick yarn deliverable, edit rolls, and verify payload preserves fabric_type and secondary_qty per line
 	row.manualEntry.manualDeliverables[0].selected = true
@@ -149,6 +161,25 @@ test("Desk knitting contract exposes separate fabric_type and Roll fields matchi
 	assert.ok(names.includes("contract_sec_0_0"))
 	assert.ok(names.includes("contract_sec_0_1"))
 	assert.ok(names.includes("contract_sec_0_2"))
+
+	// Desk receivable descriptions drop the cloth name and highlight fabric_type (HTML-escaped)
+	const byName = Object.fromEntries(fields.filter((f) => f.fieldname).map((f) => [f.fieldname, f]))
+	assert.match(byName.contract_0_1_0.description, /class="yrp-knitting-contract-fabric-type"[^>]*>Main Fabric<\/span>/)
+	assert.doesNotMatch(byName.contract_0_1_0.description, new RegExp(CLOTH))
+	assert.match(byName.contract_0_1_1.description, /class="yrp-knitting-contract-fabric-type"[^>]*>Folding Fabric<\/span>/)
+	assert.equal(byName.contract_pick_0_0.label, YARN)
+
+	// Desk escapes HTML in fabric_type and keeps item name when fabric_type is blank
+	const specialCtx = knittingContextWithAccessories()
+	specialCtx.rows[0].qty_rows = [
+		{ ...specialCtx.rows[0].qty_rows[0], fabric_type: 'Neck <Rib> & "Trim"' },
+		{ ...specialCtx.rows[0].qty_rows[1], key: "M1:0::plain", fabric_type: "", out_attrs: { Dia: "26 Dia" }, knit_dia: "26 Dia" },
+	]
+	const specialFields = getKnittingContractFields(hydrateFabricRows(specialCtx))
+	const specialByName = Object.fromEntries(specialFields.filter((f) => f.fieldname).map((f) => [f.fieldname, f]))
+	assert.equal(specialByName.contract_0_1_0.description, CLOTH)
+	assert.ok(specialByName.contract_0_1_1.description.includes("Neck &lt;Rib&gt; &amp; &quot;Trim&quot;"))
+	assert.ok(!specialByName.contract_0_1_1.description.includes("<Rib>"))
 
 	const values = {
 		contract_pick_0_0: 1,

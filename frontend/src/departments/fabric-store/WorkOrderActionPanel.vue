@@ -45,7 +45,7 @@
 								</template>
 								<template v-else>
 									<div v-for="item in list.items" :key="item.key" class="work-order-fabric-contract__item" :class="{ 'work-order-fabric-contract__item--with-secondary': Boolean(item.secondary_uom) }">
-										<span><strong>{{ fabricContractItemText(item).title }}</strong><small>{{ fabricContractItemText(item).subtitle }}</small></span>
+										<span><strong>{{ fabricContractItemText(item).title }}</strong><small :class="{ 'work-order-fabric-contract__fabric-type': Boolean(item.fabric_type) }">{{ fabricContractItemText(item).subtitle }}</small></span>
 										<div class="work-order-fabric-contract__inputs">
 											<InputNumber v-model="item.qty" :aria-label="`${list.title}: ${item.fabric_type ? `${item.fabric_type} ` : ''}${item.item} ${attributeText(item.attrs)}`" :min="0" :max-fraction-digits="3" fluid />
 											<small>{{ item.uom || 'Kg' }}</small>
@@ -457,6 +457,7 @@ watch(() => props.visible, (value, previous) => { if (value && !previous) initia
 .work-order-fabric-contract__item:not(.work-order-fabric-contract__item--with-secondary) .work-order-fabric-contract__inputs { grid-template-columns: 9rem auto; grid-column: 2 / span 2; }
 .work-order-fabric-contract__item > span, .work-order-fabric-contract__pick > span { display: grid; gap: 2px; min-width: 0; }
 .work-order-fabric-contract__item > span strong, .work-order-fabric-contract__pick > span strong { font-size: var(--erp-font-size-md); font-weight: 650; color: var(--erp-text); }
+.work-order-fabric-contract__item small.work-order-fabric-contract__fabric-type { color: var(--erp-text); font-size: var(--erp-font-size-table); font-weight: 600; }
 .work-order-fabric-contract__pick { display: flex; align-items: center; gap: var(--erp-space-2); min-width: 0; cursor: pointer; }
 .work-order-fabric-contract__item--off .work-order-fabric-contract__pick strong { color: var(--erp-text-muted); }
 .work-order-fabric-contract__empty { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }

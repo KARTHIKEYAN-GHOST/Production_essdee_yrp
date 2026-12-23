@@ -107,3 +107,31 @@ test("legacy actual-Dia source rows send the received Item to Calculate", () => 
 	const [payload] = buildFabricPayload({}, [hydrated]).rows
 	assert.deepEqual(payload.entries, [{ key: "M:0|Cloth-26-Greige", matrix_key: "M:0", out_attrs: { Dia: "26 Dia", Colour: "Red" }, qty: 25, source_item_variant: "Cloth-26-Greige" }])
 })
+
+test("knitting contract popup highlights fabric_type without cloth name, keeps fallback item name and yarn name", async () => {
+	const row = {
+		fabric_row: "FABRIC-1", kind: "knitting", cloth_item: "34s Combed Cloth", manual_io: true,
+		reference_routed: true, entries: [],
+		qty_rows: [
+			{
+				key: "r:1", output_item: "34s Combed Cloth", fabric_type: "Folding Fabric",
+				out_attrs: { Dia: "24 Dia", Colour: "Greige" }, prefill: 20,
+				knitting_inputs: [{ key: "y:1", item: "34s Combed Yarn", attrs: { Colour: "Greige" }, qty_per_output: 1, prefill: 20 }],
+			},
+			{
+				key: "r:2", output_item: "34s Combed Cloth", fabric_type: "",
+				out_attrs: { Dia: "26 Dia", Colour: "Greige" }, prefill: 30,
+				knitting_inputs: [{ key: "y:1", item: "34s Combed Yarn", attrs: { Colour: "Greige" }, qty_per_output: 1, prefill: 30 }],
+			},
+		],
+	}
+	const [hydrated] = hydrateFabricRows({ rows: [row] })
+	hydrated.manualEntry.manualDeliverables[0].selected = true
+	const html = await renderPanel(row, {}, hydrated)
+
+	assert.match(html, /<strong>Greige · 24 Dia<\/strong><small class="work-order-fabric-contract__fabric-type">Folding Fabric<\/small>/)
+	assert.doesNotMatch(html, /Folding Fabric · 34s Combed Cloth/)
+	assert.match(html, /aria-label="Fabric Receivables: Folding Fabric 34s Combed Cloth 24 Dia · Greige"/)
+	assert.match(html, /<strong>Greige · 26 Dia<\/strong><small(?: class="")?>34s Combed Cloth<\/small>/)
+	assert.match(html, /<strong>Greige<\/strong><small>34s Combed Yarn<\/small>/)
+})

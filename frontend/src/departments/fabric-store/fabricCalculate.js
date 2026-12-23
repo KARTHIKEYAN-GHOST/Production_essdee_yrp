@@ -239,12 +239,14 @@ function preselectSavedDeliverables(row) {
 	}
 }
 
-/** Contract row text: Colour then Dia as the title, Fabric Type & item as subtitle. */
+/** Contract row text: Colour then Dia as the title; Fabric Type alone when set, else item name. */
 export function fabricContractItemText(item) {
 	const { Colour: colour, ...rest } = item.attrs || {}
 	const values = [colour, ...Object.values(rest)].filter(Boolean)
-	const subtitle = [item.fabric_type, item.item].filter(Boolean).join(" · ")
-	return values.length ? { title: values.join(" · "), subtitle } : { title: item.item, subtitle: item.fabric_type || "" }
+	const fabricType = item.fabric_type || ""
+	return values.length
+		? { title: values.join(" · "), subtitle: fabricType || item.item || "" }
+		: { title: item.item, subtitle: fabricType }
 }
 
 export function fabricContractLists(row) {
