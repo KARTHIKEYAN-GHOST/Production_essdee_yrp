@@ -1109,6 +1109,10 @@ def on_doctype_update():
 	# prefix serves the list-view SELECT DISTINCT voucher_type; full index serves
 	# the (voucher_type, voucher_no) lookups used on submit/cancel flows
 	frappe.db.add_index("SD YRP Cut Bundle Movement Ledger", ["voucher_type", "voucher_no"])
+	# Every cancel and delete reads this Dynamic Link's distinct types, then looks up its documents.
+	frappe.db.add_index(
+		"SD YRP Cut Bundle Movement Ledger", ["collapsed_voucher_type", "collapsed_voucher_no"]
+	)
 
 
 CutBundleMovementLedger = SDYRPCutBundleMovementLedger
