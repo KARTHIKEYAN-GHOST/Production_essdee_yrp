@@ -50,7 +50,8 @@
    "fieldname": "item",
    "fieldtype": "Link",
    "label": "Item",
-   "options": "Item"
+   "options": "Item",
+   "search_index": 1
   },
   {
    "fieldname": "colour",
@@ -165,7 +166,8 @@
   {
    "fieldname": "cbm_key",
    "fieldtype": "Data",
-   "label": "CBM Key"
+   "label": "CBM Key",
+   "search_index": 1
   },
   {
    "fieldname": "quantity_after_transaction",
@@ -176,7 +178,8 @@
    "fieldname": "item_variant",
    "fieldtype": "Link",
    "label": "Item Variant",
-   "options": "Item"
+   "options": "Item",
+   "search_index": 1
   },
   {
    "default": "0",
@@ -218,7 +221,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-05 10:00:00.000000",
+ "modified": "2026-12-23 15:15:00.000000",
  "modified_by": "Administrator",
  "module": "Essdee YRP",
  "name": "SD YRP Cut Bundle Movement Ledger",
