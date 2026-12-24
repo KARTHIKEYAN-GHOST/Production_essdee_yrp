@@ -37,6 +37,7 @@ class RateBuildUp:
 		self.root_names = list(root_names)
 		self.pieces_per_box = flt(pieces_per_box)
 		self.reachable = self.get_reachable()
+		self.material_issue_only = self.get_material_issue_only()
 		self.parents = self.get_parents()
 
 	def get_reachable(self):
@@ -48,11 +49,30 @@ class RateBuildUp:
 				stack.extend(child["id"] for child in self.nodes[key]["children"])
 		return seen
 
+	def is_stock_entry_issue(self, issue_name):
+		return bool(issue_name and self.reader.sle(issue_name).get("voucher_type") == "YRP Stock Entry")
+
+	def get_material_issue_only(self):
+		"""Leaf receipts consumed exclusively through WO-close Stock Entry (Material Issue) links."""
+		uses = defaultdict(list)
+		for key in self.reachable:
+			for child in self.nodes[key]["children"]:
+				uses[child["id"]].append(child)
+		roots = set(self.root_names)
+		return {
+			node_id
+			for node_id, edges in uses.items()
+			if node_id not in roots
+			and self.nodes[node_id]["kind"] in ("purchase", "stock_entry")
+			and all(edge["link"] == "wo_close" and self.is_stock_entry_issue(edge["issue"]) for edge in edges)
+		}
+
 	def get_parents(self):
 		parents = defaultdict(set)
 		for key in self.reachable:
 			for child in self.nodes[key]["children"]:
-				parents[child["id"]].add((self.section_of(self.nodes[key]), child["link"] == "wo_close"))
+				is_leftover_close = child["link"] == "wo_close" and not self.is_stock_entry_issue(child["issue"])
+				parents[child["id"]].add((self.section_of(self.nodes[key]), is_leftover_close))
 		return parents
 
 	def build(self):
@@ -79,7 +99,7 @@ class RateBuildUp:
 		rows = {}
 		for key in sorted(self.reachable):
 			node = self.nodes[key]
-			if self.is_accessory_leaf(node):
+			if self.is_accessory_leaf(node) or key in self.material_issue_only:
 				continue
 			section = self.section_of(node)
 			row_key = (section, self.short(node["item"]), node["voucher_no"])
@@ -135,7 +155,20 @@ class RateBuildUp:
 		if edge["link"] == "wo_close":
 			row["wo_close"] += value
 			row["wo_issues"].add(edge["issue"])
-			add_line(row["wo_inputs"], self.line_key(child), self.line(child), qty, value)
+			if self.is_stock_entry_issue(edge["issue"]):
+				issue = self.reader.sle(edge["issue"])
+				uom = issue.get("uom") or child["uom"]
+				line = {
+					"kind": "material_issue",
+					"item": self.short(issue.item),
+					"voucher": issue.voucher_no,
+					"voucher_type": issue.voucher_type,
+					"stage": "Material Issue",
+					"uom": uom,
+				}
+				add_line(row["wo_inputs"], ("material_issue", issue.item, issue.voucher_no, uom), line, qty, value)
+			else:
+				add_line(row["wo_inputs"], self.line_key(child), self.line(child), qty, value)
 		elif self.is_accessory_leaf(child):
 			row["accessories"] += value
 			add_line(row["accessory_inputs"], self.line_key(child), self.line(child), qty, value)
