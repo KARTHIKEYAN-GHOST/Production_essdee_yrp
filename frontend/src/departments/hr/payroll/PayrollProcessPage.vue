@@ -55,8 +55,10 @@
 						:profiles="p.profiles.value"
 						:edited-names="p.editedNames.value"
 						:selected="selected"
-						:delete-count="canDeleteRows ? selectedRows.length : 0"
-						@delete="confirmDeleteRows"
+						:delete-count="deletableSelectedRows.length"
+						:can-delete-issue="canDeleteInIssues"
+						@delete="confirmDeleteRows()"
+						@delete-row="confirmDeleteSingleRow"
 						@edit="editRow"
 						@open="openEmployee"
 						@fix="fixRow"
@@ -119,7 +121,7 @@ import PayrollStepper from "./components/PayrollStepper.vue"
 import PayrollSubmitDialog from "./components/PayrollSubmitDialog.vue"
 import PayrollTable from "./components/PayrollTable.vue"
 import { approvePf, backToEdit, exportPayrollProcessExcel, openReview, processDeskUrl, refetchProcess, rejectPf, requestPfApproval, submitPayrollProcess } from "./payrollApi.js"
-import { BULK_LABELS, buildPayrollExportRows, bulkActionsFor, columnsFor, filterRows, formatMoney, getTotals, hasIssueType, issueInfo, keepShownSelection, reachableSteps, sortRows, statusTone, stepForStatus } from "./payrollRules.js"
+import { BULK_LABELS, buildPayrollExportRows, bulkActionsFor, canDeleteIssueRows, columnsFor, filterRows, formatMoney, getTotals, hasIssueType, issueInfo, keepShownSelection, reachableSteps, sortRows, statusTone, stepForStatus } from "./payrollRules.js"
 import { usePayrollProcess } from "./usePayrollProcess.js"
 import "./payroll.css"
 
@@ -172,7 +174,12 @@ const headerMenuItems = computed(() => [
 		command: () => confirmLeaveToReport(),
 	},
 ])
-const canDeleteRows = computed(() => activeStep.value === "wages" && status.value === "Draft" && tableEditable.value)
+const canDeleteInIssues = computed(() => canDeleteIssueRows(status.value, p.editContext.value))
+const deletableSelectedRows = computed(() => {
+	if (status.value === "Draft") return selectedRows.value
+	if (view.value === "issues" && canDeleteInIssues.value) return selectedRows.value.filter((row) => row.issueList.length)
+	return []
+})
 const totals = computed(() => getTotals(rows.value))
 const slipRows = computed(() => rows.value.filter((row) => !row.issueList.length))
 const slipNet = computed(() => slipRows.value.reduce((sum, row) => sum + Number(row.net_amount || 0), 0))
@@ -391,19 +398,27 @@ async function runConfirmation() {
 	await run?.()
 }
 
-function confirmDeleteRows() {
-	const names = selectedRows.value.map((row) => row.name)
-	const people = selectedRows.value.map((row) => row.employee_name || row.employee)
+function confirmDeleteRows(targets = deletableSelectedRows.value) {
+	if (!targets.length) return
+	const names = targets.map((row) => row.name)
+	const people = targets.map((row) => row.employee_name || row.employee)
 	askConfirmation({
 		title: `Delete ${names.length} employee${names.length === 1 ? "" : "s"}?`,
 		message: `${people.slice(0, 6).join(", ")}${people.length > 6 ? ` +${people.length - 6} more` : ""} will be removed from this payroll. No salary slip is made for them. Refetch from report brings them back.`,
 		label: "Delete", icon: "pi pi-trash", severity: "danger",
 		run: async () => {
 			if (!(await p.removeRows(names))) return
-			clearSelection()
+			const next = new Set(selected.value)
+			names.forEach((name) => next.delete(name))
+			selected.value = next
 			toast.add({ severity: "success", summary: `${names.length} employee${names.length === 1 ? "" : "s"} removed`, life: 4000 })
 		},
 	})
+}
+
+function confirmDeleteSingleRow(name) {
+	const row = rows.value.find((item) => item.name === name)
+	if (row) confirmDeleteRows([row])
 }
 
 function confirmRefetch() {

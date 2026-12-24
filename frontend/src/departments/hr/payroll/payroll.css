@@ -106,6 +106,8 @@ button.payroll-kpi:hover { border-color: var(--erp-border-strong); }
 .payroll-edit-button { display: inline-grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--erp-text-subtle); cursor: pointer; }
 .payroll-edit-button .pi { font-size: 18px; }
 .payroll-col-edit { width: 52px; text-align: center; }
+.payroll-table--fix .payroll-col-edit { width: auto; white-space: nowrap; }
+.payroll-fix-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .payroll-cell-input--bad, .payroll-cell-input--bad:focus { border-color: var(--erp-danger); background: var(--erp-danger-soft); box-shadow: 0 0 0 2px color-mix(in srgb, var(--erp-danger) 20%, transparent); }
 .payroll-label-short { display: none; }
 .payroll-issue-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 10px; font-size: var(--erp-font-size-min); }

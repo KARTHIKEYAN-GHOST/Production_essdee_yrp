@@ -219,6 +219,7 @@ const profileSections = computed(() => {
 		["Pay later balance", formatMoney(row.pay_later_balance), toNumber(row.pay_later_balance) ? "" : "dim"],
 		["UAN", value(profile.value.sd_uan, "sd_uan" in profile.value ? "No" : "—"), profile.value.sd_uan ? "" : "dim"],
 		["ESIC", value(profile.value.sd_esic, "sd_esic" in profile.value ? "No" : "—"), profile.value.sd_esic ? "" : "dim"],
+		["ESIC/UAN date", formatDisplayDate(profile.value.sd_esic_uan_date), profile.value.sd_esic_uan_date ? "" : "dim"],
 		["Minimum wages", profile.value.sd_minimum_wages ? `${formatMoney(profile.value.sd_minimum_wages)} / day` : "—", profile.value.sd_minimum_wages ? "" : "dim"],
 		["Shift rate", formatMoney(row.shift_rate)],
 		["Salary slip method", value(row.method, "Not set"), row.method ? "" : "bad"],

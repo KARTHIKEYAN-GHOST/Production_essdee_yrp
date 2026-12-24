@@ -2,6 +2,8 @@ import { listQueryFingerprint } from "../../../components/common/listScrollState
 
 export const PAGE_SIZE = 50
 export const MAX_PAGE_SIZE = 200
+export const BULK_CANCEL_BATCH_SIZE = 5
+export const BULK_DELETE_BATCH_SIZE = 20
 export const STATUS_TABS = ["All", "Draft", "PF Pending", "PF Approved", "Review", "Submitted", "Cancelled"]
 export const SORT_OPTIONS = [
 	{ label: "Last Updated", value: "modified" },
@@ -114,4 +116,111 @@ export function classifyBulkSelection(
 	const cancellableIds = canCancel ? selectedRows.filter(isSubmitted).map((row) => row.name) : []
 	const deletableIds = canDelete ? selectedRows.filter((row) => !isSubmitted(row)).map((row) => row.name) : []
 	return { selectedRows, cancellableIds, deletableIds }
+}
+
+export function chunkIds(ids = [], batchSize = BULK_DELETE_BATCH_SIZE) {
+	const size = Math.max(1, Math.floor(Number(batchSize) || 1))
+	const clean = [...new Set((ids || []).filter(Boolean))]
+	const chunks = []
+	for (let index = 0; index < clean.length; index += size) {
+		chunks.push(clean.slice(index, index + size))
+	}
+	return chunks
+}
+
+export async function runBulkProcessBatches({
+	action,
+	ids = [],
+	runBatch,
+	batchSize = action === "cancel" ? BULK_CANCEL_BATCH_SIZE : BULK_DELETE_BATCH_SIZE,
+}) {
+	const isCancel = action === "cancel"
+	const completedKey = isCancel ? "cancelled" : "deleted"
+	const chunks = chunkIds(ids, batchSize)
+	const completed = []
+	const skipped = []
+	let requestError = ""
+
+	for (let index = 0; index < chunks.length; index += 1) {
+		const chunk = chunks[index]
+		try {
+			const result = await runBatch(chunk)
+			const batchDone = Array.isArray(result?.[completedKey]) ? result[completedKey] : []
+			const batchSkipped = Array.isArray(result?.skipped) ? result.skipped : []
+			completed.push(...batchDone)
+			skipped.push(...batchSkipped)
+		} catch (error) {
+			const reason = String(error?.message || "").trim() || "Request failed"
+			if (!requestError) requestError = reason
+			for (const name of chunks.slice(index).flat()) {
+				skipped.push({ name, reason })
+			}
+			break
+		}
+	}
+
+	return {
+		action,
+		completed,
+		skipped,
+		hadRequestError: Boolean(requestError),
+		requestError,
+	}
+}
+
+export function selectionAfterBulkAction(rows = [], { completed = [], skipped = [] } = {}) {
+	if (!Array.isArray(skipped) || !skipped.length) return new Set()
+	const visible = new Set((rows || []).map((row) => row?.name).filter(Boolean))
+	const completedSet = new Set(completed || [])
+	const next = new Set()
+	for (const item of skipped) {
+		const name = item?.name
+		if (name && !completedSet.has(name) && visible.has(name)) next.add(name)
+	}
+	return next
+}
+
+function pluralProcess(count) {
+	return count === 1 ? "process" : "processes"
+}
+
+export function buildBulkActionToast(
+	action,
+	{ completed = [], skipped = [], hadRequestError = false, requestError = "" } = {},
+) {
+	const isCancel = action === "cancel"
+	const completedCount = completed.length
+	const detail = skipped.length
+		? skipped.slice(0, 3).map((item) => `${item.name}: ${item.reason}`).join(" · ")
+			+ (skipped.length > 3 ? ` +${skipped.length - 3} more` : "")
+		: ""
+	if (completedCount > 0 && !skipped.length) {
+		return {
+			severity: "success",
+			summary: `${isCancel ? "Cancelled" : "Deleted"} ${completedCount} payroll ${pluralProcess(completedCount)}`,
+			life: 4000,
+		}
+	}
+	if (completedCount > 0) {
+		return {
+			severity: "warn",
+			summary: `${isCancel ? "Cancelled" : "Deleted"} ${completedCount} · ${skipped.length} skipped`,
+			detail,
+			life: 6000,
+		}
+	}
+	if (hadRequestError) {
+		return {
+			severity: "error",
+			summary: `Unable to ${isCancel ? "cancel" : "delete"} payroll processes`,
+			detail: requestError || detail,
+			life: 6000,
+		}
+	}
+	return {
+		severity: "warn",
+		summary: `No payroll processes were ${isCancel ? "cancelled" : "deleted"}`,
+		detail,
+		life: 6000,
+	}
 }

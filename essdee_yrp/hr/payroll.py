@@ -75,6 +75,7 @@ LIST_SORT_FIELDS = frozenset(
 )
 LIST_SORT_DIRECTIONS = frozenset({"asc", "desc"})
 MAX_LIST_PAGE_LENGTH = 200
+MAX_BULK_PROCESSES = 20
 OVERLAP_FIELDS = ["name", "status", "docstatus", "branch", "employment_type", "from_date", "to_date"]
 PROFILE_FIELDS = frozenset(
 	{
@@ -91,6 +92,7 @@ PROFILE_FIELDS = frozenset(
 		"canteen",
 		"sd_uan",
 		"sd_esic",
+		"sd_esic_uan_date",
 		"sd_minimum_wages",
 		"sd_shift_rate",
 		"salary_mode",
@@ -235,7 +237,7 @@ def get_weekly_report(filters):
 @frappe.whitelist()
 def find_existing_process(company, from_date, to_date, branch=None, employment_type=None, employees=None):
 	"""Mirrors the HR validate_duplicate: an open or submitted process sharing a day, same unit and employment type (empty = all).
-	When `employees` is provided, checks overlap at the employee level."""
+	When `employees` is provided, checks overlap at the employee level across all overlapping processes of the company."""
 	filters = [
 		["company", "=", company],
 		["from_date", "<=", to_date],
@@ -244,26 +246,29 @@ def find_existing_process(company, from_date, to_date, branch=None, employment_t
 	]
 	site = connect_as_user()
 	rows = site.get_list(PAYROLL_DOCTYPE, OVERLAP_FIELDS, filters, limit=0)
-	matching = [
-		row
-		for row in rows
-		if (not branch or not row.get("branch") or row["branch"] == branch)
-		and (
-			not employment_type
-			or not row.get("employment_type")
-			or row["employment_type"] == employment_type
-		)
-	]
-	if not matching:
+	if not rows:
 		return None
 	parsed = frappe.parse_json(employees) if employees else []
 	requested = list(dict.fromkeys(emp for emp in (parsed or []) if emp))
 	if not requested:
-		return matching[0]
+		matching = [
+			row
+			for row in rows
+			if (not branch or not row.get("branch") or row["branch"] == branch)
+			and (
+				not employment_type
+				or not row.get("employment_type")
+				or row["employment_type"] == employment_type
+			)
+		]
+		return matching[0] if matching else None
 	covered = {}
-	for proc in matching:
+	for proc in rows:
 		doc = site.get_doc(PAYROLL_DOCTYPE, proc["name"]) or {}
+		is_submitted = cint(proc.get("docstatus")) == 1
 		for row in doc.get("employees") or []:
+			if is_submitted and not row.get("salary_slip"):
+				continue
 			emp = row.get("employee")
 			if emp:
 				covered.setdefault(emp, proc)
@@ -272,7 +277,7 @@ def find_existing_process(company, from_date, to_date, branch=None, employment_t
 		return None
 	remaining_count = len(requested) - len(covered_ids)
 	covering_names = {covered[emp]["name"] for emp in covered_ids}
-	covering_processes = [proc for proc in matching if proc["name"] in covering_names]
+	covering_processes = [proc for proc in rows if proc["name"] in covering_names]
 	return {
 		**covering_processes[0],
 		"all_covered": remaining_count == 0,
@@ -409,6 +414,8 @@ def _parse_process_names(names):
 	)
 	if not cleaned:
 		frappe.throw(_("Select at least one Payroll Process."))
+	if len(cleaned) > MAX_BULK_PROCESSES:
+		frappe.throw(_("Select at most {0} Payroll Processes at a time.").format(MAX_BULK_PROCESSES))
 	return cleaned
 
 
@@ -437,8 +444,15 @@ def delete_processes(names):
 		elif cint(by_name[name].get("docstatus")) == 1 or by_name[name].get("status") == "Submitted":
 			skipped.append({"name": name, "reason": "Submitted process cannot be deleted"})
 		else:
-			site.delete_doc(PAYROLL_DOCTYPE, name)
-			deleted.append(name)
+			msg_count = len(getattr(frappe.local, "message_log", None) or [])
+			try:
+				site.delete_doc(PAYROLL_DOCTYPE, name)
+			except Exception as exc:
+				if getattr(frappe.local, "message_log", None) is not None:
+					del frappe.local.message_log[msg_count:]
+				skipped.append({"name": name, "reason": str(exc).strip() or _("Failed")})
+			else:
+				deleted.append(name)
 	return {"deleted": deleted, "skipped": skipped}
 
 
@@ -467,13 +481,20 @@ def cancel_processes(names):
 		elif cint(by_name[name].get("docstatus")) != 1 and by_name[name].get("status") != "Submitted":
 			skipped.append({"name": name, "reason": "Only Submitted processes can be cancelled"})
 		else:
-			site.call(
-				"frappe.client.cancel",
-				doctype=PAYROLL_DOCTYPE,
-				name=name,
-				timeout=LONG_TIMEOUT_SECONDS,
-			)
-			cancelled.append(name)
+			msg_count = len(getattr(frappe.local, "message_log", None) or [])
+			try:
+				site.call(
+					"frappe.client.cancel",
+					doctype=PAYROLL_DOCTYPE,
+					name=name,
+					timeout=LONG_TIMEOUT_SECONDS,
+				)
+			except Exception as exc:
+				if getattr(frappe.local, "message_log", None) is not None:
+					del frappe.local.message_log[msg_count:]
+				skipped.append({"name": name, "reason": str(exc).strip() or _("Failed")})
+			else:
+				cancelled.append(name)
 	return {"cancelled": cancelled, "skipped": skipped}
 
 

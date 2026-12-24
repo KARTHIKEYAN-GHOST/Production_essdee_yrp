@@ -152,16 +152,17 @@ export function hasViaCash(row) {
 }
 
 const isHostel = (row) => Boolean(Number(row.hostel))
+const isCanteen = (row) => Boolean(Number(row.canteen))
 
 const CHIP_TESTS = {
 	all: () => true,
 	shift: (row) => toNumber(row.shift_count) > 0 && toNumber(row.shift_rate) > 0,
 	piece: (row) => toNumber(row.piece_amount) > 0,
 	issues: (row) => row.issueList.length > 0,
-	canteen: (row) => Boolean(Number(row.canteen)),
+	canteen: isCanteen,
 	hostel: isHostel,
-	migrant: (row) => isHostel(row) && isMigrant(row),
-	nonmigrant: (row) => isHostel(row) && !isMigrant(row),
+	migrant: (row) => isCanteen(row) && isMigrant(row),
+	nonmigrant: (row) => isCanteen(row) && !isMigrant(row),
 	edited: (row, context) => Boolean(context.editedNames?.has(row.name)),
 	pf: (row) => toNumber(row.pf) > 0,
 	nopf: (row) => toNumber(row.pf) === 0,
@@ -172,7 +173,7 @@ const CHIP_TESTS = {
 	cash: (row) => row.salary_mode !== "Bank",
 }
 const CHIP_LABELS = {
-	all: "All", issues: "Issues", shift: "Shift", piece: "Piece", canteen: "Canteen", hostel: "Hostel", migrant: "Migrant + Hostel", nonmigrant: "Non-migrant + Hostel", edited: "Edited here",
+	all: "All", issues: "Issues", shift: "Shift", piece: "Piece", canteen: "Canteen", hostel: "Hostel", migrant: "Migrant + Canteen", nonmigrant: "Non-migrant + Canteen", edited: "Edited here",
 	pf: "With PF", nopf: "No PF", viaCash: "Via cash", otherAmount: "Other deduction", advanceBalance: "Has advance balance", bank: "Bank", cash: "Cash",
 }
 const STEP_CHIPS = {
@@ -186,11 +187,11 @@ export function matchesChip(key, row, context = {}) {
 	return (CHIP_TESTS[key] || CHIP_TESTS.all)(row, context)
 }
 
-/** Chips for a step with counts; the migrant + hostel chips hide when no row has Hostel ticked. */
+/** Chips for a step with counts; the migrant + canteen chips hide when no row has Canteen ticked. */
 export function chipsFor(step, rows, context = {}) {
-	const anyHostel = rows.some(isHostel)
+	const anyCanteen = rows.some(isCanteen)
 	return (STEP_CHIPS[step] || STEP_CHIPS.wages)
-		.filter((key) => !MIGRANT_CHIPS.has(key) || anyHostel)
+		.filter((key) => !MIGRANT_CHIPS.has(key) || anyCanteen)
 		.map((key) => ({ key, label: CHIP_LABELS[key], tone: key === "issues" ? "danger" : "", count: rows.filter((row) => matchesChip(key, row, context)).length }))
 }
 
@@ -253,6 +254,11 @@ export function applyBulk(rows, action, amount, { status, isApprover = false } =
 
 /** Deductions bulk actions follow the active filter, like Canteen in Wages. */
 const DEDUCTION_VIEW_ACTIONS = { advanceBalance: ["advance", "advanceFull"], viaCash: ["viaCash"], otherAmount: ["other"] }
+
+/** Issue rows can be removed in Draft, in PF Pending by an HR Manager, and in PF Approved. */
+export function canDeleteIssueRows(status, { isApprover = false } = {}) {
+	return status === "Draft" || status === "PF Approved" || (status === "PF Pending" && Boolean(isApprover))
+}
 
 /** Issue-type views offer the matching bulk fix, or say why it is not available here. */
 function issueBulkActions(step, issueType, status, isApprover) {

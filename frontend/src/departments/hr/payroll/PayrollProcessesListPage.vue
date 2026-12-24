@@ -448,11 +448,14 @@ import {
 	PAGE_SIZE,
 	SORT_OPTIONS,
 	STATUS_TABS,
+	buildBulkActionToast,
 	buildListQuery,
 	classifyBulkSelection,
 	listFingerprint,
 	mergeAppendedRows,
 	payrollStatusTone,
+	runBulkProcessBatches,
+	selectionAfterBulkAction,
 } from "./payrollList.js"
 import { formatMoney } from "./payrollRules.js"
 
@@ -837,48 +840,15 @@ async function executeBulkAction() {
 	const isCancel = action === "cancel"
 	bulkBusy.value = true
 	try {
-		const result = isCancel
-			? await cancelPayrollProcesses(ids)
-			: await deletePayrollProcesses(ids)
-		const completed = Array.isArray(isCancel ? result?.cancelled : result?.deleted)
-			? (isCancel ? result.cancelled : result.deleted).length
-			: 0
-		const skipped = Array.isArray(result?.skipped) ? result.skipped : []
-		const detail = skipped.length
-			? skipped.slice(0, 3).map((item) => `${item.name}: ${item.reason}`).join(" · ")
-				+ (skipped.length > 3 ? ` +${skipped.length - 3} more` : "")
-			: ""
-		if (completed > 0 && !skipped.length) {
-			toast.add({
-				severity: "success",
-				summary: `${isCancel ? "Cancelled" : "Deleted"} ${completed} payroll ${pluralProcess(completed)}`,
-				life: 4000,
-			})
-		} else if (completed > 0) {
-			toast.add({
-				severity: "warn",
-				summary: `${isCancel ? "Cancelled" : "Deleted"} ${completed} · ${skipped.length} skipped`,
-				detail,
-				life: 6000,
-			})
-		} else {
-			toast.add({
-				severity: "warn",
-				summary: `No payroll processes were ${isCancel ? "cancelled" : "deleted"}`,
-				detail,
-				life: 6000,
-			})
-		}
-		confirmVisible.value = false
-		clearSelection()
-		await loadInitial({ silent: rows.value.length > 0 })
-	} catch (reason) {
-		toast.add({
-			severity: "error",
-			summary: `Unable to ${isCancel ? "cancel" : "delete"} payroll processes`,
-			detail: reason?.message || "",
-			life: 6000,
+		const outcome = await runBulkProcessBatches({
+			action,
+			ids,
+			runBatch: isCancel ? cancelPayrollProcesses : deletePayrollProcesses,
 		})
+		confirmVisible.value = false
+		await loadInitial({ silent: rows.value.length > 0 })
+		selectedNames.value = selectionAfterBulkAction(rows.value, outcome)
+		toast.add(buildBulkActionToast(action, outcome))
 	} finally {
 		bulkBusy.value = false
 	}

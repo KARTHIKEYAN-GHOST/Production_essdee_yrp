@@ -62,6 +62,7 @@
 								:disabled="!isEditable(item) || Boolean(lockReason(row, item))"
 								:title="lockReason(row, item)"
 								:aria-label="`${item.label} for ${row.employee_name}`"
+								@pointerdown="onCellPointerdown($event.target)"
 								@input="onInput(row, item, $event.target)"
 								@change="commitCell(row, item, $event.target)"
 								@blur="commitCell(row, item, $event.target)"
@@ -79,7 +80,10 @@
 							<span v-else class="payroll-muted">—</span>
 						</td>
 						<td class="payroll-col-edit">
-							<Button v-if="layout.issueText" :label="issueFields(shownIssues(row)[0]).length ? 'Fix' : 'View'" size="small" severity="secondary" outlined class="payroll-fix-button" @click="emit('fix', row.name, shownIssues(row)[0])" />
+							<div v-if="layout.issueText" class="payroll-fix-actions">
+								<Button :label="issueFields(shownIssues(row)[0]).length ? 'Fix' : 'View'" size="small" severity="secondary" outlined class="payroll-fix-button" @click="emit('fix', row.name, shownIssues(row)[0])" />
+								<Button v-if="canDeleteIssue" icon="pi pi-trash" size="small" severity="danger" outlined class="payroll-delete-row-button" title="Delete from payroll" :aria-label="`Delete ${row.employee_name || row.employee}`" @click="emit('delete-row', row.name)" />
+							</div>
 							<button v-else type="button" class="payroll-edit-button" title="Edit" :aria-label="`Edit ${row.employee_name}`" @click="emit('open', row.name)"><i class="pi pi-pencil" aria-hidden="true" /></button>
 						</td>
 					</tr>
@@ -103,6 +107,7 @@ import InputText from "primevue/inputtext"
 import Select from "primevue/select"
 import { computed, ref, watch } from "vue"
 
+import { isCaretAtEdge } from "../../../../components/common/childGrid/entryTable.js"
 import { canEdit, chipsFor, columnsFor, columnValue, departmentOptions, fieldError, formatMoney, hasViaCash, isMigrant, issueFields, issueGroups, issueInfo, nextSortState, pfLockReason, toNumber, toPaise } from "../payrollRules.js"
 
 const props = defineProps({
@@ -120,18 +125,22 @@ const props = defineProps({
 	search: { type: String, default: "" },
 	department: { type: String, default: "" },
 	employmentType: { type: String, default: "" },
-	/** Ticked rows that can be removed now (Draft only); 0 hides the Delete button. */
+	/** Ticked rows that can be removed now; 0 hides the Delete button. */
 	deleteCount: { type: Number, default: 0 },
+	/** Whether issue rows in the Issues view can be deleted directly. */
+	canDeleteIssue: { type: Boolean, default: false },
 	view: { type: String, default: "all" },
 	issueType: { type: String, default: "" },
 	sortField: { type: String, default: "" },
 	sortOrder: { type: Number, default: 0 },
 })
-const emit = defineEmits(["update:search", "update:department", "update:employmentType", "update:view", "update:issueType", "update:sortField", "update:sortOrder", "edit", "open", "fix", "invalid", "toggle", "toggle-all", "delete"])
+const emit = defineEmits(["update:search", "update:department", "update:employmentType", "update:view", "update:issueType", "update:sortField", "update:sortOrder", "edit", "open", "fix", "invalid", "toggle", "toggle-all", "delete", "delete-row"])
 const searchField = ref(null)
 const tableWrap = ref(null)
 // In-flight typed strings keyed by `rowName:field`, so background saves/re-renders never overwrite an active cell.
 const drafts = ref(new Map())
+const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"])
+const keyboardFocused = new WeakSet()
 watch(() => [props.step, props.status], () => { if (drafts.value.size) drafts.value = new Map() })
 
 const layout = computed(() => columnsFor(props.step, props.view, { rows: props.allRows }))
@@ -199,7 +208,18 @@ function cellValue(row, item) {
 	return drafts.value.has(key) ? drafts.value.get(key) : row[item.key]
 }
 
+function onCellPointerdown(input) {
+	if (input) keyboardFocused.delete(input)
+}
+
+function focusCell(target) {
+	target.focus()
+	target.select()
+	keyboardFocused.add(target)
+}
+
 function onInput(row, item, input) {
+	if (input) keyboardFocused.delete(input)
 	const next = new Map(drafts.value)
 	next.set(cellKey(row, item), input.value)
 	drafts.value = next
@@ -244,6 +264,7 @@ function columnInputs(event, item) {
 
 /** Handles Enter, Shift+Enter, and arrow-key navigation across editable cells. */
 function onCellKeydown(event, row, item) {
+	if (!ARROW_KEYS.has(event.key) && event.target) keyboardFocused.delete(event.target)
 	if (event.isComposing) return
 	if (event.key === "Enter") {
 		if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -259,6 +280,8 @@ function onCellKeydown(event, row, item) {
 	}
 	if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+		const canLeave = keyboardFocused.has(event.target) || isCaretAtEdge(event.target, event.key)
+		if (!canLeave) return
 		moveHorizontal(event, row, item, event.key === "ArrowRight" ? 1 : -1)
 	}
 }
@@ -273,8 +296,7 @@ function moveDown(event, row, item, direction) {
 		event.target.blur()
 		return
 	}
-	target.focus()
-	target.select()
+	focusCell(target)
 }
 
 /** ArrowDown/ArrowUp commits the cell and moves to the same column on the adjacent enabled row. */
@@ -284,8 +306,7 @@ function moveVertical(event, row, item, direction) {
 	const index = inputs.indexOf(event.target)
 	const target = index >= 0 ? inputs[index + direction] : null
 	if (!target) return
-	target.focus()
-	target.select()
+	focusCell(target)
 }
 
 /** ArrowRight/ArrowLeft commits the cell and moves to the adjacent enabled editable cell on the same row. */
@@ -296,8 +317,7 @@ function moveHorizontal(event, row, item, direction) {
 	const target = index >= 0 ? inputs[index + direction] : null
 	if (!target) return
 	event.preventDefault()
-	target.focus()
-	target.select()
+	focusCell(target)
 }
 
 function modeLabel(row) {

@@ -1,14 +1,20 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+	BULK_CANCEL_BATCH_SIZE,
+	BULK_DELETE_BATCH_SIZE,
 	PAGE_SIZE,
 	SORT_OPTIONS,
 	STATUS_TABS,
+	buildBulkActionToast,
 	buildListQuery,
+	chunkIds,
 	classifyBulkSelection,
 	listFingerprint,
 	mergeAppendedRows,
 	payrollStatusTone,
+	runBulkProcessBatches,
+	selectionAfterBulkAction,
 } from "../src/departments/hr/payroll/payrollList.js"
 
 test("payrollList exports standard page size, status tabs and sort options", () => {
@@ -141,4 +147,136 @@ test("PayrollProcessesListPage quick filters include only Branch (Unit), not Emp
 	assert.doesNotMatch(source, /payroll-filter-employment-type/)
 	assert.doesNotMatch(source, /payroll-filter-period/)
 	assert.doesNotMatch(source, /DateRangeFilter/)
+})
+
+test("runBulkProcessBatches splits cancel and delete into sequential batches and aggregates results", async () => {
+	assert.equal(BULK_CANCEL_BATCH_SIZE, 5)
+	assert.equal(BULK_DELETE_BATCH_SIZE, 20)
+	assert.deepEqual(chunkIds(["P1", "P2", "P1", "", "P3", "P4", "P5"], 2), [
+		["P1", "P2"],
+		["P3", "P4"],
+		["P5"],
+	])
+
+	const ids = Array.from({ length: 12 }, (_, index) => `SD-PP-${index + 1}`)
+	const calls = []
+	const outcome = await runBulkProcessBatches({
+		action: "cancel",
+		ids,
+		runBatch: async (chunk) => {
+			calls.push(chunk)
+			if (calls.length === 2) {
+				return {
+					cancelled: chunk.slice(0, 4),
+					skipped: [{ name: chunk[4], reason: "Linked with payment" }],
+				}
+			}
+			return { cancelled: chunk, skipped: [] }
+		},
+	})
+	assert.deepEqual(calls.map((chunk) => chunk.length), [5, 5, 2])
+	assert.equal(outcome.completed.length, 11)
+	assert.deepEqual(outcome.skipped, [{ name: "SD-PP-10", reason: "Linked with payment" }])
+	assert.equal(outcome.hadRequestError, false)
+})
+
+test("runBulkProcessBatches catches mid-way batch errors and marks remaining IDs as skipped", async () => {
+	const ids = Array.from({ length: 12 }, (_, index) => `SD-PP-${index + 1}`)
+	const calls = []
+	const partial = await runBulkProcessBatches({
+		action: "cancel",
+		ids,
+		runBatch: async (chunk) => {
+			calls.push(chunk)
+			if (calls.length === 2) throw new Error("HR connection timed out")
+			return { cancelled: chunk, skipped: [] }
+		},
+	})
+	assert.equal(calls.length, 2, "stops issuing further batches after a request failure")
+	assert.deepEqual(partial.completed, ["SD-PP-1", "SD-PP-2", "SD-PP-3", "SD-PP-4", "SD-PP-5"])
+	assert.equal(partial.hadRequestError, true)
+	assert.equal(partial.requestError, "HR connection timed out")
+	assert.deepEqual(
+		partial.skipped,
+		ids.slice(5).map((name) => ({ name, reason: "HR connection timed out" })),
+	)
+
+	const totalFailure = await runBulkProcessBatches({
+		action: "delete",
+		ids: ["SD-PP-1", "SD-PP-2"],
+		runBatch: async () => {
+			throw new Error("Network failure")
+		},
+	})
+	assert.deepEqual(totalFailure.completed, [])
+	assert.equal(totalFailure.hadRequestError, true)
+	assert.deepEqual(totalFailure.skipped, [
+		{ name: "SD-PP-1", reason: "Network failure" },
+		{ name: "SD-PP-2", reason: "Network failure" },
+	])
+})
+
+test("selectionAfterBulkAction keeps only skipped rows still visible and never keeps completed rows", () => {
+	const rows = [
+		{ name: "SD-PP-1", status: "Cancelled" },
+		{ name: "SD-PP-2", status: "Submitted" },
+		{ name: "SD-PP-3", status: "Submitted" },
+	]
+	assert.equal(
+		selectionAfterBulkAction(rows, { completed: ["SD-PP-1"], skipped: [] }).size,
+		0,
+		"clears selection when nothing was skipped",
+	)
+	assert.deepEqual(
+		[
+			...selectionAfterBulkAction(rows, {
+				completed: ["SD-PP-1"],
+				skipped: [
+					{ name: "SD-PP-1", reason: "duplicate" },
+					{ name: "SD-PP-2", reason: "Timed out" },
+					{ name: "SD-PP-404", reason: "Not found" },
+				],
+			}),
+		],
+		["SD-PP-2"],
+	)
+})
+
+test("buildBulkActionToast produces success, partial warn, all-skipped warn, and request-error toasts", () => {
+	assert.deepEqual(
+		buildBulkActionToast("cancel", { completed: ["SD-PP-1", "SD-PP-2"], skipped: [] }),
+		{ severity: "success", summary: "Cancelled 2 payroll processes", life: 4000 },
+	)
+	const partialToast = buildBulkActionToast("delete", {
+		completed: ["SD-PP-1"],
+		skipped: [
+			{ name: "SD-PP-2", reason: "Submitted process cannot be deleted" },
+			{ name: "SD-PP-3", reason: "Not found" },
+			{ name: "SD-PP-4", reason: "Linked" },
+			{ name: "SD-PP-5", reason: "Timed out" },
+		],
+		hadRequestError: true,
+		requestError: "Timed out",
+	})
+	assert.equal(partialToast.severity, "warn")
+	assert.equal(partialToast.summary, "Deleted 1 · 4 skipped")
+	assert.match(partialToast.detail, /\+1 more$/)
+
+	const allSkippedToast = buildBulkActionToast("delete", {
+		completed: [],
+		skipped: [{ name: "SD-PP-2", reason: "Submitted process cannot be deleted" }],
+		hadRequestError: false,
+	})
+	assert.equal(allSkippedToast.severity, "warn")
+	assert.equal(allSkippedToast.summary, "No payroll processes were deleted")
+
+	const errorToast = buildBulkActionToast("cancel", {
+		completed: [],
+		skipped: [{ name: "SD-PP-2", reason: "HR connection timed out" }],
+		hadRequestError: true,
+		requestError: "HR connection timed out",
+	})
+	assert.equal(errorToast.severity, "error")
+	assert.equal(errorToast.summary, "Unable to cancel payroll processes")
+	assert.equal(errorToast.detail, "HR connection timed out")
 })

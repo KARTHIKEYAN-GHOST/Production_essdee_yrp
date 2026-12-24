@@ -5,6 +5,7 @@ import { Vue, findNodes, loadComponent, mountComponent } from "../../scripts/hel
 
 const componentPath = (name) => fileURLToPath(new URL(`../src/departments/hr/payroll/components/${name}`, import.meta.url))
 const rules = await import("../src/departments/hr/payroll/payrollRules.js")
+const entryTable = await import("../src/components/common/childGrid/entryTable.js")
 const stub = (tag) => (props, { slots }) => Vue.h(tag, props, slots?.default?.())
 const textOf = (node) => (node == null ? "" : [node.text, ...(node.children || []).map(textOf)].join(" "))
 const hasClass = (name) => (node) => String(node.props?.class || "").split(/\s+/).includes(name) || (typeof node.props?.class === "object" && node.props.class?.[name])
@@ -69,13 +70,17 @@ test("employee dialog shows why a save failed in its own footer", () => {
 	assert.match(text, /Not saved: Document has been modified/)
 })
 
-function mountTable(props) {
-	const component = loadComponent(componentPath("PayrollTable.vue"), {
+function loadPayrollTable() {
+	return loadComponent(componentPath("PayrollTable.vue"), {
 		"primevue/button": stub("button"), "primevue/select": stub("select"), "primevue/inputtext": stub("input"), "primevue/checkbox": stub("input"),
 		"primevue/iconfield": stub("span"), "primevue/inputicon": stub("span"), "primevue/multiselect": stub("select"),
 		"../payrollRules.js": rules,
+		"../../../../components/common/childGrid/entryTable.js": entryTable,
 	})
-	return mountComponent(component, props)
+}
+
+function mountTable(props) {
+	return mountComponent(loadPayrollTable(), props)
 }
 
 const tableRow = (extra = {}) => ({ name: "r1", employee: "E1", employee_name: "Arun", department: "Sewing", issueList: [], localFields: [],
@@ -104,11 +109,7 @@ test("a negative typed into a cell already at 0 is reset to 0 in the cell", () =
 test("in-flight typed value survives a re-render and commits once when exiting the field", async () => {
 	const rows = [tableRow({ shift_rate: 350, pf: 0, esi: 0 })]
 	const edits = []
-	const component = loadComponent(componentPath("PayrollTable.vue"), {
-		"primevue/button": stub("button"), "primevue/select": stub("select"), "primevue/inputtext": stub("input"), "primevue/checkbox": stub("input"),
-		"primevue/iconfield": stub("span"), "primevue/inputicon": stub("span"), "primevue/multiselect": stub("select"),
-		"../payrollRules.js": rules,
-	})
+	const component = loadPayrollTable()
 	const state = Vue.reactive({ rows, poolRows: rows, allRows: rows, profiles: new Map([["E1", { name: "E1", sd_uan: "1", sd_esic: "2" }]]) })
 	const wrapper = Vue.defineComponent({
 		setup() {
@@ -300,49 +301,123 @@ test("ArrowDown and ArrowUp prevent default, commit the entered value, and focus
 	assert.equal(canteenInputs[2].selected, 1)
 })
 
-test("ArrowRight and ArrowLeft commit the entered value and jump across enabled editable cells on the same row, skipping disabled cells", () => {
+test("typing a number in an editable cell keeps ArrowLeft and ArrowRight inside the input without committing or jumping", () => {
 	const rows = [
-		tableRow({ name: "r1", employee: "E1", employee_name: "Arun", canteen: 1, canteen_amount: 100, advance_balance: 500, advance: 0, employee_via_cash: 0, via_cash: 0, other_deductions: 0 }),
+		tableRow({ name: "r1", employee: "E1", employee_name: "Arun", canteen: 1, canteen_amount: 100, advance_balance: 2000, advance: 0, employee_via_cash: 0, via_cash: 0, other_deductions: 0 }),
 	]
 	const edits = []
 	const root = mountTable({ step: "deductions", rows, poolRows: rows, allRows: rows, status: "PF Approved", editable: true, onEdit: (...args) => edits.push(args) })
 	const { allInputs } = wireTableDom(root)
-
 	const byKey = Object.fromEntries(allInputs.filter((input) => input.props?.["data-key"]).map((input) => [input.props["data-key"], input]))
-	assert.ok(!byKey.canteen_amount.props.disabled)
-	assert.ok(!byKey.advance.props.disabled)
-	assert.ok(byKey.via_cash.props.disabled, "via_cash is disabled when employee_via_cash is 0")
-	assert.ok(!byKey.other_deductions.props.disabled)
 
-	// ArrowRight from advance commits advance and jumps over disabled via_cash to other_deductions
-	byKey.advance.value = "250"
+	// Typing "1500" via onInput into a number cell (selectionStart is null/undefined): ArrowLeft/ArrowRight stay inside
+	byKey.advance.value = "1500"
 	byKey.advance.props.onInput({ target: byKey.advance })
-	const right = keyEvent("ArrowRight", byKey.advance)
-	byKey.advance.props.onKeydown(right)
-	assert.equal(right.prevented, true)
+	for (const key of ["ArrowLeft", "ArrowRight"]) {
+		const evt = keyEvent(key, byKey.advance)
+		byKey.advance.props.onKeydown(evt)
+		assert.equal(evt.prevented, false, `${key} does not preventDefault while editing`)
+		assert.equal(edits.length, 0, `${key} does not commit prematurely`)
+		assert.equal(byKey.canteen_amount.focused, 0)
+		assert.equal(byKey.other_deductions.focused, 0)
+	}
+
+	// Even when a cell was reached via keyboard focus+select, typing or pointerdown clears keyboardFocused so arrows edit inside
+	byKey.canteen_amount.value = ""
+	const enterAdvance = keyEvent("ArrowRight", byKey.canteen_amount)
+	byKey.canteen_amount.props.onKeydown(enterAdvance)
+	assert.equal(byKey.advance.focused, 1, "reached advance via keyboard")
+
+	byKey.advance.props.onKeydown(keyEvent("1", byKey.advance))
+	byKey.advance.value = "1500"
+	byKey.advance.props.onInput({ target: byKey.advance })
+	const afterTypeLeft = keyEvent("ArrowLeft", byKey.advance)
+	byKey.advance.props.onKeydown(afterTypeLeft)
+	assert.equal(afterTypeLeft.prevented, false)
+	assert.equal(byKey.canteen_amount.focused, 0)
+
+	// Pointerdown on a keyboard-focused cell also clears keyboardFocused
+	byKey.canteen_amount.value = ""
+	byKey.canteen_amount.props.onKeydown(keyEvent("ArrowRight", byKey.canteen_amount))
+	assert.equal(byKey.advance.focused, 2)
+	byKey.advance.props.onPointerdown({ target: byKey.advance })
+	const afterClickRight = keyEvent("ArrowRight", byKey.advance)
+	byKey.advance.props.onKeydown(afterClickRight)
+	assert.equal(afterClickRight.prevented, false)
+	assert.equal(byKey.other_deductions.focused, 0)
+})
+
+test("ArrowRight and ArrowLeft commit and jump across enabled editable cells when keyboard-selected, all-selected, at boundary, or empty", () => {
+	const rows = [
+		tableRow({ name: "r1", employee: "E1", employee_name: "Arun", canteen: 1, canteen_amount: 100, advance_balance: 500, advance: 200, employee_via_cash: 0, via_cash: 0, other_deductions: 50 }),
+		tableRow({ name: "r2", employee: "E2", employee_name: "Bala", canteen: 1, canteen_amount: 80, advance_balance: 500, advance: 0, employee_via_cash: 0, via_cash: 0, other_deductions: 0 }),
+	]
+	const edits = []
+	const root = mountTable({ step: "deductions", rows, poolRows: rows, allRows: rows, status: "PF Approved", editable: true, onEdit: (...args) => edits.push(args) })
+	const { trs } = wireTableDom(root)
+	const rowByKey = (tr) => Object.fromEntries(findNodes(tr, (node) => node.type === "input" && node.props?.["data-key"]).map((input) => [input.props["data-key"], input]))
+	const r1 = rowByKey(trs[0])
+	const r2 = rowByKey(trs[1])
+
+	assert.ok(!r1.canteen_amount.props.disabled)
+	assert.ok(!r1.advance.props.disabled)
+	assert.ok(r1.via_cash.props.disabled, "via_cash is disabled when employee_via_cash is 0")
+	assert.ok(!r1.other_deductions.props.disabled)
+
+	// 1. All text selected (selectionStart === 0 && selectionEnd === length): commits and jumps over disabled via_cash
+	r1.advance.value = "250"
+	r1.advance.props.onInput({ target: r1.advance })
+	r1.advance.selectionStart = 0
+	r1.advance.selectionEnd = 3
+	const rightAllSelected = keyEvent("ArrowRight", r1.advance)
+	r1.advance.props.onKeydown(rightAllSelected)
+	assert.equal(rightAllSelected.prevented, true)
 	assert.deepEqual(edits.at(-1), ["r1", { advance: 250 }])
-	assert.equal(byKey.via_cash.focused, 0)
-	assert.equal(byKey.other_deductions.focused, 1)
-	assert.equal(byKey.other_deductions.selected, 1)
+	assert.equal(r1.via_cash.focused, 0)
+	assert.equal(r1.other_deductions.focused, 1)
+	assert.equal(r1.other_deductions.selected, 1)
 
-	// ArrowLeft from other_deductions commits other_deductions and jumps back over disabled via_cash to advance
-	byKey.other_deductions.value = "75"
-	byKey.other_deductions.props.onInput({ target: byKey.other_deductions })
-	const left = keyEvent("ArrowLeft", byKey.other_deductions)
-	byKey.other_deductions.props.onKeydown(left)
-	assert.equal(left.prevented, true)
+	// 2. Keyboard-focused cell (r1.other_deductions was just focused+selected by ArrowRight, even with selectionStart = null): jumps back over disabled via_cash
+	r1.other_deductions.selectionStart = null
+	r1.other_deductions.selectionEnd = null
+	const leftKeyboardFocused = keyEvent("ArrowLeft", r1.other_deductions)
+	r1.other_deductions.props.onKeydown(leftKeyboardFocused)
+	assert.equal(leftKeyboardFocused.prevented, true)
+	assert.equal(r1.via_cash.focused, 0)
+	assert.equal(r1.advance.focused, 1)
+	assert.equal(r1.advance.selected, 1)
+
+	// 3. Caret at boundary (selectionStart === selectionEnd === length for ArrowRight; 0 for ArrowLeft)
+	r1.other_deductions.value = "75"
+	r1.other_deductions.props.onInput({ target: r1.other_deductions })
+	r1.other_deductions.selectionStart = 0
+	r1.other_deductions.selectionEnd = 0
+	const leftAtStart = keyEvent("ArrowLeft", r1.other_deductions)
+	r1.other_deductions.props.onKeydown(leftAtStart)
+	assert.equal(leftAtStart.prevented, true)
 	assert.deepEqual(edits.at(-1), ["r1", { other_deductions: 75 }])
-	assert.equal(byKey.via_cash.focused, 0)
-	assert.equal(byKey.advance.focused, 1)
-	assert.equal(byKey.advance.selected, 1)
+	assert.equal(r1.advance.focused, 2)
 
-	// ArrowLeft at the first editable cell commits without throwing or preventing default
-	byKey.canteen_amount.value = "125"
-	byKey.canteen_amount.props.onInput({ target: byKey.canteen_amount })
-	const firstLeft = keyEvent("ArrowLeft", byKey.canteen_amount)
-	byKey.canteen_amount.props.onKeydown(firstLeft)
+	// ArrowLeft at the first editable cell (caret at 0) commits without throwing or preventing default
+	r1.canteen_amount.value = "125"
+	r1.canteen_amount.props.onInput({ target: r1.canteen_amount })
+	r1.canteen_amount.selectionStart = 0
+	r1.canteen_amount.selectionEnd = 0
+	const firstLeft = keyEvent("ArrowLeft", r1.canteen_amount)
+	r1.canteen_amount.props.onKeydown(firstLeft)
 	assert.equal(firstLeft.prevented, false)
 	assert.deepEqual(edits.at(-1), ["r1", { canteen_amount: 125 }])
+
+	// 4. Empty input (value === "", selectionStart = null): commits and moves horizontally
+	r2.advance.props.onPointerdown({ target: r2.advance })
+	r2.advance.value = ""
+	r2.advance.selectionStart = null
+	r2.advance.selectionEnd = null
+	const emptyRight = keyEvent("ArrowRight", r2.advance)
+	r2.advance.props.onKeydown(emptyRight)
+	assert.equal(emptyRight.prevented, true)
+	assert.equal(r2.other_deductions.focused, 1)
+	assert.equal(r2.other_deductions.selected, 1)
 })
 
 test("table renders sortable header buttons only on configured columns per step", () => {
@@ -365,11 +440,7 @@ test("table renders sortable header buttons only on configured columns per step"
 
 test("clicking a sortable header cycles sort state and updates aria-sort and sort icons", async () => {
 	const rows = [tableRow({ pf: 100, esi: 20 })]
-	const component = loadComponent(componentPath("PayrollTable.vue"), {
-		"primevue/button": stub("button"), "primevue/select": stub("select"), "primevue/inputtext": stub("input"), "primevue/checkbox": stub("input"),
-		"primevue/iconfield": stub("span"), "primevue/inputicon": stub("span"), "primevue/multiselect": stub("select"),
-		"../payrollRules.js": rules,
-	})
+	const component = loadPayrollTable()
 	const state = Vue.reactive({ sortField: "", sortOrder: 0 })
 	const emitted = []
 	const wrapper = Vue.defineComponent({
@@ -495,4 +566,86 @@ test("employee dialog Pay & edit has editable Via cash checkbox that unlocks Via
 	const saveBtn2 = findNodes(root2, (node) => node.type === "button" && node.props?.label === "Save")[0]
 	saveBtn2.props.onClick()
 	assert.deepEqual(saved2.at(-1), ["r1", { employee_via_cash: 0, via_cash: 0 }, {}, false])
+})
+
+test("Issues view offers toolbar Delete button and per-row Delete button without a bulk popup Delete", () => {
+	const bulkRoot = mountComponent(
+		loadComponent(componentPath("PayrollBulkBar.vue"), { "primevue/button": stub("button"), "../payrollRules.js": rules }),
+		{
+			count: 3,
+			...rules.bulkActionsFor("wages", "issues", "Draft"),
+		},
+	)
+	assert.equal(findNodes(bulkRoot, hasClass("payroll-bulk")).length, 0, "No bulk popup appears for Delete in Issues view")
+
+	const deletedRows = []
+	const deletedToolbar = []
+	const rows = [tableRow({ name: "r1", issueList: ["Net amount is 0 or less"], salary_amount: 0, net_amount: 0 })]
+	const tableRoot = mountTable({
+		step: "deductions",
+		view: "issues",
+		rows,
+		poolRows: rows,
+		allRows: rows,
+		status: "PF Approved",
+		selected: new Set(["r1"]),
+		deleteCount: 1,
+		canDeleteIssue: true,
+		onDelete: () => deletedToolbar.push(true),
+		"onDelete-row": (name) => deletedRows.push(name),
+		onDeleteRow: (name) => deletedRows.push(name),
+	})
+	const toolbarDel = findNodes(tableRoot, (node) => node.type === "button" && node.props?.label === "Delete 1")[0]
+	assert.ok(toolbarDel, "Toolbar Delete 1 button rendered in Issues view")
+	toolbarDel.props.onClick()
+	assert.equal(deletedToolbar.length, 1)
+
+	const rowDel = findNodes(tableRoot, (node) => node.type === "button" && hasClass("payroll-delete-row-button")(node))[0]
+	assert.ok(rowDel, "Per-row Delete button rendered beside Fix in Issues view")
+	rowDel.props.onClick()
+	assert.ok(deletedRows.includes("r1"))
+})
+
+test("PROFILE_FIELDS includes sd_esic_uan_date and employee dialog Profile tab renders ESIC/UAN date", async () => {
+	const { PROFILE_FIELDS } = await import("../src/departments/hr/payroll/payrollApi.js")
+	assert.ok(PROFILE_FIELDS.includes("sd_esic_uan_date"))
+	assert.equal(PROFILE_FIELDS[PROFILE_FIELDS.indexOf("sd_esic") + 1], "sd_esic_uan_date")
+
+	const slots = (tag) => (props, { slots: given }) => Vue.h(tag, props, Object.values(given || {}).map((slot) => slot?.()))
+	const dialogComponent = loadComponent(componentPath("PayrollEmployeeDialog.vue"), {
+		"primevue/dialog": slots("dialog"), "primevue/button": stub("button"), "primevue/select": stub("select"),
+		"../payrollRules.js": rules,
+	})
+	const row = { name: "r1", employee: "E1", employee_name: "Arun", salary_amount: 1000, net_amount: 1000, issueList: [] }
+	const readEsicUanDate = async (profileRow) => {
+		const root = mountComponent(dialogComponent, {
+			visible: true,
+			row,
+			status: "Draft",
+			profiles: new Map([["E1", { name: "E1", ...profileRow }]]),
+		})
+		const profileTab = findNodes(root, (node) => node.type === "button" && node.props?.role === "tab" && textOf(node).trim() === "Profile")[0]
+		assert.ok(profileTab, "Profile tab button found")
+		profileTab.props.onClick()
+		await Vue.nextTick()
+		const paySection = findNodes(root, (node) => node.type === "section" && textOf(findNodes(node, (c) => c.type === "h4")[0]).trim() === "Pay & statutory")[0]
+		assert.ok(paySection, "Pay & statutory section found")
+		const kvRows = findNodes(paySection, (node) => node.type === "div" && node.children?.length === 2 && node.children[0].type === "span" && node.children[1].type === "b")
+		const labels = kvRows.map((kv) => textOf(kv.children[0]).trim())
+		assert.equal(labels[labels.indexOf("ESIC") + 1], "ESIC/UAN date")
+		const entry = kvRows.find((kv) => textOf(kv.children[0]).trim() === "ESIC/UAN date")
+		return entry?.children[1]
+	}
+
+	const withDate = await readEsicUanDate({ sd_esic_uan_date: "2026-12-21" })
+	assert.equal(textOf(withDate).trim(), "21-12-2026")
+	assert.ok(!hasClass("payroll-tone--dim")(withDate))
+
+	const withoutDate = await readEsicUanDate({ sd_esic_uan_date: "" })
+	assert.equal(textOf(withoutDate).trim(), "—")
+	assert.ok(hasClass("payroll-tone--dim")(withoutDate))
+
+	const unsetDate = await readEsicUanDate({})
+	assert.equal(textOf(unsetDate).trim(), "—")
+	assert.ok(hasClass("payroll-tone--dim")(unsetDate))
 })

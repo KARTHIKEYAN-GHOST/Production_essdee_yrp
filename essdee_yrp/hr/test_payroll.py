@@ -119,6 +119,15 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 			"from_date": "2031-06-01",
 			"to_date": "2031-06-07",
 		}
+		p_other_unit = {
+			"name": "SD-PP-U2",
+			"status": "Submitted",
+			"docstatus": 1,
+			"branch": "Unit - 2",
+			"employment_type": "Piece Rate",
+			"from_date": "2031-06-01",
+			"to_date": "2031-06-07",
+		}
 		# 0 covered -> None
 		self.mock_requests(
 			response({"data": [p1]}),
@@ -134,7 +143,7 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 		self.mock_requests(
 			response({"data": [p1, p2]}),
 			response({"data": {"name": "SD-PP-1", "employees": [{"employee": "EMP-9"}]}}),
-			response({"data": {"name": "SD-PP-2", "employees": [{"employee": "EMP-1"}]}}),
+			response({"data": {"name": "SD-PP-2", "employees": [{"employee": "EMP-1", "salary_slip": "SS-1"}]}}),
 		)
 		partial = payroll.find_existing_process(
 			"Essdee", "2031-06-01", "2031-06-07", "Unit - 1", "Shift", json.dumps(["EMP-1", "EMP-2", "EMP-1"])
@@ -149,7 +158,7 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 		self.mock_requests(
 			response({"data": [p1, p2]}),
 			response({"data": {"name": "SD-PP-1", "employees": [{"employee": "EMP-1"}]}}),
-			response({"data": {"name": "SD-PP-2", "employees": [{"employee": "EMP-2"}]}}),
+			response({"data": {"name": "SD-PP-2", "employees": [{"employee": "EMP-2", "salary_slip": "SS-2"}]}}),
 		)
 		full = payroll.find_existing_process(
 			"Essdee", "2031-06-01", "2031-06-07", "Unit - 1", "Shift", ["EMP-1", "EMP-2"]
@@ -159,6 +168,59 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 		self.assertEqual(full["covered_count"], 2)
 		self.assertEqual(full["remaining_count"], 0)
 		self.assertEqual(full["processes"], [p1, p2])
+
+		# Cross-branch/employment-type overlap and skipped submitted rows (no salary_slip -> not covered)
+		self.mock_requests(
+			response({"data": [p2, p_other_unit]}),
+			response(
+				{
+					"data": {
+						"name": "SD-PP-2",
+						"employees": [
+							{"employee": "EMP-1", "salary_slip": None},
+							{"employee": "EMP-2", "salary_slip": ""},
+						],
+					}
+				}
+			),
+			response(
+				{
+					"data": {
+						"name": "SD-PP-U2",
+						"employees": [{"employee": "EMP-1", "salary_slip": "SS-U2-1"}],
+					}
+				}
+			),
+		)
+		cross = payroll.find_existing_process(
+			"Essdee", "2031-06-01", "2031-06-07", "Unit - 1", "Shift", ["EMP-1", "EMP-2"]
+		)
+		self.assertEqual(cross["name"], "SD-PP-U2")
+		self.assertFalse(cross["all_covered"])
+		self.assertEqual(cross["covered_count"], 1)
+		self.assertEqual(cross["remaining_count"], 1)
+		self.assertEqual(cross["processes"], [p_other_unit])
+
+		# Submitted rows without salary_slip alone do not block or count as covered
+		self.mock_requests(
+			response({"data": [p2]}),
+			response(
+				{
+					"data": {
+						"name": "SD-PP-2",
+						"employees": [
+							{"employee": "EMP-1", "salary_slip": None},
+							{"employee": "EMP-2", "salary_slip": ""},
+						],
+					}
+				}
+			),
+		)
+		self.assertIsNone(
+			payroll.find_existing_process(
+				"Essdee", "2031-06-01", "2031-06-07", "Unit - 1", "Shift", ["EMP-1", "EMP-2"]
+			)
+		)
 
 	def test_create_get_and_save_process(self):
 		mocks = self.mock_requests(
@@ -216,8 +278,14 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 			response({"message": 4}),
 			response({"message": [{"value": "Unit - 1", "description": "Main"}]}),
 		)
-		self.assertEqual(payroll.get_employee_profiles(["E1", "E1"], ["name", "sd_uan"]), [{"name": "E1"}])
+		self.assertEqual(
+			payroll.get_employee_profiles(["E1", "E1"], ["name", "sd_uan", "sd_esic_uan_date"]),
+			[{"name": "E1"}],
+		)
 		self.assertEqual(mocks["post"].call_args.kwargs["json"]["filters"], [["name", "in", ["E1"]]])
+		self.assertEqual(
+			mocks["post"].call_args.kwargs["json"]["fields"], ["name", "sd_uan", "sd_esic_uan_date"]
+		)
 		self.assertEqual(payroll.get_salary_slip_count(PROCESS), 4)
 		self.assertEqual(mocks["post"].call_args.kwargs["json"]["doctype"], "SD Salary Slip")
 		self.assertEqual(
@@ -334,6 +402,27 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 		mocks["get"].assert_not_called()
 		mocks["post"].assert_not_called()
 
+	def test_employee_profiles_deduplicate_and_reject_other_fields(self):
+		mocks = self.mock_requests(
+			response({"message": [{"name": "E1", "sd_esic_uan_date": "2026-12-21"}]})
+		)
+		self.assertEqual(
+			payroll.get_employee_profiles(["E1", "E1"], ["name", "sd_esic_uan_date"]),
+			[{"name": "E1", "sd_esic_uan_date": "2026-12-21"}],
+		)
+		self.assertEqual(
+			mocks["post"].call_args.kwargs["json"],
+			{
+				"doctype": "Employee",
+				"fields": ["name", "sd_esic_uan_date"],
+				"filters": [["name", "in", ["E1"]]],
+				"limit_page_length": 0,
+			},
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "not allowed"):
+			payroll.get_employee_profiles(["E1"], ["name", "sd_esic_uan_date", "password"])
+		self.assertEqual(mocks["post"].call_count, 1)
+
 	def test_delete_processes_deletes_draft_and_cancelled_and_skips_submitted_and_missing(self):
 		docs = [
 			{"name": "SD-PP-1", "docstatus": 0, "status": "Draft"},
@@ -396,14 +485,65 @@ class TestPayrollRemoteCalls(PayrollTestCase):
 		self.assertEqual(cancel_call.kwargs["timeout"], payroll.LONG_TIMEOUT_SECONDS)
 		self.assertEqual(cancel_call.kwargs["json"], {"doctype": payroll.PAYROLL_DOCTYPE, "name": "SD-PP-2"})
 
-	def test_bulk_delete_and_cancel_reject_empty_names(self):
+	def test_bulk_delete_and_cancel_reject_empty_or_oversized_batches(self):
 		mocks = self.mock_requests()
+		too_many = [f"SD-PP-{i}" for i in range(payroll.MAX_BULK_PROCESSES + 1)]
 		for fn in (payroll.delete_processes, payroll.cancel_processes):
 			for bad in ([], ["  "], "[]"):
 				with self.subTest(fn=fn.__name__, bad=bad), self.assertRaises(frappe.ValidationError):
 					fn(bad)
+			with (
+				self.subTest(fn=fn.__name__, bad="too_many"),
+				self.assertRaisesRegex(frappe.ValidationError, f"at most {payroll.MAX_BULK_PROCESSES}"),
+			):
+				fn(too_many)
 		mocks["post"].assert_not_called()
 		mocks["delete"].assert_not_called()
+
+	def test_bulk_delete_and_cancel_isolate_per_item_failures_and_trim_message_log(self):
+		delete_docs = [
+			{"name": "SD-PP-1", "docstatus": 0, "status": "Draft"},
+			{"name": "SD-PP-2", "docstatus": 0, "status": "Draft"},
+			{"name": "SD-PP-3", "docstatus": 2, "status": "Cancelled"},
+		]
+		self.mock_requests(
+			response({"message": delete_docs}),
+			response({"data": "ok"}),
+			response(
+				{
+					"exc_type": "LinkExistsError",
+					"_server_messages": server_messages("Cannot delete SD-PP-2 because it is linked"),
+				},
+				417,
+			),
+			response({"data": "ok"}),
+		)
+		frappe.clear_messages()
+		deleted = payroll.delete_processes(["SD-PP-1", "SD-PP-2", "SD-PP-3"])
+		self.assertEqual(deleted["deleted"], ["SD-PP-1", "SD-PP-3"])
+		self.assertEqual(
+			deleted["skipped"],
+			[{"name": "SD-PP-2", "reason": "Cannot delete SD-PP-2 because it is linked"}],
+		)
+		self.assertEqual(list(frappe.local.message_log), [])
+
+		cancel_docs = [
+			{"name": "SD-PP-10", "docstatus": 1, "status": "Submitted"},
+			{"name": "SD-PP-11", "docstatus": 1, "status": "Submitted"},
+		]
+		with patch.object(hr_site.frappe, "log_error"):
+			self.mock_requests(
+				response({"message": cancel_docs}),
+				requests.Timeout("timed out"),
+				response({"message": None}),
+			)
+			frappe.clear_messages()
+			cancelled = payroll.cancel_processes(["SD-PP-10", "SD-PP-11"])
+		self.assertEqual(cancelled["cancelled"], ["SD-PP-11"])
+		self.assertEqual(len(cancelled["skipped"]), 1)
+		self.assertEqual(cancelled["skipped"][0]["name"], "SD-PP-10")
+		self.assertIn("did not answer in time", cancelled["skipped"][0]["reason"])
+		self.assertEqual(list(frappe.local.message_log), [])
 
 
 class TestPayrollHrErrors(PayrollTestCase):

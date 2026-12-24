@@ -7,7 +7,7 @@ export const WEEKLY_REPORT_NAME = "Weekly Employee Report"
 const PAYROLL = "essdee_yrp.hr.payroll"
 const BASIC_PROFILE_FIELDS = ["name", "employee_name", "designation", "department", "branch", "employment_type", "date_of_joining"]
 export const PROFILE_FIELDS = [
-	...BASIC_PROFILE_FIELDS, "cell_number", "sd_is_migrant", "hostel", "canteen", "sd_uan", "sd_esic",
+	...BASIC_PROFILE_FIELDS, "cell_number", "sd_is_migrant", "hostel", "canteen", "sd_uan", "sd_esic", "sd_esic_uan_date",
 	"sd_minimum_wages", "sd_shift_rate", "salary_mode", "sd_bank_account_status", "sd_staff_salary", "sd_pay_later", "sd_via_cash",
 	"bank_name", "bank_ac_no", "sd_bank_account_name", "ifsc_code",
 ]
