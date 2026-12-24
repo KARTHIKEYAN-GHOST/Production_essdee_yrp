@@ -25,6 +25,7 @@ const SUCCESS_MESSAGES = {
 	request_changes: "PPO returned to Sales for changes",
 	update_price: "Price update completed",
 	change_dates: "Date change tracked",
+	change_location: "Location updated",
 	approve_status: "Status change approved",
 	update_quantity_ratio: "Quantity & ratio update sent for approval",
 	approve_quantity_ratio: "Quantity & ratio update approved",

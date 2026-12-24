@@ -46,7 +46,7 @@
 			</FabricDocumentWorkspace>
 		</section>
 
-		<ProductionOrderActionDialog v-model:visible="actionVisible" :mode="actionMode" :matrix="workspace.matrix || []" :current-status="workspace.record?.status || ''" :busy="Boolean(acting)" @submit="submitAction" />
+		<ProductionOrderActionDialog v-model:visible="actionVisible" :mode="actionMode" :matrix="workspace.matrix || []" :current-status="workspace.record?.status || ''" :current-location="workspace.record?.location || ''" :busy="Boolean(acting)" @submit="submitAction" />
 		<ProductionOrderUpdatePriceDialog v-model:visible="priceVisible" :production-order="workspace.record?.name || ''" :busy="Boolean(acting)" :error="error" @submit="submitPrice" />
 		<ProductionOrderPurchaseOrderDialog v-model:visible="purchaseOrderVisible" :production-order="workspace.record?.name || ''" :purchase-order="selectedPurchaseOrder" @changed="purchaseOrderChanged" />
 		<CreateTimeAndActionDialog v-if="showTimeAndAction && workspace.record?.name" v-model:visible="createTimeAndActionVisible" against="YRP Production Order" :against-id="workspace.record.name" :item="timeAndAction.context.value?.item || ''" :qty="timeAndAction.context.value?.qty || 0" @created="timeAndActionCreated" />
@@ -131,9 +131,9 @@ const linkedLots = computed(() => workspace.value.linked_lots || [])
 const timeAndAction = useProductionOrderTimeAndAction(() => workspace.value.record?.name, () => props.showTimeAndAction)
 let loadSequence = 0
 
-const dialogModes = new Set(["request_changes", "change_dates", "change_status", "update_quantity_ratio", "transfer_quantity", "create_lot", "link_lot"])
-const iconMap = { save: "pi pi-pencil", request_ppo_approval: "pi pi-send", submit_ppo: "pi pi-check", approve_ppo: "pi pi-check-circle", request_changes: "pi pi-undo", update_price: "pi pi-indian-rupee", change_dates: "pi pi-calendar", change_status: "pi pi-sync", update_quantity_ratio: "pi pi-sliders-h", approve_quantity_ratio: "pi pi-check", approve_status: "pi pi-check", transfer_quantity: "pi pi-arrow-right-arrow-left", approve_transfer: "pi pi-check", create_lot: "pi pi-plus", link_lot: "pi pi-link", create_purchase_order: "pi pi-shopping-cart", reopen: "pi pi-lock-open", cancel: "pi pi-ban", delete: "pi pi-trash", amend: "pi pi-copy" }
-const priority = ["approve_ppo", "submit_ppo", "request_ppo_approval", "approve_quantity_ratio", "approve_status", "approve_transfer", "save", "update_quantity_ratio", "update_price", "change_dates", "change_status", "transfer_quantity", "create_lot", "link_lot", "create_purchase_order", "reopen", "request_changes", "cancel", "amend", "delete"]
+const dialogModes = new Set(["request_changes", "change_dates", "change_location", "change_status", "update_quantity_ratio", "transfer_quantity", "create_lot", "link_lot"])
+const iconMap = { save: "pi pi-pencil", request_ppo_approval: "pi pi-send", submit_ppo: "pi pi-check", approve_ppo: "pi pi-check-circle", request_changes: "pi pi-undo", update_price: "pi pi-indian-rupee", change_dates: "pi pi-calendar", change_location: "pi pi-map-marker", change_status: "pi pi-sync", update_quantity_ratio: "pi pi-sliders-h", approve_quantity_ratio: "pi pi-check", approve_status: "pi pi-check", transfer_quantity: "pi pi-arrow-right-arrow-left", approve_transfer: "pi pi-check", create_lot: "pi pi-plus", link_lot: "pi pi-link", create_purchase_order: "pi pi-shopping-cart", reopen: "pi pi-lock-open", cancel: "pi pi-ban", delete: "pi pi-trash", amend: "pi pi-copy" }
+const priority = ["approve_ppo", "submit_ppo", "request_ppo_approval", "approve_quantity_ratio", "approve_status", "approve_transfer", "save", "update_quantity_ratio", "update_price", "change_dates", "change_status", "transfer_quantity", "create_lot", "link_lot", "create_purchase_order", "reopen", "change_location", "request_changes", "cancel", "amend", "delete"]
 const duplicateAction = useDuplicateAction({
 	canCreate: () => workspace.value.permissions?.can_create,
 	newRouteName: () => props.newRouteName || props.editRouteName.replace(/-edit$/, "-new"),

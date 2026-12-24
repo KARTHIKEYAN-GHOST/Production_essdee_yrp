@@ -29,6 +29,7 @@ from essdee_yrp.planning.dashboard.production_orders import (
 	get_purchase_order_details,
 	get_purchase_orders,
 	get_time_and_action_summaries,
+	resolve_fallback_pieces_per_box,
 )
 
 ZERO_FIGURES = ("planned", "cut", "stitch", "packed", "total", "dispatch", "to_alternative")
@@ -79,10 +80,13 @@ def pick_latest_stage_document(by_lot, lot, processes):
 
 def get_dashboard_data():
 	"""Every submitted Open PPO and its open lots with status and quantities, for the factory-wide Dashboard."""
+	ppo_fields = ["name", "delivery_date", "posting_date", "production_detail"]
+	if frappe.db.has_column(PPO, "location"):
+		ppo_fields.append("location")
 	production_orders = frappe.get_list(
 		PPO,
 		filters=OPEN_PPO_FILTERS,
-		fields=["name", "delivery_date", "posting_date", "production_detail"],
+		fields=ppo_fields,
 		order_by="name asc",
 		limit_page_length=0,
 	)
@@ -188,6 +192,7 @@ def get_dashboard_data():
 			{
 				**row,
 				"product_category": categories.get(row["item"]),
+				"location": ppos.get(row["ppo"], {}).get("location"),
 				"ta_not_created": is_ta_not_created(row, lot_tas, ppo_tas),
 			}
 			for row in all_rows
@@ -218,7 +223,8 @@ def get_unlinked_ppo_pieces(unlinked_orders, ppos):
 			order.get("production_detail")
 			for order in need
 			if order.get("production_detail")
-			and (item_ppb.get(ppos[order["name"]].get("item")) or (None, None))[1] != "fg item master"
+			and (item_ppb.get(ppos[order["name"]].get("item")) or (None, None))[1]
+			not in ("fg item master", "item master")
 		}
 	)
 	ipd_combos = {}
@@ -244,7 +250,7 @@ def get_unlinked_ppo_pieces(unlinked_orders, ppos):
 		name = order["name"]
 		boxes = flt(ppos[name].get("boxes"))
 		entry = item_ppb.get(ppos[name].get("item"))
-		if entry and entry[1] == "fg item master":
+		if entry and entry[1] in ("fg item master", "item master"):
 			ppb, conv = entry
 		else:
 			direct_combo = flt(ipd_combos.get(order.get("production_detail")))
@@ -323,10 +329,28 @@ def get_closed_ppo_quantities(orders, linked, ppos, sewing=None):
 			if lot["name"] in started:
 				for field in ZERO_FIGURES:
 					totals[field] += flt(summary[field])
-		closed_ppo_qty = get_ppo_quantity(
+		closed_qty_info = get_ppo_quantity(
 			ppos[name]["boxes"], ppo_lots, lot_quantities, ordered_boxes.get(name, {})
-		)["pieces"]
+		)
+		if closed_qty_info["pieces"] is None and flt(ppos[name].get("boxes")) > 0:
+			fallback = resolve_fallback_pieces_per_box([order], ppos).get(name)
+			if fallback:
+				closed_qty_info = get_ppo_quantity(
+					ppos[name]["boxes"],
+					ppo_lots,
+					lot_quantities,
+					ordered_boxes.get(name, {}),
+					fallback_ppb=fallback,
+				)
+		closed_ppo_qty = closed_qty_info["pieces"]
 		ppo_qty = closed_ppo_qty if closed_ppo_qty is not None else ppos[name]["pieces"]
+		if closed_ppo_qty is not None and ppos[name].get("pieces") is None:
+			ppos[name] = {
+				**ppos[name],
+				"pieces": closed_ppo_qty,
+				"pieces_per_box": closed_qty_info["pieces_per_box"],
+				"conversion": closed_qty_info["conversion"],
+			}
 		result[name] = {
 			"qty": flt(qty, 3),
 			"is_set": is_set,
@@ -369,7 +393,8 @@ def get_lot_row(
 	figures = (
 		{key: summary[key] for key in ZERO_FIGURES} if has_work_order else dict.fromkeys(ZERO_FIGURES, 0.0)
 	)
-	ppo_quantity = flt(ppo["lot_shares"].get(lot["name"]), 3)
+	share = ppo["lot_shares"].get(lot["name"])
+	ppo_quantity = flt(share, 3) if share is not None else None
 	return {
 		"lot": lot["name"],
 		"ppo": lot["production_order"],
@@ -397,5 +422,5 @@ def get_lot_row(
 		"cutting_start_date": summary.get("cutting_start_date"),
 		"cutting_end_date": summary.get("cutting_end_date"),
 		**figures,
-		"balance": ladder.get_balance(ppo_quantity, figures["dispatch"]),
+		"balance": ladder.get_balance(ppo_quantity, figures["dispatch"]) if ppo_quantity is not None else None,
 	}

@@ -35,6 +35,14 @@ class TestProductionOrderCustomization(FrappeTestCase):
 				"reqd": 1,
 				"in_list_view": 1,
 			},
+			"location": {
+				"fieldtype": "Select",
+				"label": "Location",
+				"options": "\nTiruppur\nChengapalli",
+				"in_list_view": 1,
+				"in_standard_filter": 1,
+				"allow_on_submit": 1,
+			},
 			"lot_price_overrides": {
 				"fieldtype": "Table",
 				"options": "SD YRP PPO Lot Price Detail",

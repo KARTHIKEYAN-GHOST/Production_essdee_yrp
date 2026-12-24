@@ -414,7 +414,14 @@ class TestPpoQuantity(TestCase):
 
 	def test_no_pieces_per_box_counts_nothing(self):
 		result = get_ppo_quantity(11750, self.lots(("A", 0, 0)), {"A": 0}, {})
-		self.assertEqual((result["pieces"], result["lot_shares"]), (None, {"A": 0}))
+		self.assertEqual((result["pieces"], result["lot_shares"]), (None, {"A": None}))
+
+	def test_fallback_pieces_per_box_resolves_empty_lot_and_one_piece_per_box(self):
+		result = get_ppo_quantity(
+			100, self.lots(("A", 0, 0)), {"A": 0}, {}, fallback_ppb=(1.0, "box uom")
+		)
+		self.assertEqual((result["pieces"], result["pieces_per_box"], result["conversion"]), (100, 1, "box uom"))
+		self.assertEqual(result["lot_shares"], {"A": 100})
 
 
 class TestPreviousStage(TestCase):

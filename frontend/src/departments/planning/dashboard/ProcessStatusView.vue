@@ -14,7 +14,7 @@
 					<Button icon="pi pi-refresh" label="Refresh" size="small" severity="secondary" outlined :loading="loading" @click="refresh" />
 				</div>
 			</div>
-			<div class="pd-filters pd-filters--five" role="search" aria-label="Process Status filters">
+			<div class="pd-filters pd-filters--six" role="search" aria-label="Process Status filters">
 				<FilterMultiSelect v-for="filter in FILTERS" :key="filter.kind" :model-value="activeFilters[filter.kind]" :label="filter.label" :placeholder="filter.placeholder" :options="options[filter.kind]" @update:model-value="setFilter(filter.kind, $event)" />
 				<Button label="Clear" text size="small" class="pd-filters__clear" :disabled="!hasDashboardFilter(activeFilters)" @click="clear" />
 			</div>
@@ -102,6 +102,7 @@ const FILTERS = [
 	{ kind: "lot", label: "Lot", placeholder: "All lots" },
 	{ kind: "item", label: "Item", placeholder: "All items" },
 	{ kind: "product_category", label: "Product Category", placeholder: "All categories" },
+	{ kind: "location", label: "Location", placeholder: "All locations" },
 	{ kind: "status", label: "Lot Status", placeholder: "All statuses" },
 ]
 const CellPill = ({ view }) => h("span", { class: ["pd-status", `pd-status--${view.tone}`] }, view.percent === null ? view.label : `${view.label} · ${view.percent}%`)
