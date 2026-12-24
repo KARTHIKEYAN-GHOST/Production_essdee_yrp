@@ -21,7 +21,7 @@ export const LINK_FILTERS = [
 	{ fieldname: "employee", label: "Employee", doctype: "Employee" },
 	{ fieldname: "shift", label: "Shift", doctype: "Shift Type" },
 ]
-const QUERY_FIELDS = ["from_date", "to_date", "company", "branch", "employment_type"]
+const QUERY_FIELDS = ["from_date", "to_date", "company", "branch", "employment_type", "department", "shift", "employee"]
 export const STATUS_SEVERITY = {
 	Draft: "danger", "PF Pending": "warn", "PF Approved": "info", Review: "contrast", Submitted: "success", Cancelled: "secondary",
 }
@@ -89,6 +89,9 @@ export function startFormFromFilters(filters) {
 		company: filters.company || "",
 		branch: filters.branch || "",
 		employmentType: filters.employment_type || "",
+		department: filters.department || "",
+		shift: filters.shift || "",
+		employee: filters.employee || "",
 		employeeStatus: filters.status || "",
 	}
 }

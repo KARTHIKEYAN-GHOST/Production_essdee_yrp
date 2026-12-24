@@ -12,13 +12,16 @@
 					</div>
 				</header>
 				<section class="payroll-report__recent erp-card" aria-label="Recent payroll processes">
-					<h2>Recent payroll processes</h2>
+					<div class="payroll-report__recent-header">
+						<h2>Recent payroll processes</h2>
+						<Button label="View all" icon="pi pi-arrow-right" icon-pos="right" severity="secondary" text size="small" @click="router.push({ name: 'hr-payroll-process-list' })" />
+					</div>
 					<p v-if="recentError" class="payroll-report__muted">{{ recentError }}</p>
 					<p v-else-if="!recent.length" class="payroll-report__muted">No payroll processes yet.</p>
 					<div v-else class="payroll-report__recent-list">
 						<RouterLink v-for="process in recent" :key="process.name" class="payroll-report__recent-item" :to="{ name: 'hr-payroll-process-doc', params: { processId: process.name } }">
 							<span class="payroll-report__recent-name"><strong>{{ process.name }}</strong><Tag :value="process.status" :severity="STATUS_SEVERITY[process.status] || 'secondary'" /></span>
-							<span>{{ formatDate(process.from_date) }} → {{ formatDate(process.to_date) }} · {{ process.branch || "All units" }}</span>
+							<span>{{ formatDate(process.from_date) }} → {{ formatDate(process.to_date) }} · {{ process.branch || "All units" }}<template v-if="process.employment_type"> · {{ process.employment_type }}</template></span>
 							<span class="payroll-report__muted">{{ process.total_employees || 0 }} employees · {{ formatMoney(process.total_net) }}</span>
 						</RouterLink>
 					</div>
@@ -50,7 +53,7 @@
 				</ReportShell>
 			</template>
 		</div>
-		<PayrollStartDialog v-model:visible="startVisible" :initial="startFormFromFilters(generatedFilters || {})" :employee-count="rows.length" />
+		<PayrollStartDialog v-model:visible="startVisible" :initial="startFormFromFilters(generatedFilters || {})" :employee-count="rows.length" :employees="reportEmployees" />
 	</DepartmentPage>
 </template>
 
@@ -61,7 +64,7 @@ import Select from "primevue/select"
 import Skeleton from "primevue/skeleton"
 import Tag from "primevue/tag"
 import { computed, onMounted, reactive, ref, shallowRef, watch } from "vue"
-import { RouterLink, useRoute } from "vue-router"
+import { RouterLink, useRoute, useRouter } from "vue-router"
 
 import { getHrCapabilities } from "../../../api/hr.js"
 import DepartmentPage from "../../../components/DepartmentPage.vue"
@@ -84,6 +87,7 @@ import {
 } from "./weeklyReport.js"
 
 const route = useRoute()
+const router = useRouter()
 const CALENDAR_ROOM = 340
 const loading = ref(true)
 const loadError = ref("")
@@ -99,6 +103,7 @@ const reportError = ref("")
 const result = shallowRef({ columns: [], rows: [] })
 const columns = computed(() => result.value.columns)
 const rows = computed(() => result.value.rows)
+const reportEmployees = computed(() => [...new Set(rows.value.map((row) => row.employee).filter(Boolean))])
 const canStart = computed(() => generated.value && rows.value.length > 0)
 
 const cellValue = (row, column) => row[column.fieldname]
@@ -124,7 +129,7 @@ async function load() {
 async function loadRecent() {
 	recentError.value = ""
 	try {
-		recent.value = await listRecentProcesses()
+		recent.value = await listRecentProcesses({ limit: 5 })
 	} catch (reason) {
 		recentError.value = reason?.message || "Unable to load recent payroll processes."
 	}
@@ -192,6 +197,7 @@ function openCalendarBelow(event) {
 .payroll-report__title h1 { margin: 0; font-size: var(--erp-font-size-title, 1.25rem); }
 .payroll-report__title p { margin: 0; color: var(--erp-text-muted); font-size: var(--erp-font-size-caption); }
 .payroll-report__recent { display: grid; gap: var(--erp-space-2); padding: var(--erp-space-3); }
+.payroll-report__recent-header { display: flex; align-items: center; justify-content: space-between; gap: var(--erp-space-2); }
 .payroll-report__recent h2 { margin: 0; font-size: var(--erp-font-size-body); font-weight: 700; }
 .payroll-report__recent-list { display: flex; gap: var(--erp-space-2); overflow-x: auto; padding-bottom: 2px; }
 .payroll-report__recent-item { display: grid; flex: 0 0 auto; gap: 4px; min-width: 15rem; padding: 10px 12px; border: 1px solid var(--erp-border); border-radius: var(--erp-control-radius); color: var(--erp-text); font-size: var(--erp-font-size-caption); text-decoration: none; }

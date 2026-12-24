@@ -1,8 +1,8 @@
 export const WAGE_FIELDS = ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "payable_days", "gross_salary", "pf", "esi", "welfare_fund"]
 export const DRAFT_DEDUCTION_FIELDS = ["canteen", "canteen_amount"]
-export const DEDUCTION_FIELDS = ["salary_mode", "method", "canteen", "canteen_amount", "advance", "leave", "other_deductions", "via_cash", "add_to_pay_later", "deduction_remarks", "ot_addition", "other_additions", "advance_addition", "from_pay_later"]
+export const DEDUCTION_FIELDS = ["salary_mode", "method", "canteen", "canteen_amount", "advance", "leave", "other_deductions", "employee_via_cash", "via_cash", "add_to_pay_later", "deduction_remarks", "ot_addition", "other_additions", "advance_addition", "from_pay_later"]
 export const TEXT_FIELDS = new Set(["salary_mode", "method", "deduction_remarks"])
-export const CHECK_FIELDS = new Set(["canteen"])
+export const CHECK_FIELDS = new Set(["canteen", "employee_via_cash"])
 export const SALARY_MODES = ["", "Cash", "Bank", "Cheque"]
 export const SLIP_METHODS = ["", "Wages", "Salary", "Sales Expense", "Salary Statutory Benefits", "Wages Statutory Benefits", "Sales Incentives", "Training Stipend", "Intern Stipend", "Others"]
 export const STATUSES = ["Draft", "PF Pending", "PF Approved", "Review", "Submitted", "Cancelled"]
@@ -152,16 +152,17 @@ export function hasViaCash(row) {
 }
 
 const isHostel = (row) => Boolean(Number(row.hostel))
+const isCanteen = (row) => Boolean(Number(row.canteen))
 
 const CHIP_TESTS = {
 	all: () => true,
 	shift: (row) => toNumber(row.shift_count) > 0 && toNumber(row.shift_rate) > 0,
 	piece: (row) => toNumber(row.piece_amount) > 0,
 	issues: (row) => row.issueList.length > 0,
-	canteen: (row) => Boolean(Number(row.canteen)),
+	canteen: isCanteen,
 	hostel: isHostel,
-	migrant: (row) => isHostel(row) && isMigrant(row),
-	nonmigrant: (row) => isHostel(row) && !isMigrant(row),
+	migrant: (row) => isCanteen(row) && isMigrant(row),
+	nonmigrant: (row) => isCanteen(row) && !isMigrant(row),
 	edited: (row, context) => Boolean(context.editedNames?.has(row.name)),
 	pf: (row) => toNumber(row.pf) > 0,
 	nopf: (row) => toNumber(row.pf) === 0,
@@ -172,8 +173,8 @@ const CHIP_TESTS = {
 	cash: (row) => row.salary_mode !== "Bank",
 }
 const CHIP_LABELS = {
-	all: "All", issues: "Issues", shift: "Shift", piece: "Piece", canteen: "Canteen", hostel: "Hostel", migrant: "Migrant + Hostel", nonmigrant: "Non-migrant + Hostel", edited: "Edited here",
-	pf: "With PF", nopf: "No PF", viaCash: "Via cash", otherAmount: "Other", advanceBalance: "Has advance balance", bank: "Bank", cash: "Cash",
+	all: "All", issues: "Issues", shift: "Shift", piece: "Piece", canteen: "Canteen", hostel: "Hostel", migrant: "Migrant + Canteen", nonmigrant: "Non-migrant + Canteen", edited: "Edited here",
+	pf: "With PF", nopf: "No PF", viaCash: "Via cash", otherAmount: "Other deduction", advanceBalance: "Has advance balance", bank: "Bank", cash: "Cash",
 }
 const STEP_CHIPS = {
 	wages: ["all", "issues", "shift", "piece", "canteen", "hostel", "migrant", "nonmigrant", "pf", "nopf", "edited"],
@@ -186,11 +187,11 @@ export function matchesChip(key, row, context = {}) {
 	return (CHIP_TESTS[key] || CHIP_TESTS.all)(row, context)
 }
 
-/** Chips for a step with counts; the migrant + hostel chips hide when no row has Hostel ticked. */
+/** Chips for a step with counts; the migrant + canteen chips hide when no row has Canteen ticked. */
 export function chipsFor(step, rows, context = {}) {
-	const anyHostel = rows.some(isHostel)
+	const anyCanteen = rows.some(isCanteen)
 	return (STEP_CHIPS[step] || STEP_CHIPS.wages)
-		.filter((key) => !MIGRANT_CHIPS.has(key) || anyHostel)
+		.filter((key) => !MIGRANT_CHIPS.has(key) || anyCanteen)
 		.map((key) => ({ key, label: CHIP_LABELS[key], tone: key === "issues" ? "danger" : "", count: rows.filter((row) => matchesChip(key, row, context)).length }))
 }
 
@@ -207,6 +208,21 @@ export function filterRows(rows, { search = "", department = "", view = "all", c
 		if (query && ![row.employee_name, row.employee, row.department].some((value) => String(value || "").toLowerCase().includes(query))) return false
 		return matchesChip(view, row, context)
 	})
+}
+
+/** Cycles column sort state: none -> ascending (1) -> descending (-1) -> none (0). */
+export function nextSortState(currentField, currentOrder, clickedField) {
+	if (!clickedField) return { field: "", order: 0 }
+	if (currentField !== clickedField || !currentOrder) return { field: clickedField, order: 1 }
+	if (currentOrder === 1) return { field: clickedField, order: -1 }
+	return { field: "", order: 0 }
+}
+
+/** Stable numeric sort by column value (or raw field), preserving original order on ties. */
+export function sortRows(rows, { field = "", order = 0 } = {}, { column = null, profiles = null } = {}) {
+	if (!field || !order || !Array.isArray(rows) || rows.length < 2) return rows
+	const read = (row) => (column ? toNumber(columnValue(row, column, profiles)) : toNumber(row[field]))
+	return [...rows].sort((a, b) => (order === 1 ? read(a) - read(b) : read(b) - read(a)))
 }
 
 /** Each applier returns the values to set, or null to skip the row. */
@@ -238,6 +254,11 @@ export function applyBulk(rows, action, amount, { status, isApprover = false } =
 
 /** Deductions bulk actions follow the active filter, like Canteen in Wages. */
 const DEDUCTION_VIEW_ACTIONS = { advanceBalance: ["advance", "advanceFull"], viaCash: ["viaCash"], otherAmount: ["other"] }
+
+/** Issue rows can be removed in Draft, in PF Pending by an HR Manager, and in PF Approved. */
+export function canDeleteIssueRows(status, { isApprover = false } = {}) {
+	return status === "Draft" || status === "PF Approved" || (status === "PF Pending" && Boolean(isApprover))
+}
 
 /** Issue-type views offer the matching bulk fix, or say why it is not available here. */
 function issueBulkActions(step, issueType, status, isApprover) {
@@ -319,9 +340,9 @@ const STEP_COLUMNS = {
 	wages: [
 		column("shift_count", "Shifts", { kind: "edit", step: 0.25 }), column("shift_rate", "Shift rate", { short: "Rate", kind: "edit" }),
 		column("shift_amount", "Shift pay"), column("piece_amount", "Piece ₹", { short: "Piece" }), column("salary_amount", "Salary"),
-		column("canteen", "Canteen", { kind: "check", locked: true, title: "From the Employee; not editable here" }),
-		column("canteen_amount", "Canteen ₹", { short: "Canteen", kind: "edit", title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
-		column("pf", "PF"), column("esi", "ESI"), column("via_cash", "Via cash"), OPTIONAL.welfare_fund, NET,
+		column("canteen", "Canteen", { kind: "check", locked: true, sortable: true, title: "From the Employee; not editable here" }),
+		column("canteen_amount", "Canteen ₹", { short: "Canteen", kind: "edit", sortable: true, title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
+		column("pf", "PF"), column("esi", "ESI"), column("via_cash", "Via cash", { sortable: true }), OPTIONAL.welfare_fund, NET,
 	],
 	pf: [
 		column("shift_rate", "Shift rate", { short: "Rate", blankZero: true }),
@@ -331,14 +352,14 @@ const STEP_COLUMNS = {
 		column("ot_shifts", "OT shifts", { short: "OT sh.", kind: "number", blankZero: true, title: "Shifts above the PF shifts" }),
 		column("piece_amount", "Piece ₹", { short: "Piece", blankZero: true }), column("salary_amount", "Salary"),
 		column("sd_uan", "UAN", { kind: "yes-no", title: "From Employee" }), column("sd_esic", "ESIC", { kind: "yes-no", title: "From Employee" }),
-		column("pf", "PF", { kind: "edit" }), column("esi", "ESI", { kind: "edit" }),
+		column("pf", "PF", { kind: "edit", sortable: true }), column("esi", "ESI", { kind: "edit", sortable: true }),
 		column("canteen_amount", "Canteen", { blankZero: true, deducted: true }), NET,
 	],
 	deductions: [
 		column("salary_amount", "Salary"), column("pf", "PF"), column("esi", "ESI"), OPTIONAL.welfare_fund,
 		column("canteen_amount", "Canteen", { kind: "edit", title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
-		column("advance_balance", "Advance balance", { short: "Balance", muted: true }), column("advance", "Advance", { kind: "edit" }),
-		column("via_cash", "Via cash", { kind: "edit" }), column("other_deductions", "Other", { kind: "edit" }), NET,
+		column("advance_balance", "Advance balance", { short: "Balance", muted: true, sortable: true }), column("advance", "Advance", { kind: "edit", sortable: true }),
+		column("via_cash", "Via cash", { kind: "edit" }), column("other_deductions", "Other deduction", { short: "Other ded.", kind: "edit", sortable: true }), NET,
 	],
 }
 /** Chip views show only the columns that matter for them; `mode` keeps the payment mode column. */
@@ -459,4 +480,67 @@ export function fieldError(field, value, row = {}) {
 	if (field === "via_cash" && amount > 0 && !hasViaCash(row)) return "Via Cash is not ticked on the Employee"
 	if (field === "from_pay_later") return amount > toNumber(row.pay_later_balance) ? `Can't be more than the balance ${formatMoney(row.pay_later_balance)}` : ""
 	return ""
+}
+
+const yesNoText = (flag) => (flag ? "Yes" : "No")
+const hasProfileStat = (row, profile, profileField, fallbackField) => (
+	profile && profileField in profile ? Boolean(profile[profileField]) : toNumber(row[fallbackField]) > 0
+)
+
+/** Row-wise Excel export columns covering every payroll employee record field. */
+export const PAYROLL_EXPORT_COLUMNS = [
+	{ label: "Employee ID", read: (row) => row.employee || "" },
+	{ label: "Employee Name", read: (row) => row.employee_name || "" },
+	{ label: "Unit", read: (row, { branch, profile }) => profile?.branch || branch || "" },
+	{ label: "Department", read: (row) => row.department || "" },
+	{ label: "Employment Type", read: (row) => row.employment_type || "" },
+	{ label: "Mode", read: (row) => (Number(row.pay_later) ? "Pay later" : (row.salary_mode || "")) },
+	{ label: "Slip Method", read: (row) => row.method || "" },
+	{ label: "Bank Status", read: (row) => row.bank_account_status || "" },
+	{ label: "Shifts", sum: true, read: (row) => toNumber(row.shift_count) },
+	{ label: "PF Shifts", sum: true, read: (row) => toNumber(row.payable_days) },
+	{ label: "OT Shifts", sum: true, read: (row) => otShifts(row) },
+	{ label: "Shift Rate", read: (row) => toPaise(row.shift_rate) },
+	{ label: "Min Wages", read: (_row, { profile }) => toPaise(profile?.sd_minimum_wages) },
+	{ label: "Shift Pay", sum: true, read: (row) => toPaise(row.shift_amount) },
+	{ label: "Piece Pay", sum: true, read: (row) => toPaise(row.piece_amount) },
+	{ label: "Salary", sum: true, read: (row) => toPaise(row.salary_amount) },
+	{ label: "UAN", read: (row, { profile }) => yesNoText(hasProfileStat(row, profile, "sd_uan", "pf")) },
+	{ label: "ESIC", read: (row, { profile }) => yesNoText(hasProfileStat(row, profile, "sd_esic", "esi")) },
+	{ label: "PF", sum: true, read: (row) => toPaise(row.pf) },
+	{ label: "ESI", sum: true, read: (row) => toPaise(row.esi) },
+	{ label: "Welfare", sum: true, read: (row) => toPaise(row.welfare_fund) },
+	{ label: "Hostel", read: (row) => yesNoText(Number(row.hostel)) },
+	{ label: "Migrant", read: (row) => yesNoText(Number(row.is_migrant)) },
+	{ label: "Canteen", read: (row) => yesNoText(Number(row.canteen)) },
+	{ label: "Canteen Amount", sum: true, read: (row) => (Number(row.canteen) ? toPaise(row.canteen_amount) : 0) },
+	{ label: "Advance Balance", sum: true, read: (row) => toPaise(row.advance_balance) },
+	{ label: "Advance", sum: true, read: (row) => toPaise(row.advance) },
+	{ label: "Via Cash Ticked", read: (row) => yesNoText(Number(row.employee_via_cash)) },
+	{ label: "Via Cash", sum: true, read: (row) => toPaise(row.via_cash) },
+	{ label: "Leave", sum: true, read: (row) => toPaise(row.leave) },
+	{ label: "Other Deduction", sum: true, read: (row) => toPaise(row.other_deductions) },
+	{ label: "Add to Pay Later", sum: true, read: (row) => toPaise(row.add_to_pay_later) },
+	{ label: "Total Deductions", sum: true, read: (row) => toPaise(row.total_deductions) },
+	{ label: "Total Additions", sum: true, read: (row) => toPaise(row.total_additions) },
+	{ label: "Net Pay", sum: true, read: (row) => toPaise(row.net_amount) },
+	{ label: "Remarks", read: (row) => row.deduction_remarks || "" },
+	{ label: "Issues", read: (row) => (Array.isArray(row.issueList) ? row.issueList : splitIssues(row.issues)).join("; ") },
+	{ label: "Salary Slip", read: (row) => row.salary_slip || "" },
+]
+
+/** Builds `[headers, ...employeeRows, totalRow]` for Excel export of all payroll records. */
+export function buildPayrollExportRows(rows = [], { branch = "", profiles = null } = {}) {
+	const header = PAYROLL_EXPORT_COLUMNS.map((col) => col.label)
+	const dataRows = (rows || []).map((row) => {
+		const profile = profiles?.get?.(row.employee) || null
+		return PAYROLL_EXPORT_COLUMNS.map((col) => col.read(row, { branch, profile }))
+	})
+	if (!dataRows.length) return [header]
+	const totalRow = PAYROLL_EXPORT_COLUMNS.map((col, idx) => {
+		if (idx === 0) return "Total"
+		if (!col.sum) return ""
+		return toPaise(dataRows.reduce((acc, item) => acc + toNumber(item[idx]), 0))
+	})
+	return [header, ...dataRows, totalRow]
 }
