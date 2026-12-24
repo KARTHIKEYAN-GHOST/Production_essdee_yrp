@@ -316,6 +316,7 @@ class TestPpoTimeAndActionSummary(TestCase):
 				"name": f"{TA_PREFIX}TA-1",
 				"status": "In Progress",
 				"expected_delivery": "2027-02-02",
+				"expected_action": "DISPATCH",
 				"last_action": "FILE RECEIPT",
 				"last_rescheduled_date": "2026-12-15",
 				"last_actual_date": "2026-12-16",
@@ -324,6 +325,7 @@ class TestPpoTimeAndActionSummary(TestCase):
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["last_action"], None)
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["last_rescheduled_date"], None)
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["expected_delivery"], "2027-02-10")
+		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["expected_action"], "FABRIC PO RELESING")
 		self.assertNotIn(f"{TA_PREFIX}PPO-CANCELLED", summaries)
 		self.assertNotIn(f"{TA_PREFIX}PPO-NONE", summaries)
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-CLOSED"]["last_action"], "DISPATCH")
@@ -385,23 +387,27 @@ class TestPpoTimeAndActionSummary(TestCase):
 		self.assertEqual(ontime["ta_last_rescheduled_date"], "2026-12-15")
 		self.assertEqual(ontime["ta_last_actual_date"], "2026-12-16")
 		self.assertEqual(ontime["ta_expected_delivery"], "2027-02-02")
+		self.assertEqual(ontime["ta_expected_action"], "DISPATCH")
 
 		delayed = rows[f"{TA_PREFIX}PPO-DELAYED"]
 		self.assertEqual(delayed["status"], ladder.LOT_NOT_LINKED_PO_CREATED)
 		self.assertEqual(delayed["ta_status"], "Delayed")
 		self.assertEqual(delayed["ta_last_action"], "FABRIC PO RELESING")
 		self.assertEqual(delayed["ta_last_rescheduled_date"], "2026-12-07")
+		self.assertEqual(delayed["ta_expected_action"], "DISPATCH")
 
 		none_row = rows[f"{TA_PREFIX}PPO-NONE"]
 		self.assertEqual(none_row["ta_status"], "T&A Not Created")
 		self.assertIsNone(none_row["ta_last_action"])
 		self.assertIsNone(none_row["ta_last_rescheduled_date"])
+		self.assertIsNone(none_row["ta_expected_action"])
 
 		closed_row = rows[f"{TA_PREFIX}PPO-CLOSED"]
 		self.assertEqual(closed_row["status"], ladder.LOTS_CLOSED)
 		self.assertEqual(closed_row["ta_status"], "On Time")
 		self.assertEqual(closed_row["ta_last_action"], "DISPATCH")
 		self.assertEqual(closed_row["ta_last_rescheduled_date"], "2027-01-15")
+		self.assertEqual(closed_row["ta_expected_action"], "DISPATCH")
 
 
 class TestLatestLotDocuments(TestCase):

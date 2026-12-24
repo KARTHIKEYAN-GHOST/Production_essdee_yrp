@@ -381,6 +381,7 @@ export function groupDashboardRows(rows) {
 			ta_last_rescheduled_date: worstTa?.ta_last_rescheduled_date || null,
 			ta_last_actual_date: worstTa?.ta_last_actual_date || null,
 			ta_expected_delivery: worstTa?.ta_expected_delivery || null,
+			ta_expected_action: worstTa?.ta_expected_action || null,
 			lotCount: lots.filter((row) => row.lot).length,
 			item: items.length === 1 ? items[0] : `${items.length} items`,
 			product_category: categories.length > 1 ? `${categories.length} categories` : categories[0] || null,

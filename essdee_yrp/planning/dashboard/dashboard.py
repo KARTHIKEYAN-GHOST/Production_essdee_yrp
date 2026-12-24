@@ -53,6 +53,7 @@ def get_ppo_ta_fields(ta_summary, delivery):
 		"ta_last_rescheduled_date": ta_summary["last_rescheduled_date"] if ta_summary else None,
 		"ta_last_actual_date": ta_summary["last_actual_date"] if ta_summary else None,
 		"ta_expected_delivery": ta_summary["expected_delivery"] if ta_summary else None,
+		"ta_expected_action": ta_summary.get("expected_action") if ta_summary else None,
 	}
 
 

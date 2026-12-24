@@ -143,7 +143,7 @@
 						<td class="pd-date" data-col="ta_expected_delivery">
 							<template v-if="row.ta_expected_delivery">
 								{{ formatDisplayDate(row.ta_expected_delivery) }}
-								<small v-if="row.ta_last_action" class="pd-sub" data-ta-last-action>{{ row.ta_last_action }}</small>
+								<small v-if="row.ta_expected_action" class="pd-sub" data-ta-expected-action>{{ row.ta_expected_action }}</small>
 							</template>
 							<span v-else class="pd-muted">—</span>
 						</td>

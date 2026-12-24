@@ -576,6 +576,7 @@ def get_time_and_action_summaries(against, against_ids):
 			"name": ta["name"],
 			"status": ta.get("status"),
 			"expected_delivery": get_iso_date(expected_delivery),
+			"expected_action": last_row["action"] if last_row else None,
 			"last_action": last_completed["action"] if last_completed else None,
 			"last_rescheduled_date": get_iso_date(last_completed.get("rescheduled_date"))
 			if last_completed

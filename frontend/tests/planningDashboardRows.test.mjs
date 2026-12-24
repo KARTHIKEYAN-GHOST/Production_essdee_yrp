@@ -380,11 +380,12 @@ test("stage-aware table modes drop always-zero downstream columns and surface La
 	assert.ok(sewCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,250,100,DC-020,GRN-015"), sewCsv[1])
 
 	const groupedTa = groupDashboardRows([
-		{ ...knitRows[0], ta_status: "On Time", ta_last_action: "KNITTING", ta_last_rescheduled_date: "2026-12-10", delivery: "2027-01-10" },
-		{ ...knitRows[1], ta_status: "Delayed", ta_last_action: "DYEING", ta_last_rescheduled_date: "2026-12-12", delivery: "2027-01-10" },
+		{ ...knitRows[0], ta_status: "On Time", ta_last_action: "KNITTING", ta_expected_action: "DISPATCH", ta_last_rescheduled_date: "2026-12-10", delivery: "2027-01-10" },
+		{ ...knitRows[1], ta_status: "Delayed", ta_last_action: "DYEING", ta_expected_action: "PACKING", ta_last_rescheduled_date: "2026-12-12", delivery: "2027-01-10" },
 	])[0]
 	assert.equal(groupedTa.ta_status, "Delayed")
 	assert.equal(groupedTa.ta_last_action, "DYEING")
+	assert.equal(groupedTa.ta_expected_action, "PACKING")
 
 	const taMissingCsv = dashboardCsv(
 		[{ ...rows[0], ta_status: TA_NOT_CREATED, ta_last_action: null, ta_last_rescheduled_date: null, ta_expected_delivery: null }],
@@ -514,11 +515,11 @@ test("every status filter preserves the exact same canonical column order", () =
 	}
 })
 
-test("DashboardTable renders Cutting Start/End Date cells and Last Resc Date with ta_last_action subtext", () => {
+test("DashboardTable renders Cutting Start/End Date cells and Last Resc Date with ta_expected_action subtext", () => {
 	const tableSource = readFileSync(new URL("../src/departments/planning/dashboard/DashboardTable.vue", import.meta.url), "utf8")
 	assert.doesNotMatch(tableSource, /Last Action Resc Date/)
 	assert.match(tableSource, /key:\s*"ta_expected_delivery",\s*label:\s*"Last Resc Date"/)
-	assert.match(tableSource, /<small v-if="row\.ta_last_action" class="pd-sub" data-ta-last-action>\{\{\s*row\.ta_last_action\s*\}\}<\/small>/)
+	assert.match(tableSource, /<small v-if="row\.ta_expected_action" class="pd-sub" data-ta-expected-action>\{\{\s*row\.ta_expected_action\s*\}\}<\/small>/)
 	assert.doesNotMatch(tableSource, /data-ta-delay/)
 	assert.match(tableSource, /<td v-if="showCuttingDates" class="pd-date" data-col="cutting_start_date">/)
 	assert.match(tableSource, /formatDisplayDate\(row\.cutting_start_date\)/)
