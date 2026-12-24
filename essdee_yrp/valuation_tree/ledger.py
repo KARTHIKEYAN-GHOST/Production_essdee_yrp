@@ -8,6 +8,7 @@ from essdee_yrp.valuation_tree.traced_fifo import SLE_FIELDS, replay_bucket
 
 PI = "Purchase Invoice Rate Difference"
 WO_CLOSE = "Work Order Excess Usage"
+FIFO_SHIFT = "Cancel FIFO Shift"
 FINAL_ADJUSTMENT_STATUSES = ("Completed", "Reversed", "Draft")
 SETTLED_ENTRY_STATUSES = ("Applied", "Terminal")
 
@@ -186,6 +187,8 @@ class LedgerReader:
 		for row in rows:
 			if row.status not in SETTLED_ENTRY_STATUSES:
 				continue
+			if (row.reversed_type or row.adjustment_type) == FIFO_SHIFT:
+				continue
 			kind = "pi" if (row.reversed_type or row.adjustment_type) == PI else "wo"
 			scope = "own" if row.entry_type == "Source" else "inherited"
 			result[f"{scope}_{kind}"] += flt(row.difference)
@@ -216,7 +219,7 @@ class LedgerReader:
 			pending[target].add(adjustment)
 		for target, adjustment in frappe.db.sql(
 			"""select target_sle, adjustment from `tabYRP Stock Valuation Propagation Entry`
-			where status not in %(settled)s""",
+			where status not in %(settled)s and coalesce(target_sle, '') != ''""",
 			{"settled": SETTLED_ENTRY_STATUSES},
 		):
 			pending[target].add(adjustment)

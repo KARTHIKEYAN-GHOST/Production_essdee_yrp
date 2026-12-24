@@ -357,6 +357,12 @@ def post_close_valuation(doc, excess_plans, outputs, posting_date):
 			)
 
 	close_key = adjustment_allocations[0]["source_sle"] if adjustment_allocations else 1
+	idempotency_key = f"{doc.doctype}:{doc.name}:close:{close_key}"
+	if adjustment_allocations and frappe.db.exists(
+		"YRP Stock Valuation Adjustment",
+		{"idempotency_key": idempotency_key},
+	):
+		idempotency_key = f"{idempotency_key}:{adjustment_allocations[0]['target_sle']}"
 	register_production_links(doc.doctype, doc.name, production_links)
 	create_adjustment(
 		adjustment_type="Work Order Excess Usage",
@@ -364,7 +370,7 @@ def post_close_valuation(doc, excess_plans, outputs, posting_date):
 		source_name=doc.name,
 		effective_date=posting_date,
 		allocations=adjustment_allocations,
-		idempotency_key=f"{doc.doctype}:{doc.name}:close:{close_key}",
+		idempotency_key=idempotency_key,
 	)
 
 
