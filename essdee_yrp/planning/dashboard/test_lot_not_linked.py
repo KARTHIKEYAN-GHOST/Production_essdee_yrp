@@ -316,6 +316,7 @@ class TestPpoTimeAndActionSummary(TestCase):
 				"name": f"{TA_PREFIX}TA-1",
 				"status": "In Progress",
 				"expected_delivery": "2027-02-02",
+				"expected_action": "DISPATCH",
 				"last_action": "FILE RECEIPT",
 				"last_rescheduled_date": "2026-12-15",
 				"last_actual_date": "2026-12-16",
@@ -324,6 +325,7 @@ class TestPpoTimeAndActionSummary(TestCase):
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["last_action"], None)
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["last_rescheduled_date"], None)
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["expected_delivery"], "2027-02-10")
+		self.assertEqual(summaries[f"{TA_PREFIX}PPO-NO-DONE"]["expected_action"], "FABRIC PO RELESING")
 		self.assertNotIn(f"{TA_PREFIX}PPO-CANCELLED", summaries)
 		self.assertNotIn(f"{TA_PREFIX}PPO-NONE", summaries)
 		self.assertEqual(summaries[f"{TA_PREFIX}PPO-CLOSED"]["last_action"], "DISPATCH")
@@ -385,23 +387,27 @@ class TestPpoTimeAndActionSummary(TestCase):
 		self.assertEqual(ontime["ta_last_rescheduled_date"], "2026-12-15")
 		self.assertEqual(ontime["ta_last_actual_date"], "2026-12-16")
 		self.assertEqual(ontime["ta_expected_delivery"], "2027-02-02")
+		self.assertEqual(ontime["ta_expected_action"], "DISPATCH")
 
 		delayed = rows[f"{TA_PREFIX}PPO-DELAYED"]
 		self.assertEqual(delayed["status"], ladder.LOT_NOT_LINKED_PO_CREATED)
 		self.assertEqual(delayed["ta_status"], "Delayed")
 		self.assertEqual(delayed["ta_last_action"], "FABRIC PO RELESING")
 		self.assertEqual(delayed["ta_last_rescheduled_date"], "2026-12-07")
+		self.assertEqual(delayed["ta_expected_action"], "DISPATCH")
 
 		none_row = rows[f"{TA_PREFIX}PPO-NONE"]
 		self.assertEqual(none_row["ta_status"], "T&A Not Created")
 		self.assertIsNone(none_row["ta_last_action"])
 		self.assertIsNone(none_row["ta_last_rescheduled_date"])
+		self.assertIsNone(none_row["ta_expected_action"])
 
 		closed_row = rows[f"{TA_PREFIX}PPO-CLOSED"]
 		self.assertEqual(closed_row["status"], ladder.LOTS_CLOSED)
 		self.assertEqual(closed_row["ta_status"], "On Time")
 		self.assertEqual(closed_row["ta_last_action"], "DISPATCH")
 		self.assertEqual(closed_row["ta_last_rescheduled_date"], "2027-01-15")
+		self.assertEqual(closed_row["ta_expected_action"], "DISPATCH")
 
 
 class TestLatestLotDocuments(TestCase):
@@ -454,15 +460,35 @@ class TestLatestLotDocuments(TestCase):
 		self.assertEqual(
 			{proc: entry[1] for proc, entry in dcs[lot_a].items()},
 			{
-				"Knitting": {"name": f"{TA_PREFIX}DC-OLD", "posting_date": "2026-12-10", "process_name": "Knitting"},
-				"Dyeing": {"name": f"{TA_PREFIX}DC-NEW", "posting_date": "2026-12-15", "process_name": "Dyeing"},
+				"Knitting": {
+					"name": f"{TA_PREFIX}DC-OLD",
+					"posting_date": "2026-12-10",
+					"posting_time": "09:00:00",
+					"process_name": "Knitting",
+				},
+				"Dyeing": {
+					"name": f"{TA_PREFIX}DC-NEW",
+					"posting_date": "2026-12-15",
+					"posting_time": "11:00:00",
+					"process_name": "Dyeing",
+				},
 			},
 		)
 		self.assertEqual(
 			{proc: entry[1] for proc, entry in grns[lot_a].items()},
 			{
-				"Knitting": {"name": f"{TA_PREFIX}GRN-OLD", "posting_date": "2026-12-11", "process_name": "Knitting"},
-				"Dyeing": {"name": f"{TA_PREFIX}GRN-NEW", "posting_date": "2026-12-16", "process_name": "Dyeing"},
+				"Knitting": {
+					"name": f"{TA_PREFIX}GRN-OLD",
+					"posting_date": "2026-12-11",
+					"posting_time": "09:00:00",
+					"process_name": "Knitting",
+				},
+				"Dyeing": {
+					"name": f"{TA_PREFIX}GRN-NEW",
+					"posting_date": "2026-12-16",
+					"posting_time": "14:00:00",
+					"process_name": "Dyeing",
+				},
 			},
 		)
 		# Dyeing is newer than Knitting, so pick_latest_stage_document across both returns Dyeing.
@@ -556,3 +582,280 @@ class TestLatestLotDocuments(TestCase):
 			self.assertEqual(production_orders.get_latest_delivery_challans_by_process(["L-1"]), {})
 			self.assertEqual(production_orders.get_latest_goods_received_notes_by_process(["L-1"]), {})
 		sql.assert_not_called()
+
+	def test_rework_dcs_and_grns_are_excluded_from_latest_stage_documents(self):
+		lot_a = f"{TA_PREFIX}LOT-A"
+		frappe.db.sql(
+			"""insert into `tabYRP Delivery Challan`
+			(name, lot, posting_date, posting_time, process_name, docstatus, is_rework)
+			values (%s, %s, '2026-12-25', '18:00:00', 'Dyeing', 1, 1)""",
+			(f"{TA_PREFIX}DC-REWORK", lot_a),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note`
+			(name, lot, posting_date, posting_time, process_name, docstatus, is_return, is_rework)
+			values (%s, %s, '2026-12-25', '18:00:00', 'Dyeing', 1, 0, 1)""",
+			(f"{TA_PREFIX}GRN-REWORK", lot_a),
+		)
+		dcs = production_orders.get_latest_delivery_challans_by_process([lot_a])
+		grns = production_orders.get_latest_goods_received_notes_by_process([lot_a])
+		self.assertEqual(dcs[lot_a]["Dyeing"][1]["name"], f"{TA_PREFIX}DC-NEW")
+		self.assertEqual(grns[lot_a]["Dyeing"][1]["name"], f"{TA_PREFIX}GRN-NEW")
+
+	def test_multi_lot_po_grns_are_resolved_and_non_qualifying_pos_are_excluded(self):
+		lot_a, lot_b = f"{TA_PREFIX}LOT-A", f"{TA_PREFIX}LOT-B"
+		# Multi-lot PO GRN has parent lot=NULL and child item rows for lot_a and lot_b
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note`
+			(name, lot, against, against_id, posting_date, posting_time, process_name, docstatus, is_return)
+			values (%s, NULL, 'Purchase Order', 'PO-YARN-1', '2026-12-20', '10:00:00', NULL, 1, 0)""",
+			(f"{TA_PREFIX}GRN-PO-MULTI",),
+		)
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note Item`
+			(name, parent, parenttype, parentfield, idx, lot, item_variant, quantity)
+			values
+				(%s, %s, 'YRP Goods Received Note', 'items', 1, %s, 'Yarn-40s', 50),
+				(%s, %s, 'YRP Goods Received Note', 'items', 2, %s, 'Yarn-40s', 60)""",
+			(f"{TA_PREFIX}GRNI-M1", f"{TA_PREFIX}GRN-PO-MULTI", lot_a, f"{TA_PREFIX}GRNI-M2", f"{TA_PREFIX}GRN-PO-MULTI", lot_b),
+		)
+		# Newer trims/accessory PO GRN must NOT override qualifying yarn/fabric PO GRN
+		frappe.db.sql(
+			"""insert into `tabYRP Goods Received Note`
+			(name, lot, against, against_id, posting_date, posting_time, process_name, docstatus, is_return)
+			values (%s, %s, 'Purchase Order', 'PO-TRIMS-1', '2026-12-22', '12:00:00', NULL, 1, 0)""",
+			(f"{TA_PREFIX}GRN-PO-TRIMS", lot_a),
+		)
+		result = production_orders.get_latest_purchase_order_grns(
+			[lot_a, lot_b],
+			qualifying_pos_by_lot={lot_a: {"PO-YARN-1"}, lot_b: {"PO-YARN-1"}},
+		)
+		self.assertEqual(result[lot_a]["name"], f"{TA_PREFIX}GRN-PO-MULTI")
+		self.assertEqual(result[lot_a]["posting_date"], "2026-12-20")
+		self.assertEqual(result[lot_b]["name"], f"{TA_PREFIX}GRN-PO-MULTI")
+		# Lot without any qualifying yarn/fabric PO must not pick up trims PO GRN
+		no_yarn = production_orders.get_latest_purchase_order_grns([lot_a], qualifying_pos_by_lot={})
+		self.assertNotIn(lot_a, no_yarn)
+
+	def test_unlinked_ppo_converts_boxes_to_pieces_from_fg_master_or_approved_ipd_not_ratio(self):
+		# FG Item Master takes precedence; otherwise single approved IPD packing_combo is used (ignoring unapproved IPDs).
+		def fake_get_all(doctype, filters=None, fields=None, **kwargs):
+			if doctype == "SD YRP FG Item Master":
+				if "name" in (filters or {}):
+					return [{"name": "VEST-FG", "item": "VEST-FG", "pcs_per_box": 12}]
+				return []
+			if doctype == "YRP Item Production Detail":
+				return [
+					{"item": "VEST-IPD", "packing_combo": 5, "approval_status": "Approved"},
+					{"item": "VEST-IPD", "packing_combo": 10, "approval_status": "Draft"},
+					{"item": "VEST-DRAFT", "packing_combo": 10, "approval_status": "Not Approved"},
+					{"item": "VEST-AMBIG", "packing_combo": 5, "approval_status": "Approved"},
+					{"item": "VEST-AMBIG", "packing_combo": 12, "approval_status": "Approved"},
+				]
+			return []
+
+		with (
+			patch.object(production_orders.frappe.db, "exists", return_value=True),
+			patch.object(production_orders.frappe.db, "has_column", return_value=True),
+			patch.object(production_orders.frappe, "get_all", side_effect=fake_get_all),
+		):
+			ppb = production_orders.get_item_pieces_per_box(["VEST-FG", "VEST-IPD", "VEST-DRAFT", "VEST-AMBIG"])
+		self.assertEqual(ppb["VEST-FG"], (12.0, "fg item master"))
+		self.assertEqual(ppb["VEST-IPD"], (5.0, "packing combo"))
+		self.assertNotIn("VEST-DRAFT", ppb)
+		self.assertNotIn("VEST-AMBIG", ppb)
+
+		# get_unlinked_ppo_pieces converts only truly unlinked PPOs with precedence:
+		# FG Item Master -> explicit PPO production_detail -> single approved IPD packing_combo.
+		unlinked_orders = [
+			{"name": "PPO-U1", "delivery_date": "2027-02-01", "posting_date": "2026-12-01"},
+			{
+				"name": "PPO-U2",
+				"delivery_date": "2027-02-01",
+				"posting_date": "2026-12-01",
+				"production_detail": "IPD-EXPLICIT",
+			},
+			{
+				"name": "PPO-U3",
+				"delivery_date": "2027-02-01",
+				"posting_date": "2026-12-01",
+				"production_detail": "IPD-EXPLICIT",
+			},
+		]
+		ppos = {
+			"PPO-U1": {
+				"delivery": "2027-02-01",
+				"item": "VEST-IPD",
+				"item_name": "Vest IPD",
+				"boxes": 50.0,
+				"pieces": None,
+				"lot_shares": {},
+			},
+			"PPO-U2": {
+				"delivery": "2027-02-01",
+				"item": "VEST-FG",
+				"item_name": "Vest FG",
+				"boxes": 10.0,
+				"pieces": None,
+				"lot_shares": {},
+			},
+			"PPO-U3": {
+				"delivery": "2027-02-01",
+				"item": "VEST-AMBIG",
+				"item_name": "Vest Ambig",
+				"boxes": 10.0,
+				"pieces": None,
+				"lot_shares": {},
+			},
+		}
+		with (
+			patch.object(
+				dashboard,
+				"get_item_pieces_per_box",
+				return_value={
+					"VEST-IPD": (5.0, "packing combo"),
+					"VEST-FG": (12.0, "fg item master"),
+				},
+			),
+			patch.object(dashboard.frappe.db, "has_column", return_value=True),
+			patch.object(
+				dashboard.frappe,
+				"get_all",
+				return_value=[{"name": "IPD-EXPLICIT", "packing_combo": 10, "approval_status": "Approved"}],
+			),
+		):
+			converted = dashboard.get_unlinked_ppo_pieces(unlinked_orders, ppos)
+		self.assertEqual(converted["PPO-U1"], (250.0, 5.0, "packing combo"))
+		# FG Item Master (12) beats explicit production_detail (10)
+		self.assertEqual(converted["PPO-U2"], (120.0, 12.0, "fg item master"))
+		# Explicit production_detail (10) resolves when FG Item Master is absent
+		self.assertEqual(converted["PPO-U3"], (100.0, 10.0, "packing combo"))
+
+	def test_unlinked_ppo_ignores_unapproved_explicit_production_detail(self):
+		unlinked_orders = [
+			{
+				"name": "PPO-FALLBACK",
+				"delivery_date": "2027-02-01",
+				"posting_date": "2026-12-01",
+				"production_detail": "IPD-UNAPPROVED-1",
+			},
+			{
+				"name": "PPO-NONE",
+				"delivery_date": "2027-02-01",
+				"posting_date": "2026-12-01",
+				"production_detail": "IPD-UNAPPROVED-2",
+			},
+			{
+				"name": "PPO-APPROVED",
+				"delivery_date": "2027-02-01",
+				"posting_date": "2026-12-01",
+				"production_detail": "IPD-APPROVED",
+			},
+		]
+		ppos = {
+			"PPO-FALLBACK": {
+				"delivery": "2027-02-01",
+				"item": "VEST-IPD",
+				"item_name": "Vest IPD",
+				"boxes": 10.0,
+				"pieces": None,
+				"lot_shares": {},
+			},
+			"PPO-NONE": {
+				"delivery": "2027-02-01",
+				"item": "VEST-NO-APPROVED",
+				"item_name": "Vest No Approved",
+				"boxes": 10.0,
+				"pieces": None,
+				"lot_shares": {},
+			},
+			"PPO-APPROVED": {
+				"delivery": "2027-02-01",
+				"item": "VEST-NO-APPROVED",
+				"item_name": "Vest No Approved",
+				"boxes": 10.0,
+				"pieces": None,
+				"lot_shares": {},
+			},
+		}
+		# Even if a stub ignores filters and returns unapproved rows, both the query filter and Python guard reject them.
+		ipd_rows = [
+			{"name": "IPD-UNAPPROVED-1", "packing_combo": 20, "approval_status": "Not Approved"},
+			{"name": "IPD-UNAPPROVED-2", "packing_combo": 15, "approval_status": "Draft"},
+			{"name": "IPD-APPROVED", "packing_combo": 8, "approval_status": "Approved"},
+		]
+		with (
+			patch.object(
+				dashboard,
+				"get_item_pieces_per_box",
+				return_value={"VEST-IPD": (5.0, "packing combo")},
+			),
+			patch.object(dashboard.frappe.db, "has_column", return_value=True),
+			patch.object(dashboard.frappe, "get_all", return_value=ipd_rows) as get_all,
+		):
+			converted = dashboard.get_unlinked_ppo_pieces(unlinked_orders, ppos)
+		self.assertEqual(get_all.call_args.kwargs["filters"]["approval_status"], "Approved")
+		self.assertIn("approval_status", get_all.call_args.kwargs["fields"])
+		# Falls back to the item's single approved IPD (5) instead of unapproved explicit IPD (20)
+		self.assertEqual(converted["PPO-FALLBACK"], (50.0, 5.0, "packing combo"))
+		# Unapproved explicit IPD with no fallback remains unconverted (None)
+		self.assertNotIn("PPO-NONE", converted)
+		# Approved explicit IPD is used
+		self.assertEqual(converted["PPO-APPROVED"], (80.0, 8.0, "packing combo"))
+
+
+class TestCuttingPlanDates(TestCase):
+	def setUp(self):
+		self.addCleanup(frappe.db.rollback)
+		lot_a, lot_b = f"{TA_PREFIX}CP-LOT-A", f"{TA_PREFIX}CP-LOT-B"
+		for name, lot, docstatus, cp_status, start_date, end_date in [
+			(f"{TA_PREFIX}CP-1", lot_a, 1, "Cutting In Progress", "2026-12-10", "2026-12-14"),
+			(f"{TA_PREFIX}CP-2", lot_a, 1, "Completed", "2026-12-08", "2026-12-18"),
+			# Cancelled cp_status and non-submitted docstatus must be excluded
+			(f"{TA_PREFIX}CP-CAN", lot_a, 1, "Cancelled", "2026-12-01", "2026-12-30"),
+			(f"{TA_PREFIX}CP-DRAFT", lot_a, 0, "Planned", "2026-12-02", "2026-12-29"),
+			(f"{TA_PREFIX}CP-DOC2", lot_b, 2, "Completed", "2026-12-05", "2026-12-20"),
+		]:
+			frappe.db.sql(
+				"""insert into `tabSD YRP Cutting Plan`
+				(name, lot, docstatus, cp_status, cutting_start_date, cutting_end_date)
+				values (%s, %s, %s, %s, %s, %s)""",
+				(name, lot, docstatus, cp_status, start_date, end_date),
+			)
+
+	def test_lot_metrics_exposes_cutting_dates_only_when_include_dashboard_is_true(self):
+		lot_a, lot_b = f"{TA_PREFIX}CP-LOT-A", f"{TA_PREFIX}CP-LOT-B"
+		lots = [
+			{"name": lot_a, "item": "ITEM-A", "total_order_quantity": 100},
+			{"name": lot_b, "item": "ITEM-B", "total_order_quantity": 100},
+		]
+		non_dash = dashboard.LotMetrics(lots, sewing_processes=[], include_dashboard=False)
+		summary_off = non_dash.get_summary(lot_a)
+		self.assertNotIn("cutting_start_date", summary_off)
+		self.assertNotIn("cutting_end_date", summary_off)
+
+		dash_metrics = dashboard.LotMetrics(lots, sewing_processes=[], include_dashboard=True)
+		summary_a = dash_metrics.get_summary(lot_a)
+		summary_b = dash_metrics.get_summary(lot_b)
+		self.assertEqual(summary_a["cutting_start_date"], "2026-12-08")
+		self.assertEqual(summary_a["cutting_end_date"], "2026-12-18")
+		self.assertIsNone(summary_b["cutting_start_date"])
+		self.assertIsNone(summary_b["cutting_end_date"])
+
+		# Lot row carries dates from summary; PPO-only row sets both to None
+		lot_row = dashboard.get_lot_row(
+			{**LOT, "name": lot_a},
+			PPOS["PPO-1"],
+			dash_metrics,
+			has_work_order=True,
+			summary=summary_a,
+		)
+		self.assertEqual(lot_row["cutting_start_date"], "2026-12-08")
+		self.assertEqual(lot_row["cutting_end_date"], "2026-12-18")
+		ppo_row = dashboard.get_ppo_only_row(
+			{"name": "PPO-2", "posting_date": "2026-12-01"},
+			PPOS["PPO-2"],
+			ladder.LOT_NOT_LINKED,
+		)
+		self.assertIsNone(ppo_row["cutting_start_date"])
+		self.assertIsNone(ppo_row["cutting_end_date"])

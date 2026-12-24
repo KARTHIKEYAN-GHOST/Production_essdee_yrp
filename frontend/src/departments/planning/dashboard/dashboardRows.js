@@ -5,9 +5,10 @@ export const PO_CREATED = "PO Created"
 export const MATERIAL_RECEIVED = "Yarn / Fabric Received"
 export const FABRIC_NOT_RECEIVED = "Fabric not received"
 export const WAITING_FOR_CUTTING = "Waiting for cutting"
+export const IN_CUTTING = "In cutting"
 export const WAITING_FOR_SEWING = "Waiting for sewing"
 export const READY_FOR_PACKING = "Ready for packing"
-export const NO_DC_GRN_STATUSES = new Set([NO_WORK_ORDER, FABRIC_NOT_RECEIVED, WAITING_FOR_CUTTING, WAITING_FOR_SEWING, READY_FOR_PACKING])
+export const NO_DC_GRN_STATUSES = new Set([NO_WORK_ORDER, FABRIC_NOT_RECEIVED, WAITING_FOR_CUTTING, IN_CUTTING, WAITING_FOR_SEWING, READY_FOR_PACKING])
 export const LOT_NOT_LINKED = "Lot not linked"
 export const LOT_NOT_LINKED_PO_CREATED = "Lot not linked, PO created"
 export const LOTS_CLOSED = "Lots closed, PPO open"
@@ -51,6 +52,7 @@ export function taStatusTone(status) {
 }
 
 const UNLINKED_PPO_STATUSES = new Set([LOT_NOT_LINKED, LOT_NOT_LINKED_PO_CREATED])
+const BALANCE_STATUSES = new Set(["Packing in progress", "Dispatched"])
 
 /** True when the active Status filter selects only unlinked PPO statuses (Lot not linked / PO created). */
 export function isPpoOnlyStatusFilter(statuses = []) {
@@ -62,7 +64,22 @@ export function isPoCreatedStatusFilter(statuses = []) {
 	return statuses.length === 1 && statuses[0] === PO_CREATED
 }
 
-const CUTTING_STAGE_STATUSES = new Set(["In cutting", "Waiting for sewing"])
+/** T&A Status and Last Resc Date are shown as separate columns across all dashboard filters and Home. */
+export function isSplitTaStatusFilter() {
+	return true
+}
+
+/** True only when the Balance column should be shown (Packing in progress and Dispatched). */
+export function showBalanceColumn(statuses = []) {
+	return statuses.length > 0 && statuses.every((status) => BALANCE_STATUSES.has(status))
+}
+
+const CUTTING_STAGE_STATUSES = new Set([IN_CUTTING, WAITING_FOR_SEWING])
+
+/** True when Cutting Start Date and Cutting End Date replace Last DC / Last GRN (In cutting, alone or with Waiting for sewing). */
+export function showCuttingDatesColumn(statuses = []) {
+	return statuses.length > 0 && statuses.includes(IN_CUTTING) && statuses.every((status) => CUTTING_STAGE_STATUSES.has(status))
+}
 const SEWING_STAGE_STATUSES = new Set(["In sewing", "Ready for packing"])
 const PACKING_STAGE_STATUSES = new Set(["Packing in progress"])
 const FULL_STAGE_STATUSES = new Set(["Dispatched", TA_NOT_CREATED, ...Object.keys(PPO_ONLY_CAPTIONS)])
@@ -285,14 +302,36 @@ function furthestBehind(lots) {
 	return open.reduce((behind, row) => ((row.status_rank ?? 0) < (behind.status_rank ?? 0) ? row : behind))
 }
 
+function docSortKey(doc) {
+	if (!doc) return ""
+	return `${doc.posting_date || ""}\t${doc.posting_time || ""}\t${doc.name || ""}`
+}
+
 function latestDocument(lots, field) {
 	const docs = lots.map((row) => row[field]).filter(Boolean)
 	if (!docs.length) return null
 	return docs.reduce((best, doc) => (
 		String(doc.posting_date || "").localeCompare(String(best.posting_date || "")) > 0
-		|| (doc.posting_date === best.posting_date && String(doc.name).localeCompare(String(best.name), undefined, { numeric: true }) > 0)
+		|| (doc.posting_date === best.posting_date && String(doc.posting_time || "").localeCompare(String(best.posting_time || "")) > 0)
+		|| (doc.posting_date === best.posting_date && (doc.posting_time || "") === (best.posting_time || "") && String(doc.name).localeCompare(String(best.name), undefined, { numeric: true }) > 0)
 			? doc : best
 	))
+}
+
+function groupedPreviousStage(behind, behindLots) {
+	return behind?.previous_stage || behindLots.find((row) => row.previous_stage)?.previous_stage || null
+}
+
+function earliestDate(lots, field) {
+	const dates = lots.map((row) => row[field]).filter(Boolean)
+	if (!dates.length) return null
+	return dates.reduce((best, date) => (String(date) < String(best) ? date : best))
+}
+
+function latestDate(lots, field) {
+	const dates = lots.map((row) => row[field]).filter(Boolean)
+	if (!dates.length) return null
+	return dates.reduce((best, date) => (String(date) > String(best) ? date : best))
 }
 
 /** One row per PPO from the filtered lots: quantities summed, PPO Qty once, status = furthest-behind open lot. */
@@ -306,8 +345,13 @@ export function groupDashboardRows(rows) {
 		lots.flatMap(rowStatuses).forEach((name) => { mix[name] = (mix[name] || 0) + 1 })
 		const behind = furthestBehind(lots)
 		const { status, status_rank } = behind
+		const behindLots = lots.filter((row) => row.status === status)
+		const nullableFields = new Set(["ppo_qty", "balance"])
 		const sums = Object.fromEntries(
-			[...SUMMED_FIELDS, "to_alternative", "process_delivered", "process_received"].map((field) => [field, sum(lots, (row) => row[field])]),
+			[...SUMMED_FIELDS, "to_alternative", "process_delivered", "process_received"].map((field) => [
+				field,
+				nullableFields.has(field) && lots.every((row) => row[field] == null) ? null : sum(lots, (row) => row[field]),
+			]),
 		)
 		const uniqueUom = (field) => {
 			const uoms = [...new Set(lots.map((row) => row[field]).filter(Boolean))]
@@ -318,15 +362,18 @@ export function groupDashboardRows(rows) {
 			lots[0],
 		)
 		return {
-			ppo, isGroup: true, lots, items, mix, status, status_rank, previous_stage: behind?.previous_stage || null, ...sums,
+			ppo, isGroup: true, lots, items, mix, status, status_rank, previous_stage: groupedPreviousStage(behind, behindLots), ...sums,
 			process_delivered_uom: uniqueUom("process_delivered_uom"),
 			process_received_uom: uniqueUom("process_received_uom"),
 			is_set: lots.some((row) => row.is_set),
 			lot: lots.map((row) => row.lot).filter(Boolean).join(", "),
 			closed_lots: lots.map((row) => row.closed_lots).filter(Boolean).join(", ") || null,
 			purchase_orders: [...new Map(lots.flatMap((row) => row.purchase_orders || []).map((order) => [order.name, order])).values()],
-			last_dc: latestDocument(lots, "last_dc"),
-			last_grn: latestDocument(lots, "last_grn"),
+			last_dc: latestDocument(behindLots, "last_dc") || latestDocument(lots, "last_dc"),
+			last_grn: latestDocument(behindLots, "last_grn") || latestDocument(lots, "last_grn"),
+			po_last_grn: latestDocument(lots, "po_last_grn"),
+			cutting_start_date: earliestDate(lots, "cutting_start_date"),
+			cutting_end_date: latestDate(lots, "cutting_end_date"),
 			delivery: worstTa?.delivery || lots[0]?.delivery || null,
 			ta_name: worstTa?.ta_name || null,
 			ta_status: worstTa?.ta_status || null,
@@ -334,6 +381,7 @@ export function groupDashboardRows(rows) {
 			ta_last_rescheduled_date: worstTa?.ta_last_rescheduled_date || null,
 			ta_last_actual_date: worstTa?.ta_last_actual_date || null,
 			ta_expected_delivery: worstTa?.ta_expected_delivery || null,
+			ta_expected_action: worstTa?.ta_expected_action || null,
 			lotCount: lots.filter((row) => row.lot).length,
 			item: items.length === 1 ? items[0] : `${items.length} items`,
 			product_category: categories.length > 1 ? `${categories.length} categories` : categories[0] || null,
@@ -345,6 +393,8 @@ export function groupDashboardRows(rows) {
 	})
 }
 
+const dateSortValue = (value) => value || ""
+
 const SORT_VALUES = {
 	ppo: (row) => row.ppo,
 	lot: (row) => row.lotCount ?? row.lot,
@@ -352,7 +402,7 @@ const SORT_VALUES = {
 	product_category: (row) => row.product_category,
 	status: (row) => displayRank(row.status, row.status_rank),
 	previous_stage: (row) => row.previous_stage || "",
-	ppo_qty: (row, ppos = {}) => (isPpoOnlyRow(row) && row.ppo_qty == null ? ppos[row.ppo]?.boxes ?? row.ppo_qty : row.ppo_qty),
+	ppo_qty: (row, ppos = {}) => (isPpoOnlyRow(row) && row.ppo_qty == null ? ppos[row.ppo]?.pieces ?? ppos[row.ppo]?.boxes ?? row.ppo_qty : row.ppo_qty),
 	qty: (row) => row.qty,
 	cut: (row) => row.cut,
 	stitch: (row) => row.stitch,
@@ -362,12 +412,16 @@ const SORT_VALUES = {
 	process_delivered: (row) => Number(row.process_delivered) || 0,
 	process_received: (row) => Number(row.process_received) || 0,
 	purchase_orders: (row) => purchaseOrderNames(row),
-	last_dc: (row) => row.last_dc?.name || "",
-	last_grn: (row) => row.last_grn?.name || "",
+	cutting_start_date: (row) => dateSortValue(row.cutting_start_date),
+	cutting_end_date: (row) => dateSortValue(row.cutting_end_date),
+	last_dc: (row) => docSortKey(row.last_dc),
+	last_grn: (row) => docSortKey(row.last_grn),
+	po_last_grn: (row) => docSortKey(row.po_last_grn),
 	ta_status: (row) => TA_STATUS_RANK[row.ta_status] ?? 99,
+	ta_expected_delivery: (row) => dateSortValue(row.ta_expected_delivery),
 	ta_last_action: (row) => row.ta_last_action || "",
-	ta_last_rescheduled_date: (row) => row.ta_last_rescheduled_date || "",
-	delivery: (row) => row.delivery || "",
+	ta_last_rescheduled_date: (row) => dateSortValue(row.ta_last_rescheduled_date),
+	delivery: (row) => dateSortValue(row.delivery),
 }
 
 function compareValues(first, second) {
@@ -385,14 +439,15 @@ export function sortDashboardRows(rows, sort, ppos = {}) {
 export const purchaseOrderNames = (row) => (row.purchase_orders || []).map((order) => order.name).join(", ")
 
 export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options = {}) {
-	const { hideTaActions = false } = options
-	const taHeaders = hideTaActions
-		? ["T&A Status", "Delivery Date (PPO)"]
-		: ["T&A Status", "Last Action", "Last Rescheduled Date", "Delivery Date (PPO)"]
+	const splitTaExpected = options.splitTaExpected ?? true
+	const showBalance = options.showBalance ?? (viewMode === "packing")
+	const taHeaders = splitTaExpected
+		? ["T&A Status", "Last Resc Date", "Delivery Date (PPO)"]
+		: ["T&A Status", "Delivery Date (PPO)"]
 	const taValues = (row) => (
-		hideTaActions
-			? [row.ta_status || "", row.delivery || ""]
-			: [row.ta_status || "", row.ta_last_action || "", row.ta_last_rescheduled_date || "", row.delivery || ""]
+		splitTaExpected
+			? [row.ta_status || "", row.ta_expected_delivery || "", row.delivery || ""]
+			: [row.ta_status || "", row.delivery || ""]
 	)
 	if (viewMode === true || viewMode === "ppo-only") {
 		const { hideLot = false, lotLabel = null } = options
@@ -405,23 +460,24 @@ export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options
 			index + 1, row.ppo,
 			...(hideLot ? [] : [row.lot || row.closed_lots || purchaseOrderNames(row)]),
 			row.item, row.product_category || "", row.status,
-			ppos[row.ppo]?.boxes ?? row.ppo_qty ?? "", ...taValues(row),
+			row.ppo_qty ?? ppos[row.ppo]?.pieces ?? ppos[row.ppo]?.boxes ?? "", ...taValues(row),
 		])
 		return csvText([header, ...lines])
 	}
 	if (viewMode === "po-created") {
-		const header = ["#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status", "PPO Qty", "Lot Qty", "Purchase Order", "Balance", ...taHeaders]
+		const header = ["#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status", "PPO Qty", "Lot Qty", "Purchase Order", "Last GRN Date", ...taHeaders]
 		const lines = rows.map((row, index) => [
 			index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
-			row.ppo_qty, row.qty, purchaseOrderNames(row), row.balance, ...taValues(row),
+			row.ppo_qty, row.qty, purchaseOrderNames(row), row.po_last_grn?.posting_date || "", ...taValues(row),
 		])
 		return csvText([header, ...lines])
 	}
 	if (viewMode === "pre-cutting" || viewMode === "cutting" || viewMode === "sewing" || viewMode === "packing") {
-		const { hideDc = false, hideGrn = false, showPreviousStage = false, showProcessTotals = false } = options
+		const { hideDc = false, hideGrn = false, showCuttingDates = false, showPreviousStage = false, showProcessTotals = false } = options
 		const hasCut = viewMode === "cutting" || viewMode === "sewing" || viewMode === "packing"
 		const hasStitch = viewMode === "sewing" || viewMode === "packing"
 		const hasPacked = viewMode === "packing"
+		const hasCuttingDates = viewMode === "cutting" && showCuttingDates
 		const header = [
 			"#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status",
 			...(showPreviousStage ? ["Previous Stage"] : []),
@@ -430,9 +486,11 @@ export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options
 			...(hasCut ? ["Cut Qty"] : []),
 			...(hasStitch ? ["Stitching Qty"] : []),
 			...(hasPacked ? ["Packed Qty", "Dispatched Qty", "Moved to alternative"] : []),
+			...(hasCuttingDates ? ["Cutting Start Date", "Cutting End Date"] : []),
 			...(hideDc ? [] : ["Last DC"]),
 			...(hideGrn ? [] : ["Last GRN"]),
-			"Balance", ...taHeaders,
+			...(showBalance ? ["Balance"] : []),
+			...taHeaders,
 		]
 		const lines = rows.map((row, index) => [
 			index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
@@ -442,9 +500,11 @@ export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options
 			...(hasCut ? [row.cut] : []),
 			...(hasStitch ? [row.stitch] : []),
 			...(hasPacked ? [row.packed, row.dispatch, row.to_alternative || 0] : []),
+			...(hasCuttingDates ? [row.cutting_start_date || "", row.cutting_end_date || ""] : []),
 			...(hideDc ? [] : [row.last_dc?.name || ""]),
 			...(hideGrn ? [] : [row.last_grn?.name || ""]),
-			row.balance, ...taValues(row),
+			...(showBalance ? [row.balance] : []),
+			...taValues(row),
 		])
 		return csvText([header, ...lines])
 	}
@@ -454,14 +514,18 @@ export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options
 		...(showPreviousStage ? ["Previous Stage"] : []),
 		"PPO Qty", "Lot Qty",
 		...(showProcessTotals ? ["Total Delivered", "Total Received"] : []),
-		"Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative", "Balance", ...taHeaders,
+		"Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative",
+		...(showBalance ? ["Balance"] : []),
+		...taHeaders,
 	]
 	const lines = rows.map((row, index) => [
 		index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
 		...(showPreviousStage ? [row.previous_stage || ""] : []),
 		row.ppo_qty, row.qty,
 		...(showProcessTotals ? [row.process_delivered || 0, row.process_received || 0] : []),
-		row.cut, row.stitch, row.packed, row.dispatch, row.to_alternative || 0, row.balance, ...taValues(row),
+		row.cut, row.stitch, row.packed, row.dispatch, row.to_alternative || 0,
+		...(showBalance ? [row.balance] : []),
+		...taValues(row),
 	])
 	return csvText([header, ...lines])
 }

@@ -34,7 +34,13 @@
 .pd-filter__chip button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; color: var(--erp-text-muted); background: none; border: 0; border-radius: 50%; font-size: 14px; line-height: 1; cursor: pointer; }
 .pd-filter__chip button:hover { color: var(--pd-red); background: var(--pd-red-fill); }
 .pd-filter__chip--more { padding-right: 10px; color: var(--erp-text-muted); }
-.pd-filter__search { padding: 8px; border-bottom: 1px solid var(--erp-border); }
+.pd-filter__header { border-bottom: 1px solid var(--erp-border); }
+.pd-filter__search { padding: 8px; }
+.pd-filter__actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 8px; }
+.pd-filter__action { padding: 3px 8px; color: var(--erp-accent-ink); font: inherit; font-size: 12px; font-weight: 600; background: var(--erp-accent-soft); border: 1px solid var(--erp-accent-border); border-radius: var(--erp-control-radius); cursor: pointer; }
+.pd-filter__action:hover:not(:disabled) { filter: brightness(0.96); }
+.pd-filter__action--danger { color: var(--pd-red); background: var(--pd-red-fill); border-color: var(--pd-red-line); }
+.pd-filter__action:disabled { opacity: 0.45; cursor: not-allowed; }
 .pd-filter__option { display: flex; flex: 1; align-items: baseline; gap: 10px; min-width: 0; }
 .p-multiselect-option:has(.pd-filter__option.is-first) { background: var(--erp-surface-hover); }
 .pd-filter__option small { margin-left: auto; overflow: hidden; color: var(--erp-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

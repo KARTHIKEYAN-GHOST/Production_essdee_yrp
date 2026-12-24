@@ -83,7 +83,7 @@ def save_ipd(
 		if doc.approval_status == "Approved" and set(values) - set(APPROVED_EDIT_FIELDS):
 			frappe.throw(
 				_(
-					"Approved IPDs are read only except for new IPD Processes rows, Embellishment panels, packing and combination details. Revert approval to edit: {0}."
+					"Approved IPDs are read only except for IPD Processes, Packing (Based on Other Attribute Mapping and Packing Combo), and Embellishment. Revert approval to edit: {0}."
 				).format(", ".join(sorted(set(values) - set(APPROVED_EDIT_FIELDS))))
 			)
 	apply_patch(doc, values)
@@ -104,6 +104,8 @@ def save_ipd(
 		attach_bom_mapping_copies(doc, detached)
 	payload = build_payload(frappe.get_doc(DOCTYPE, doc.name), editor=True)
 	payload["messages"] = frappe.get_message_log()[message_start:]
+	if name and doc.approval_status == "Approved":
+		payload["matrix_regenerated"] = bool((doc.flags.get("approved_matrix_regeneration") or {}).get("count"))
 	return payload
 
 

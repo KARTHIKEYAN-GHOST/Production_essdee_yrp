@@ -36,14 +36,30 @@ class TestTimeAndActionWeb(TimeAndActionTestCase):
 		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(item=item)])
 		self.assertEqual(get_open_time_and_actions(lot=self.lot, item="TA-NO-SUCH-ITEM"), [])
 
-	def test_action_filter_returns_only_pending_matching_action(self):
+	def test_action_filter_returns_only_next_pending_action_with_previous_actions_dated(self):
 		doc = frappe.get_doc(TIME_AND_ACTION, self.name)
-		first, second = doc.details[0], doc.details[1]
+		first, second, third = doc.details[0], doc.details[1], doc.details[2]
+		# Initially only act1 is next pending; act2 and act3 must NOT match yet
 		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(action=first.action)])
+		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=second.action)])
+		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=third.action)])
 		self.assertEqual(get_open_time_and_actions(lot=self.lot, action="TA-NO-SUCH-ACTION"), [])
+
+		# After act1 is dated, only act2 matches (act3 still blocked because act2 is undated)
 		frappe.db.set_value("SD YRP Time and Action Detail", first.name, "actual_date", first.rescheduled_date)
 		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=first.action)])
 		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(action=second.action)])
+		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=third.action)])
+
+		# After act2 is also dated, act3 now matches
+		frappe.db.set_value("SD YRP Time and Action Detail", second.name, "actual_date", second.rescheduled_date)
+		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=second.action)])
+		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(action=third.action)])
+
+		# If an earlier action (act1) loses its actual_date while act2 is dated, act3 must NOT match
+		frappe.db.set_value("SD YRP Time and Action Detail", first.name, "actual_date", None)
+		self.assertNotIn(self.name, [row.name for row in get_open_time_and_actions(action=third.action)])
+		self.assertIn(self.name, [row.name for row in get_open_time_and_actions(action=first.action)])
 
 	def test_completed_is_left_out(self):
 		frappe.db.set_value(TIME_AND_ACTION, self.name, "status", "Completed")

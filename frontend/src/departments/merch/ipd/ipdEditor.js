@@ -107,6 +107,11 @@ export function changedKeys(draft = {}, clean = {}) {
 	return [...keys].filter((key) => stableStringify(draft[key]) !== stableStringify(clean[key]))
 }
 
+function packingAttributeValuesChanged(draft = {}, clean = {}) {
+	const values = (rows) => (rows || []).map((row) => row?.attribute_value ?? null)
+	return stableStringify(values(draft.packing_attribute_details)) !== stableStringify(values(clean.packing_attribute_details))
+}
+
 export function dirtyPatch(draft = {}, clean = {}, { isNew = false } = {}) {
 	const changed = changedKeys(draft, clean)
 	const patch = {}
@@ -114,8 +119,9 @@ export function dirtyPatch(draft = {}, clean = {}, { isNew = false } = {}) {
 		if (VIRTUAL_KEYS.has(key) || READ_ONLY_KEYS.has(key) || (key === "item" && !isNew) || isJsonWriteBlocked(draft, key)) continue
 		patch[key] = clone(draft[key])
 	}
-	if (Number(draft.is_set_item) && changed.some((key) => SET_TRIGGERS.has(key))) patch.set_item_detail = clone(draft.set_item_detail)
-	if (count(draft.stiching_item_detail?.values) && changed.some((key) => STITCH_TRIGGERS.has(key))) {
+	const combinationChanged = changed.filter((key) => key !== "packing_attribute_details" || packingAttributeValuesChanged(draft, clean))
+	if (Number(draft.is_set_item) && combinationChanged.some((key) => SET_TRIGGERS.has(key))) patch.set_item_detail = clone(draft.set_item_detail)
+	if (count(draft.stiching_item_detail?.values) && combinationChanged.some((key) => STITCH_TRIGGERS.has(key))) {
 		patch.stiching_item_detail = clone(draft.stiching_item_detail)
 	}
 	return patch
@@ -148,14 +154,15 @@ const PANEL = ["panel_wise_consumption", "panel_wise_cloth_mapping"]
 export const CHOICES = "cutting_attribute_choices"
 const PACKING_ROWS = ["set_combination", "stitching_combination", "cutting_items", "cutting_cloths", "cloth_accessory", "stiching_accessory", "packing_assortment", ...PANEL]
 const SET_GRIDS = ["set_combination", "stitching_combination", "cutting_items", "cutting_cloths", "cloth_accessory", "stiching_accessory"]
-const SIZE_GRIDS = ["packing_sizes", "packing_assortment", "panel_wise_consumption"]
+const PACKING_MODE_GRIDS = ["packing_sizes", "packing_assortment"]
+const SIZE_GRIDS = [...PACKING_MODE_GRIDS, "panel_wise_consumption"]
 
 export const GRID_DEPENDENCIES = {
 	packing_attribute: PACKING_ROWS,
 	packing_attribute_details: PACKING_ROWS,
 	primary_item_attribute: SIZE_GRIDS,
-	packing_mode: SIZE_GRIDS,
-	based_on_other_attribute_mapping: SIZE_GRIDS,
+	packing_mode: PACKING_MODE_GRIDS,
+	based_on_other_attribute_mapping: PACKING_MODE_GRIDS,
 	pack_out_stage: ["packing_assortment"],
 	dependent_attribute: ["packing_assortment", CHOICES],
 	stiching_attribute: ["stitching_combination", "cutting_items", CHOICES, ...PANEL],
@@ -341,10 +348,12 @@ export function gridDiffers(gridKey, merged, current) {
 export function packingDerived(draft = {}) {
 	const rows = draft.packing_attribute_details || []
 	const result = { packing_attribute_no: rows.length }
-	if (Number(draft.based_on_other_attribute_mapping) && draft.packing_mode === "Size Wise Packing") result.packing_combo = 1
-	else if (Number(draft.based_on_other_attribute_mapping) && draft.packing_mode === "Size Ratio Packing") {
-		const total = sum(draft.packing_size_details, "quantity")
-		if (total > 0) result.packing_combo = total
+	if (Number(draft.based_on_other_attribute_mapping)) {
+		if (draft.packing_mode === "Size Wise Packing") result.packing_combo = 1
+		else if (draft.packing_mode === "Size Ratio Packing") {
+			const total = sum(draft.packing_size_details, "quantity")
+			if (total > 0) result.packing_combo = total
+		}
 	} else if (!Number(draft.auto_calculate)) result.packing_combo = sum(rows, "quantity")
 	return result
 }
@@ -404,7 +413,7 @@ export function recordActions({ approved = false, capabilities = {}, acting = ""
 	const label = (key, fallback) => capabilities[key]?.label || fallback
 	const actions = []
 	if (approved) {
-		if (allowed("approved_edits")) actions.push(action("edit", label("approved_edits", "Edit packing / combinations"), "pi pi-pencil", { disabled: busy }))
+		if (allowed("approved_edits")) actions.push(action("edit", label("approved_edits", "Edit"), "pi pi-pencil", { disabled: busy }))
 		if (allowed("new_version")) actions.push(action("new_version", label("new_version", "New version from this"), "pi pi-copy", { primary: true, disabled: busy }))
 		if (allowed("revert_approval")) actions.push(action("revert_approval", label("revert_approval", "Revert Approval"), "pi pi-undo", { severity: "warn", disabled: busy, loading: acting === "revert_approval" }))
 	} else {

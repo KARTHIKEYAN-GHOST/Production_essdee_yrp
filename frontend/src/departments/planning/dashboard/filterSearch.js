@@ -20,3 +20,14 @@ export function enterValues(options, search, selected) {
 		: searchOptions(options, search, []).slice(0, 1).map((option) => option.value)
 	return matches.length ? [...new Set([...selected, ...matches])] : null
 }
+
+/** Add every visible option value to `selected`, preserving order and avoiding duplicates. */
+export function selectAllValues(shownOptions, selected) {
+	return [...new Set([...selected, ...shownOptions.map((option) => option.value)])]
+}
+
+/** True when at least one visible option is not yet in `selected`. */
+export function hasUnselectedOptions(shownOptions, selected) {
+	const picked = new Set(selected)
+	return shownOptions.some((option) => !picked.has(option.value))
+}

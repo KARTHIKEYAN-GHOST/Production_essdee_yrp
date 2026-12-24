@@ -636,6 +636,7 @@ doc_events = {
 		"on_update": [
 			"essdee_yrp.ipd_validations.on_update",
 			"essdee_yrp.garment_bom_matrix.clear_generated_matrices",
+			"essdee_yrp.garment_work_order.regenerate_approved_ipd_matrices_on_update",
 			"essdee_yrp.fabric_ipd.sync_fabric_process_matrices",
 			# order matters: the plan solver reads the matrices rebuilt above
 			"essdee_yrp.fabric_plan.on_ipd_update",

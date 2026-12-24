@@ -142,7 +142,7 @@ const approval = computed(() => record.value.name ? { status: record.value.appro
 const lockNote = computed(() => {
 	if (approved.value) {
 		const by = approval.value?.approvedBy ? `Approved by ${approval.value.approvedBy}. ` : "Approved. "
-		const extra = capabilities.value.approved_edits?.allowed ? " You can still add processes, change embellishment panels, packing, combinations and attribute mappings." : ""
+		const extra = capabilities.value.approved_edits?.allowed ? " You can still edit IPD Processes, Packing (Based on Other Attribute Mapping and Packing Combo), and Embellishment." : ""
 		return by + (capabilities.value.revert_approval?.allowed ? "Revert approval to edit." : "Create a new version to change it.") + extra
 	}
 	return workspace.value.permissions?.can_write ? "" : "You can view this IPD. Editing needs write permission."

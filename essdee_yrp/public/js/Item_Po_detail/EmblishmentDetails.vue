@@ -174,6 +174,7 @@ function delete_item(process){
     let x = items.value
     delete x[process]
     items.value = x
+    cur_frm.dirty()
 }
 function load_items(item){
     items.value = JSON.parse(item)
