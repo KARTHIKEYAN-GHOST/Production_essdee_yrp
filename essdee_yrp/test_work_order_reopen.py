@@ -179,8 +179,76 @@ class TestWorkOrderReopen(IntegrationTestCase):
 			with self.assertRaisesRegex(AssertionError, "reached"):
 				reopen_work_order("WO-1")
 
+	def test_reopen_allows_work_order_whose_stock_update_was_consumed_by_grns(self):
+		work_order, _bucket = self._closable_work_order()
+		row = work_order.deliverables[0]
+		grn = frappe.get_all(
+			"YRP Goods Received Note",
+			filters={"against": "YRP Work Order", "against_id": work_order.name, "docstatus": 1},
+			pluck="name",
+			limit=1,
+		)[0]
+		# Simulate GRN having consumed all 5 delivered units (stock_update = 5, 0 close write-off).
+		frappe.get_doc(
+			{
+				"doctype": "SD YRP GRN Deliverable",
+				"parent": grn,
+				"parenttype": "YRP Goods Received Note",
+				"parentfield": "grn_deliverables",
+				"item_variant": row.item_variant,
+				"quantity": 5,
+				"uom": row.uom,
+				"work_order_deliverable": row.name,
+			}
+		).db_insert()
+		frappe.db.set_value("YRP Work Order Deliverables", row.name, "stock_update", 5)
+		close_result = close_work_order(work_order.name, sd_close_reason="NA")
+		self.assertAlmostEqual(close_result["deducted_qty"], 0)
+
+		reopened = reopen_work_order(work_order.name)
+		self.assertEqual(reopened["status"], "Open")
+		self.assertAlmostEqual(reopened["restored_qty"], 0)
+		work_order.reload()
+		self.assertEqual(work_order.open_status, "Open")
+		self.assertAlmostEqual(flt(work_order.deliverables[0].stock_update), 5)
+
+	def test_reopen_refuses_when_stock_update_exceeds_grn_consumption_with_missing_close_sle(self):
+		work_order, _bucket = self._closable_work_order()
+		row = work_order.deliverables[0]
+		grn = frappe.get_all(
+			"YRP Goods Received Note",
+			filters={"against": "YRP Work Order", "against_id": work_order.name, "docstatus": 1},
+			pluck="name",
+			limit=1,
+		)[0]
+		# GRN consumed 2, close wrote off 3 -> stock_update = 5; cancel close SLE so 3 is missing.
+		frappe.get_doc(
+			{
+				"doctype": "SD YRP GRN Deliverable",
+				"parent": grn,
+				"parenttype": "YRP Goods Received Note",
+				"parentfield": "grn_deliverables",
+				"item_variant": row.item_variant,
+				"quantity": 2,
+				"uom": row.uom,
+				"work_order_deliverable": row.name,
+			}
+		).db_insert()
+		frappe.db.set_value("YRP Work Order Deliverables", row.name, "stock_update", 2)
+		close_result = close_work_order(work_order.name, sd_close_reason="NA")
+		self.assertAlmostEqual(close_result["deducted_qty"], 3)
+		frappe.db.set_value(
+			"YRP Stock Ledger Entry",
+			{"voucher_type": "YRP Work Order", "voucher_no": work_order.name},
+			"is_cancelled",
+			1,
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "close stock ledger"):
+			reopen_work_order(work_order.name)
+		self.assertEqual(frappe.db.get_value("YRP Work Order", work_order.name, "open_status"), "Close")
+
 	def _closable_work_order(self):
-		"""Submitted WO with 3 of 5 pieces delivered and that leftover held at the supplier."""
+		"""Submitted WO with delivered qty covering received qty and 3 leftover pieces at the supplier."""
 		work_order = _work_order_for_invoice(qty=5)
 		row = work_order.deliverables[0]
 		self._keep_one_supplier_warehouse(work_order.supplier)
@@ -194,7 +262,7 @@ class TestWorkOrderReopen(IntegrationTestCase):
 		)
 		receipt.insert(ignore_permissions=True)
 		receipt.submit()
-		frappe.db.set_value("YRP Work Order Deliverables", row.name, "pending_quantity", 2)
+		frappe.db.set_value("YRP Work Order Deliverables", row.name, "pending_quantity", 0)
 		_work_order_grn(work_order, qty=5)
 		work_order.reload()
 		return work_order, {"item": row.item_variant, "warehouse": warehouse, "dimensions": dimensions}

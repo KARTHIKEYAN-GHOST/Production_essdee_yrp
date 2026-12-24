@@ -225,3 +225,166 @@ class TestRateBuildUp(TestCase):
 		self.assertIn(
 			"₹340.00/kg × 0.3 kg per pc = ₹102.00 per pc", " ".join(self.sections["Cutting"]["notes"])
 		)
+
+
+class TestMaterialIssueRateBuildUp(TestCase):
+	"""WO-2627-00477 shape: 3 Material Issues of the same Cone drawing from one PO GRN, plus a leftover."""
+
+	def test_multiple_material_issues_from_same_purchase_stay_in_wo_close_without_purchase_section(self):
+		from unittest.mock import patch
+
+		from essdee_yrp.valuation_tree.graph import edge as graph_edge
+		from essdee_yrp.valuation_tree.graph import merge_edges
+
+		cone_sle = frappe._dict(name="cone-po", item="Cone-2-Navy", uom="Nos", qty=100)
+		issues = {
+			"I-panel": frappe._dict(
+				name="I-panel", item="VEST-Panel", uom="Pieces", voucher_type=GRN, voucher_no="GRN-ST"
+			),
+			"I-rib": frappe._dict(
+				name="I-rib",
+				item="VEST-Rib",
+				uom="Kg",
+				voucher_type="YRP Work Order",
+				voucher_no="WO-ST",
+				posting_date="2026-06-25",
+			),
+			"I-mi-1": frappe._dict(
+				name="I-mi-1",
+				item="Cone-2-Navy",
+				uom="Nos",
+				voucher_type="YRP Stock Entry",
+				voucher_no="STE-2026-10448",
+				posting_date="2026-06-12",
+			),
+			"I-mi-2": frappe._dict(
+				name="I-mi-2",
+				item="Cone-2-Navy",
+				uom="Nos",
+				voucher_type="YRP Stock Entry",
+				voucher_no="STE-2026-10535",
+				posting_date="2026-06-15",
+			),
+			"I-mi-3": frappe._dict(
+				name="I-mi-3",
+				item="Cone-2-Navy",
+				uom="Nos",
+				voucher_type="YRP Stock Entry",
+				voucher_no="STE-2026-11000",
+				posting_date="2026-06-22",
+			),
+		}
+
+		class Reader:
+			def sle(self, name):
+				if name == "piece":
+					return frappe._dict(name=name, item="VEST-M", uom="Pieces", qty=10)
+				if name == "cone-po":
+					return cone_sle
+				return issues[name]
+
+			def outputs_of(self, issue):
+				return ["piece"]
+
+			def voucher(self, voucher_type, voucher_no):
+				if voucher_type == "YRP Stock Entry":
+					return frappe._dict(purpose="Material Issue")
+				return frappe._dict()
+
+		cone_node = node(
+			"cone-po",
+			"purchase",
+			"Cone-2-Navy",
+			"Purchase",
+			"GRN-CONE",
+			100,
+			4400,
+			{"material": 4400},
+			uom="Nos",
+		)
+		cone_node["item_group"] = "M_Purchase Accessories"
+		panel_node = node("panel", "purchase", "VEST-Panel", "Purchase", "GRN-P", 20, 1000, {"material": 1000})
+		rib_node = node("rib", "purchase", "VEST-Rib", "Purchase", "GRN-R", 1, 200, {"material": 200}, uom="Kg")
+		# Merge 3 Material Issue edges drawing from the SAME cone_node (19 + 40 + 15 = 74 cones @ 44 = 3256)
+		raw_edges = [
+			graph_edge(panel_node, 1.0, "production", issues["I-panel"]),
+			graph_edge(rib_node, 1.0, "wo_close", issues["I-rib"]),
+			graph_edge(cone_node, 0.19, "wo_close", issues["I-mi-1"]),
+			graph_edge(cone_node, 0.40, "wo_close", issues["I-mi-2"]),
+			graph_edge(cone_node, 0.15, "wo_close", issues["I-mi-3"]),
+		]
+		piece_node = node(
+			"piece",
+			"production",
+			"VEST-M",
+			"Stitching",
+			"GRN-ST",
+			10,
+			4556,
+			{"process": 100},
+			merge_edges(raw_edges),
+			posting="04",
+		)
+		piece_node["against"] = "YRP Work Order"
+		piece_node["against_id"] = "WO-ST"
+
+		class Graph:
+			def __init__(self):
+				self.reader = Reader()
+				self.is_accessory = lambda item: False
+				self.nodes = {n["id"]: n for n in (cone_node, panel_node, rib_node, piece_node)}
+
+			def edges_for_issue(self, sle, share, link):
+				frac = {"I-rib": 1.0, "I-mi-1": 0.19, "I-mi-2": 0.40, "I-mi-3": 0.15}[sle.name]
+				target = rib_node if sle.name == "I-rib" else cone_node
+				return [graph_edge(target, frac * share, link, sle)]
+
+		def fake_get_all(doctype, filters=None, **kwargs):
+			if doctype == "YRP Stock Entry":
+				return [
+					frappe._dict(name="STE-2026-10448", purpose="Material Issue"),
+					frappe._dict(name="STE-2026-10535", purpose="Material Issue"),
+					frappe._dict(name="STE-2026-11000", purpose="Material Issue"),
+				]
+			return []
+
+		def fake_get_value(doctype, name, fields=None, **kwargs):
+			if doctype == "YRP Work Order":
+				return frappe._dict(name=name, supplier="S-1", supplier_name="Stitcher", status="Closed", close_reason="NA", sd_close_reason="NA")
+			if doctype == "YRP Stock Entry":
+				return frappe._dict(purpose="Material Issue", against_id="WO-ST", posting_date="2026-06-12")
+			return frappe._dict()
+
+		with (
+			patch.object(frappe, "get_all", side_effect=fake_get_all),
+			patch.object(frappe.db, "get_value", side_effect=fake_get_value),
+			patch.object(frappe, "get_meta", return_value=frappe._dict(has_field=lambda f: True)),
+		):
+			result = RateBuildUp(Graph(), Graph().reader, "VEST", ["piece"]).build()
+
+		titles = [s["title"] for s in result["sections"]]
+		self.assertNotIn("Purchase Accessories purchase", titles)
+		stitching = next(s for s in result["sections"] if s["title"] == "Stitching")
+		row = stitching["rows"][0]
+		# 200 (rib) + 3256 (cones) = 3456 / 10 pcs = 345.60 per pc
+		self.assertAlmostEqual(row["wo_close"], 345.60, places=6)
+		self.assertAlmostEqual(result["root_total"], 4556.0, places=6)
+		# Doc chips label Material Issue accurately, NOT "Transfer".
+		mi_docs = [d for d in stitching["docs"] if d["doctype"] == "YRP Stock Entry"]
+		self.assertEqual([d["label"] for d in mi_docs], ["Material Issue", "Material Issue", "Material Issue"])
+		# wo_inputs has all 3 Material Issues with Stock Entry number and Material Issue label, plus leftover Rib.
+		mi_inputs = [line for line in row["wo_inputs"] if line.get("kind") == "material_issue"]
+		self.assertEqual(sorted(line["voucher"] for line in mi_inputs), ["STE-2026-10448", "STE-2026-10535", "STE-2026-11000"])
+		self.assertAlmostEqual(sum(line["total"] for line in mi_inputs), 3256.0, places=2)
+		# Notes include leftover wording AND all 3 Material Issue entries with DD-MM-YYYY dates, never "returned" for cones.
+		notes_text = " ".join(stitching["notes"])
+		self.assertIn("unused inputs absorbed", notes_text)
+		self.assertIn("Rib 1 kg = ₹200.00", notes_text)
+		self.assertIn("Material Issue", notes_text)
+		self.assertIn("STE-10448", notes_text)
+		self.assertIn("STE-10535", notes_text)
+		self.assertIn("STE-11000", notes_text)
+		self.assertIn("12-06-2026", notes_text)
+		self.assertIn("₹3,256.00", notes_text)
+		all_notes = " ".join(n for s in result["sections"] for n in s["notes"])
+		self.assertNotIn("Cone-2-Navy", " ".join(n for n in all_notes.split(".") if "returned" in n))

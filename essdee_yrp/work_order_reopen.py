@@ -21,8 +21,13 @@ def reopen_work_order(work_order):
 
 	close_entries = get_unreversed_close_entries(doc.name)
 	precision = get_stock_qty_precision()
-	if not close_entries and any(
-		flt(row.stock_update, precision) > 0 for row in doc.get("deliverables") or []
+	rows_with_stock_update = [
+		row for row in (doc.get("deliverables") or []) if flt(row.stock_update, precision) > 0
+	]
+	if (
+		not close_entries
+		and rows_with_stock_update
+		and _has_unaccounted_close_stock_update(doc.name, rows_with_stock_update, precision)
 	):
 		frappe.throw(
 			_(
@@ -43,6 +48,42 @@ def reopen_work_order(work_order):
 	restored_qty = round(sum(abs(flt(entry.qty)) for entry in close_entries), 3)
 	doc.add_comment("Comment", get_reopen_comment(stock_entry, close_entries))
 	return {"status": "Open", "stock_entry": stock_entry, "restored_qty": restored_qty}
+
+
+def _has_unaccounted_close_stock_update(work_order, rows, precision):
+	"""True when any deliverable's stock_update exceeds what this Work Order's GRNs consumed."""
+	by_deliverable = {}
+	by_item = {}
+	consumed_rows = frappe.db.sql(
+		"""
+		SELECT d.work_order_deliverable, d.item_variant, d.quantity
+		FROM `tabSD YRP GRN Deliverable` d
+		INNER JOIN `tabYRP Goods Received Note` g ON g.name = d.parent
+		WHERE d.parenttype = 'YRP Goods Received Note'
+		  AND g.docstatus = 1
+		  AND g.against = 'YRP Work Order'
+		  AND g.against_id = %(work_order)s
+		  AND IFNULL(g.is_return, 0) = 0
+		""",
+		{"work_order": work_order},
+		as_dict=True,
+	)
+	for entry in consumed_rows or []:
+		qty = flt(entry.quantity)
+		if entry.work_order_deliverable:
+			by_deliverable[entry.work_order_deliverable] = by_deliverable.get(entry.work_order_deliverable, 0.0) + qty
+		elif entry.item_variant:
+			by_item[entry.item_variant] = by_item.get(entry.item_variant, 0.0) + qty
+
+	for row in rows:
+		excess = flt(row.stock_update) - by_deliverable.get(row.name, 0.0)
+		if excess > 0 and row.get("item_variant") and by_item.get(row.item_variant, 0.0) > 0:
+			used = min(excess, by_item[row.item_variant])
+			excess -= used
+			by_item[row.item_variant] -= used
+		if flt(excess, precision) > 0:
+			return True
+	return False
 
 
 def get_unreversed_close_entries(work_order):

@@ -356,7 +356,8 @@ def edge(child, fraction, link_type, issue):
 def merge_edges(edges):
 	merged = {}
 	for item in edges:
-		key = (item["id"], item["link"])
+		# Keep each WO-close issue SLE separate so multi-issue Material Issues retain their exact SE numbers and shares.
+		key = (item["id"], item["link"], item["issue"]) if item["link"] == "wo_close" else (item["id"], item["link"])
 		if key in merged:
 			merged[key]["fraction"] += item["fraction"]
 		else:
