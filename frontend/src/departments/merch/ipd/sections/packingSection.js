@@ -8,7 +8,12 @@ export function packingChanges(draft, patch) {
 		if (changes.packing_mode === "Size Wise Packing" && draft.packing_mode !== changes.packing_mode) changes.packing_size_details = []
 	}
 	const next = { ...draft, ...changes }
-	const combined = { ...changes, ...packingDerived(next) }
+	const derived = packingDerived(next)
+	const detailsLengthChanged =
+		Object.hasOwn(changes, "packing_attribute_details")
+		&& (changes.packing_attribute_details?.length ?? 0) !== (draft.packing_attribute_details?.length ?? 0)
+	if (!detailsLengthChanged) delete derived.packing_attribute_no
+	const combined = { ...changes, ...derived }
 	return Object.fromEntries(Object.entries(combined).filter(([key, value]) => stableStringify(value ?? null) !== stableStringify(draft[key] ?? null)))
 }
 

@@ -6,6 +6,7 @@ from frappe.utils import cint, flt
 
 from essdee_yrp.finishing.alternative_transfers import get_alternative_transfers
 from essdee_yrp.planning.dashboard import ladder
+from essdee_yrp.planning.dashboard.production_orders import get_iso_date
 from essdee_yrp.planning.dashboard.set_quantities import SetQuantities, count_sets, get_variant_attributes
 from essdee_yrp.purchase_order_approval import get_approval_item_groups
 
@@ -141,6 +142,23 @@ class LotMetrics:
 		for lot, status in rows:
 			statuses[lot].append(status)
 		return {lot: ladder.get_best_cutting_status(values) for lot, values in statuses.items()}
+
+	@cached_property
+	def cutting_dates(self):
+		"""{lot: (cutting_start_date, cutting_end_date)} from submitted non-cancelled Cutting Plans."""
+		if not self.names:
+			return {}
+		rows = frappe.db.sql(
+			"""select lot, min(cutting_start_date), max(cutting_end_date)
+			from `tabSD YRP Cutting Plan`
+			where docstatus=1 and ifnull(cp_status, '')<>'Cancelled' and lot in %(names)s
+			group by lot""",
+			{"names": tuple(self.names)},
+		)
+		return {
+			lot: (get_iso_date(start_date), get_iso_date(end_date))
+			for lot, start_date, end_date in rows
+		}
 
 	@cached_property
 	def lay_sheets(self):
@@ -563,8 +581,9 @@ class LotMetrics:
 		"""Status, quantities and dispatch of one lot as the Dashboard and PPO Tracking show them.
 
 		Dashboard-only fields (`previous_stage`, `process_delivered`, `process_received`,
-		`purchase_orders`) are computed only when `include_dashboard` (or `self.include_dashboard`)
-		is True so non-dashboard callers such as PPO Tracking do not pay for those queries.
+		`purchase_orders`, `cutting_start_date`, `cutting_end_date`) are computed only when
+		`include_dashboard` (or `self.include_dashboard`) is True so non-dashboard callers
+		such as PPO Tracking do not pay for those queries.
 		"""
 		facts = self.get_facts(lot)
 		orders = self.get_production_orders(lot)
@@ -593,16 +612,26 @@ class LotMetrics:
 			process_delivered, process_received, delivered_uom, received_uom = self.get_process_totals(
 				lot, status, facts, quantities, is_set
 			)
+			stage_orders = orders
+			if status == "Dispatched" and not any(cint(o.get("includes_packing")) for o in orders):
+				stage_orders = self.orders_by_lot[lot]
+			cutting_start_date, cutting_end_date = self.cutting_dates.get(lot, (None, None))
 			summary.update(
 				{
 					"previous_stage": ladder.get_previous_stage(
-						status, self.fabric_routes.get(lot, []), orders, self.sewing
+						status,
+						self.fabric_routes.get(lot, []),
+						stage_orders,
+						self.sewing,
+						lot_item=self.lots[lot].get("item"),
 					),
 					"process_delivered": process_delivered,
 					"process_received": process_received,
 					"process_delivered_uom": delivered_uom,
 					"process_received_uom": received_uom,
 					"purchase_orders": self.get_purchase_orders(lot),
+					"cutting_start_date": cutting_start_date,
+					"cutting_end_date": cutting_end_date,
 				}
 			)
 		return summary

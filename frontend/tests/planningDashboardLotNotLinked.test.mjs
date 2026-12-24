@@ -45,8 +45,12 @@ test("Grouping and CSV keep a lot-less PPO without a lot", () => {
 	assert.equal(group.lot, "")
 	assert.equal(group.lotCount, 0)
 	assert.equal(group.status, LOT_NOT_LINKED)
+	assert.equal(group.ppo_qty, null)
+	assert.equal(group.balance, null)
 	const line = dashboardCsv([unlinked], false, ppos).split("\n")[1].split(",")
 	assert.deepEqual(line.slice(1, 7), ["PPO-9", "", "VEST-7", "", LOT_NOT_LINKED, ""])
+	const groupedPpoOnly = dashboardCsv([group], true, ppos, "ppo-only").split("\n")[1]
+	assert.ok(groupedPpoOnly.includes("PPO-9,,VEST-7,,Lot not linked,4000"), groupedPpoOnly)
 })
 
 test("Process Status keeps only lot rows", async () => {
@@ -135,15 +139,15 @@ test("PPO-only T&A columns sort, group and export to CSV without lot quantity co
 	assert.equal(ppo9.delivery, "2026-10-15")
 
 	const csv = dashboardCsv(taRows, false, ppos, true).split("\n")
-	assert.equal(csv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
-	assert.ok(csv[1].includes("PPO-9,,VEST-7,,Lot not linked,4000,On Time,FABRIC PO RELESING,2026-12-10,2026-10-15"), csv[1])
-	assert.ok(csv[2].includes("PPO-7,\"PO-1, PO-2\",TEE,,\"Lot not linked, PO created\",30,Delayed,FILE RECEIPT,2026-12-15,2026-11-20"), csv[2])
-	assert.ok(csv[3].includes("PPO-8,F-1/1 (Closed),TEE,,\"Lots closed, PPO open\",50,T&A Not Created,,,2026-10-20"), csv[3])
+	assert.equal(csv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,T&A Status,Last Resc Date,Delivery Date (PPO)")
+	assert.ok(csv[1].includes("PPO-9,,VEST-7,,Lot not linked,4000,On Time,2026-10-10,2026-10-15"), csv[1])
+	assert.ok(csv[2].includes("PPO-7,\"PO-1, PO-2\",TEE,,\"Lot not linked, PO created\",30,Delayed,2026-11-30,2026-11-20"), csv[2])
+	assert.ok(csv[3].includes("PPO-8,F-1/1 (Closed),TEE,,\"Lots closed, PPO open\",50,T&A Not Created,,2026-10-20"), csv[3])
 
 	const noLotCsv = dashboardCsv([taRows[0]], false, ppos, "ppo-only", { hideLot: true }).split("\n")
-	assert.equal(noLotCsv[0], "#,PPO,Item,Product Category,Status,PPO Qty,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
-	assert.ok(noLotCsv[1].includes("PPO-9,VEST-7,,Lot not linked,4000,On Time,FABRIC PO RELESING,2026-12-10,2026-10-15"), noLotCsv[1])
+	assert.equal(noLotCsv[0], "#,PPO,Item,Product Category,Status,PPO Qty,T&A Status,Last Resc Date,Delivery Date (PPO)")
+	assert.ok(noLotCsv[1].includes("PPO-9,VEST-7,,Lot not linked,4000,On Time,2026-10-10,2026-10-15"), noLotCsv[1])
 
 	const poLabelCsv = dashboardCsv([taRows[1]], false, ppos, "ppo-only", { lotLabel: "PO" }).split("\n")
-	assert.equal(poLabelCsv[0], "#,PPO,PO,Item,Product Category,Status,PPO Qty,T&A Status,Last Action,Last Rescheduled Date,Delivery Date (PPO)")
+	assert.equal(poLabelCsv[0], "#,PPO,PO,Item,Product Category,Status,PPO Qty,T&A Status,Last Resc Date,Delivery Date (PPO)")
 })

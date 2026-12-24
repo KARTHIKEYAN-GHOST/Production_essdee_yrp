@@ -14,7 +14,7 @@ import { computed, reactive, ref, watch } from "vue"
 
 import { getOpenTimeAndActions } from "../../../api/timeAndAction.js"
 import DocumentConfirmationDialog from "../../../components/documents/DocumentConfirmationDialog.vue"
-import { removeFromQueue } from "./timeAndAction.js"
+import { removeFromQueue, resolveQueueSelection } from "./timeAndAction.js"
 import TimeAndActionEditor from "./TimeAndActionEditor.vue"
 import TimeAndActionQueue from "./TimeAndActionQueue.vue"
 
@@ -48,8 +48,11 @@ async function load() {
 	try {
 		const payload = await getOpenTimeAndActions(filters)
 		if (current !== sequence) return
-		rows.value = payload || []
-		if (!selected.value && rows.value.length) open(rows.value[0].name)
+		const previousRows = rows.value
+		const nextRows = payload || []
+		rows.value = nextRows
+		const nextSelected = resolveQueueSelection(previousRows, nextRows, selected.value)
+		if (nextSelected !== selected.value) open(nextSelected)
 	} catch (reason) {
 		if (current === sequence) loadError.value = reason?.message || "Unable to load open Time and Actions."
 	} finally {
@@ -65,6 +68,8 @@ function setDirty(count) {
 }
 
 function open(name) {
+	discardVisible.value = false
+	pendingTarget.value = ""
 	selected.value = name
 	setDirty(0)
 	navigate()
@@ -81,7 +86,6 @@ function select(name) {
 }
 
 function confirmDiscard() {
-	discardVisible.value = false
 	open(pendingTarget.value)
 }
 
@@ -91,6 +95,8 @@ function saved() {
 }
 
 function reverted(name) {
+	sequence += 1
+	loading.value = false
 	const queue = removeFromQueue(rows.value, name)
 	rows.value = queue.rows
 	emit("changed")
@@ -99,7 +105,6 @@ function reverted(name) {
 
 function completed() {
 	emit("changed")
-	open("")
 	load()
 }
 

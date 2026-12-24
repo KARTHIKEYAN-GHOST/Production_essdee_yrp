@@ -33,7 +33,7 @@ def before_validate(doc, method=None):
 	from essdee_yrp.ipd_attribute_links import normalize_major_value
 
 	validate_cloth_ipd_insert(doc)
-	validate_approved_immutability(doc)
+	is_approved_edit = validate_approved_immutability(doc)
 	normalize_major_value(doc)
 	apply_ipd_settings_defaults(doc)
 	if is_cloth_ipd(doc):
@@ -51,7 +51,8 @@ def before_validate(doc, method=None):
 	if doc.meta.get_field("colour_yarn_recipes"):
 		doc.set("colour_yarn_recipes", [])
 	validate_duplicate_bom_items(doc)
-	save_combination_detail_fields(doc)
+	if not is_approved_edit:
+		save_combination_detail_fields(doc)
 	clear_set_item_fields_when_disabled(doc)
 	strip_cloth_names(doc)
 	validate_cloth_detail_names(doc)
@@ -98,30 +99,66 @@ def allow_generated_cloth_ipd_insert():
 			frappe.flags[flag_name] = previous
 
 
-def validate_approved_immutability(doc):
-	"""Approved IPDs accept new process rows, embellishment panels, packing and combination changes."""
+def validate_approved_immutability(doc) -> bool:
+	"""Approved garment IPDs accept IPD Processes, Packing mapping/combo, and Embellishment edits."""
 	if doc.is_new() or frappe.flags.in_patch:
-		return
+		return False
 	allowed_names = frappe.flags.get("generated_cloth_ipd_updates") or set()
 	if doc.name in allowed_names and is_cloth_ipd(doc):
-		return
+		return False
 	if attribute_db.get_value("YRP Item Production Detail", doc.name, "approval_status") != "Approved":
-		return
+		return False
 	before = doc.get_doc_before_save()
 	if before is None or is_cloth_ipd(doc):
 		throw_approved_lock(doc)
-	# Expand the virtual set/stitching grids so their changes count as combination edits.
-	save_combination_detail_fields(doc)
 	locked, allowed = get_approved_edit_changes(doc, before)
+	for label in _virtual_combination_changes(doc, before):
+		if label not in locked:
+			locked.append(label)
 	if locked or not allowed:
 		throw_approved_lock(doc, locked)
+	return True
+
+
+def _virtual_combination_changes(doc, before) -> list[str]:
+	"""Detect edits passed through Desk's virtual set/stitching JSON without mutating stored rows."""
+	changed = []
+	for virtual_field, table_field, use_ipd in (
+		("set_item_detail", "set_item_combination_details", False),
+		("stiching_item_detail", "stiching_item_combination_details", True),
+	):
+		raw = doc.get(virtual_field)
+		if not raw or (virtual_field == "set_item_detail" and not doc.is_set_item):
+			continue
+		incoming = [
+			(
+				cint(row.get("index")),
+				_attribute_value(row.get("major_attribute_value")),
+				_attribute_value(row.get("set_item_attribute_value")),
+				_attribute_value(row.get("attribute_value")),
+			)
+			for row in save_item_details(raw, ipd_doc=doc if use_ipd else None)
+		]
+		stored = [
+			(
+				cint(row.index),
+				_attribute_value(row.major_attribute_value),
+				_attribute_value(row.set_item_attribute_value),
+				_attribute_value(row.attribute_value),
+			)
+			for row in before.get(table_field) or []
+		]
+		if incoming != stored:
+			df = doc.meta.get_field(table_field)
+			changed.append(df.label if df and df.label else table_field)
+	return changed
 
 
 def throw_approved_lock(doc, locked=None):
 	message = _("Item Production Detail {0} is Approved. Revert Approval before editing it.").format(doc.name)
 	if locked:
 		message += " " + _(
-			"Only new IPD Processes rows, Embellishment panels, packing and combination details can change while it is Approved. Changed: {0}."
+			"Only IPD Processes, Packing (Based on Other Attribute Mapping and Packing Combo), and Embellishment can change while it is Approved. Changed: {0}."
 		).format(", ".join(_(label) for label in locked))
 	frappe.throw(message)
 

@@ -26,8 +26,28 @@
 				</span>
 			</template>
 			<template #header>
-				<div class="pd-filter__search">
-					<InputText v-model="search" size="small" :placeholder="searchPlaceholder" :aria-label="`Search ${label}`" fluid @keydown.enter.prevent="selectPasted" @keydown.space.stop />
+				<div class="pd-filter__header">
+					<div class="pd-filter__search">
+						<InputText v-model="search" size="small" :placeholder="searchPlaceholder" :aria-label="`Search ${label}`" fluid @keydown.enter.prevent="selectPasted" @keydown.space.stop />
+					</div>
+					<div v-if="shownOptions.length || modelValue.length" class="pd-filter__actions">
+						<button
+							type="button"
+							class="pd-filter__action"
+							data-select-all
+							:disabled="!canSelectAll"
+							@mousedown.stop.prevent
+							@click.stop.prevent="selectAll"
+						>{{ search.trim() ? `Select all (${shownOptions.length})` : "Select all" }}</button>
+						<button
+							type="button"
+							class="pd-filter__action pd-filter__action--danger"
+							data-remove-all
+							:disabled="!modelValue.length"
+							@mousedown.stop.prevent
+							@click.stop.prevent="removeAll"
+						>Remove all</button>
+					</div>
 				</div>
 			</template>
 			<template #option="{ option, index }">
@@ -44,7 +64,7 @@ import InputText from "primevue/inputtext"
 import MultiSelect from "primevue/multiselect"
 import { computed, ref, useId } from "vue"
 
-import { enterValues, searchOptions } from "./filterSearch.js"
+import { enterValues, hasUnselectedOptions, searchOptions, selectAllValues } from "./filterSearch.js"
 
 /** Searchable multi-select; Enter selects the highlighted first suggestion, or every match of a pasted list (comma, semicolon or new line). */
 const props = defineProps({
@@ -61,9 +81,20 @@ const labelId = `pd-filter-${useId()}`
 const search = ref("")
 
 const shownOptions = computed(() => searchOptions(props.options, search.value, props.modelValue))
+const canSelectAll = computed(() => hasUnselectedOptions(shownOptions.value, props.modelValue))
 
 function remove(value) {
 	emit("update:modelValue", props.modelValue.filter((item) => item !== value))
+}
+
+function selectAll() {
+	if (!canSelectAll.value) return
+	emit("update:modelValue", selectAllValues(shownOptions.value, props.modelValue))
+}
+
+function removeAll() {
+	if (!props.modelValue.length) return
+	emit("update:modelValue", [])
 }
 
 function selectPasted() {

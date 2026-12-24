@@ -89,10 +89,10 @@ export function useIpdEditor(initialName, ipdRoutes = MERCH_IPD_ROUTES) {
 	const approvedEdits = computed(() => !capabilities.value.edit?.allowed && Boolean(capabilities.value.approved_edits?.allowed))
 	// Approved IPDs and users without IPD write permission get view-only editors.
 	const viewOnly = computed(() => Boolean(payload.value) && !capabilities.value.edit?.allowed)
-	// On approved IPDs only the server's approved-edit fields (packing, combinations, mappings) open.
+	// On approved IPDs only the server's approved-edit fields (IPD processes, packing mapping/combo, embellishment) open.
 	const approvedFields = computed(() => new Set(approvedEdits.value ? capabilities.value.approved_edits?.fields || [] : []))
 	const canEdit = (fieldname) => !viewOnly.value || approvedFields.value.has(fieldname)
-	const canEditMappings = computed(() => !viewOnly.value || approvedEdits.value)
+	const canEditMappings = computed(() => !viewOnly.value)
 	const fields = computed(() => payload.value?.fields || {})
 	const isDirty = computed(() => dirtyKeys.value.size > 0)
 	const sections = computed(() => sectionsFor(Boolean(record.value.is_cloth_item)))
@@ -246,7 +246,7 @@ export function useIpdEditor(initialName, ipdRoutes = MERCH_IPD_ROUTES) {
 		if (!skeleton) { gridDrift.value = { ...gridDrift.value, [gridKey]: { differs: false, dropped: 0, error: error || "" } }; return }
 		if (snapshot !== undefined && snapshot !== stableStringify(draft[field])) { queueGrids([gridKey]); return }
 		const merged = mergeGrid(gridKey, skeleton, draft[field])
-		if (gridDiffers(gridKey, merged.value, draft[field])) setValue(field, merged.value, { skipGrids: wanted })
+		if (canEdit(field) && gridDiffers(gridKey, merged.value, draft[field])) setValue(field, merged.value, { skipGrids: wanted })
 		gridDrift.value = { ...gridDrift.value, [gridKey]: { differs: false, dropped: merged.dropped, error: "" } }
 	}
 	function applyGrid(gridKey) {
@@ -297,7 +297,14 @@ export function useIpdEditor(initialName, ipdRoutes = MERCH_IPD_ROUTES) {
 		if (isNew.value) return createDraft()
 		if (acting.value || !isDirty.value || hasInvalidCells()) return
 		await persist("save", () => saveIpd(patch(), { name: name.value, expectedModified: record.value.modified }))
-		if (!actionError.value) toast.add({ severity: "success", summary: "IPD saved", detail: name.value, life: 3500 })
+		if (!actionError.value) {
+			toast.add({
+				severity: "success",
+				summary: payload.value?.matrix_regenerated ? "IPD saved & process matrix regenerated" : "IPD saved",
+				detail: name.value,
+				life: 3500,
+			})
+		}
 	}
 	async function createDraft() {
 		if (!isNew.value || acting.value || !draft.item || hasInvalidCells()) return

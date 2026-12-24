@@ -24,7 +24,7 @@
 					settings-doctype="YRP Item Production Detail" settings-child-doctype="YRP IPD Process"
 				/>
 				<p v-else class="erp-help-text">No processes yet.</p>
-				<p v-if="stageMismatches && !editor.readonly" class="ipd-grid-notice ipd-grid-notice--warning" role="status">
+				<p v-if="stageMismatches && (!editor.readonly || editor.approvedEdits)" class="ipd-grid-notice ipd-grid-notice--warning" role="status">
 					<i class="pi pi-exclamation-triangle" aria-hidden="true" />
 					<span>{{ stageMismatches }} {{ stageMismatches === 1 ? "row has" : "rows have" }} a different out stage from an older version. Stage shows the in stage.</span>
 					<Button label="Use it for both" size="small" text @click="syncStages" />
@@ -42,7 +42,7 @@
 					:readonly="editor.readonly && !editor.approvedEdits"
 					:toolbar="[]"
 					:fill-shortcuts="false"
-					:removable-rows="!editor.readonly"
+					:removable-rows="!editor.readonly || editor.approvedEdits"
 					@update:model-value="updateEmbellishment"
 					@remove-row="removeEmbellishmentProcess"
 				/>
@@ -54,7 +54,7 @@
 					<Button label="Remove that row too" size="small" text @click="removeOrphan(process)" />
 					<Button icon="pi pi-times" :aria-label="`Dismiss ${process} notice`" size="small" text @click="dismissOrphan(process)" />
 				</p>
-				<div v-if="!editor.readonly" class="ipd-inline-add">
+				<div v-if="!editor.readonly || editor.approvedEdits" class="ipd-inline-add">
 					<LinkField v-model="newEmbellishment" doctype="YRP Process" placeholder="Embellishment process" aria-label="Embellishment process" input-id="ipd-edit-new-embellishment" :show-open-button="false" />
 					<Button label="Add embellishment" icon="pi pi-plus" size="small" outlined :disabled="!newEmbellishment || newEmbellishment in (draft.emblishment_details_json || {})" @click="addEmbellishmentProcess" />
 				</div>
@@ -82,7 +82,7 @@ import IpdSection from "../IpdSection.vue"
 import { IPD_EDITOR_KEY } from "../useIpdEditor.js"
 import { attributeValues } from "./attributeValues.js"
 import { orphanProcessNotices } from "./orphanProcessNotices.js"
-import { addEmbellishment, embellishmentFromModel, embellishmentGrid, hasStageMismatch, lockSavedRows, processRowsFromModel, removeEmbellishment, removeTableRow, syncProcessStages, tableGrid } from "./garmentGrids.js"
+import { addEmbellishment, embellishmentFromModel, embellishmentGrid, hasStageMismatch, processRowsFromModel, removeEmbellishment, removeTableRow, syncProcessStages, tableGrid } from "./garmentGrids.js"
 import { useSectionFocus } from "./sectionFocus.js"
 import "./sections.css"
 
@@ -102,10 +102,7 @@ const error = ref("")
 const draft = computed(() => editor.draft)
 const stages = computed(() => editor.context?.stage_values || [])
 const panels = computed(() => attributeValues(editor, draft.value.stiching_attribute))
-const processes = computed(() => {
-	const grid = tableGrid(draft.value.ipd_processes, PROCESS_FIELDS)
-	return editor.approvedEdits ? lockSavedRows(grid) : grid
-})
+const processes = computed(() => tableGrid(draft.value.ipd_processes, PROCESS_FIELDS))
 const processColumns = computed(() => [
 	{ key: "process_name", label: "Process", type: "link", fieldtype: "Link", link_doctype: "YRP Process", doctype: "YRP Process" },
 	{ key: "process_item", label: "Process Item", type: "link", fieldtype: "Link", link_doctype: "Item", doctype: "Item" },

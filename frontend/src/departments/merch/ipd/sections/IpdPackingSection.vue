@@ -8,7 +8,7 @@
 					:label="`${draft.packing_attribute || 'Packing'} values in one box`"
 					:choices="packingChoices"
 					:selected="selectedValues"
-					:readonly="!editor.canEdit('packing_attribute_details')"
+					:readonly="editor.readonly"
 					empty-text="Choose a packing attribute with values first."
 					@toggle="togglePacking"
 				/>

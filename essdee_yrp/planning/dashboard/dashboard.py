@@ -1,17 +1,22 @@
 import frappe
-from frappe.utils import flt, today
+from frappe.utils import cint, flt, today
 
 from essdee_yrp.planning.dashboard import ladder
 from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics, get_sewing_processes
 from essdee_yrp.planning.dashboard.production_orders import (
+	DELIVERY_CHALLAN,
+	GOODS_RECEIVED_NOTE,
 	LOT,
 	OPEN_PPO_FILTERS,
 	PPO,
 	get_delivery_challan_details,
 	get_goods_received_note_details,
 	get_iso_date,
+	get_item_pieces_per_box,
 	get_latest_delivery_challans_by_process,
 	get_latest_goods_received_notes_by_process,
+	get_latest_purchase_order_grns,
+	get_latest_work_order_document,
 	get_linked_lots,
 	get_lots,
 	get_lots_by_names,
@@ -76,7 +81,7 @@ def get_dashboard_data():
 	production_orders = frappe.get_list(
 		PPO,
 		filters=OPEN_PPO_FILTERS,
-		fields=["name", "delivery_date", "posting_date"],
+		fields=["name", "delivery_date", "posting_date", "production_detail"],
 		order_by="name asc",
 		limit_page_length=0,
 	)
@@ -87,6 +92,13 @@ def get_dashboard_data():
 	latest_grns = get_latest_goods_received_notes_by_process(lot_names)
 	sewing = get_sewing_processes()
 	metrics = LotMetrics(lots, sewing, include_dashboard=True)
+	purchase_lines = getattr(metrics, "purchase_lines", None)
+	qualifying_pos_by_lot = (
+		{lot_name: {line[0] for line in lines} for lot_name, lines in purchase_lines.items()}
+		if isinstance(purchase_lines, dict)
+		else None
+	)
+	latest_po_grns = get_latest_purchase_order_grns(lot_names, qualifying_pos_by_lot)
 	ppos = get_ppo_details(
 		production_orders, lots, {lot["name"]: metrics.get_lot_quantity(lot["name"]) for lot in lots}
 	)
@@ -103,14 +115,34 @@ def get_dashboard_data():
 		lot_name = lot["name"]
 		summary = metrics.get_summary(lot_name)
 		status = summary["status"]
-		if status == ladder.MATERIAL_RECEIVED:
-			dc_processes, grn_processes = set(), {""}
+		po_grn = latest_po_grns.get(lot_name)
+		if status in (ladder.MATERIAL_RECEIVED, ladder.PO_CREATED):
+			last_dc = None
+			last_grn = po_grn
 		else:
-			stage_processes = ladder.get_current_stage_processes(
-				status, metrics.get_production_orders(lot_name), sewing
-			)
-			dc_processes, grn_processes = stage_processes, stage_processes
+			prod_orders = metrics.get_production_orders(lot_name)
+			stage_processes = ladder.get_current_stage_processes(status, prod_orders, sewing)
+			packing_collision = False
+			if status == "Packing in progress" and isinstance(prod_orders, list):
+				packing_wos = [o["name"] for o in prod_orders if cint(o.get("includes_packing"))]
+				non_packing_procs = {
+					o.get("process_name") for o in prod_orders if not cint(o.get("includes_packing"))
+				}
+				if stage_processes & non_packing_procs:
+					packing_collision = True
+					last_dc = get_latest_work_order_document(DELIVERY_CHALLAN, packing_wos)
+					last_grn = get_latest_work_order_document(
+						GOODS_RECEIVED_NOTE, packing_wos, non_return_only=True
+					)
+			if not packing_collision:
+				last_dc = pick_latest_stage_document(latest_dcs, lot_name, stage_processes)
+				last_grn = pick_latest_stage_document(latest_grns, lot_name, stage_processes)
 		ppo_info = ppos[lot["production_order"]]
+		po_last_grn = (
+			po_grn
+			if (status == ladder.PO_CREATED or summary.get("purchase_split") or summary.get("purchase_orders"))
+			else None
+		)
 		lot_rows.append(
 			{
 				**get_lot_row(
@@ -118,8 +150,9 @@ def get_dashboard_data():
 					ppo_info,
 					metrics,
 					lot_name in started,
-					last_dc=pick_latest_stage_document(latest_dcs, lot_name, dc_processes),
-					last_grn=pick_latest_stage_document(latest_grns, lot_name, grn_processes),
+					last_dc=last_dc,
+					last_grn=last_grn,
+					po_last_grn=po_last_grn,
 					summary=summary,
 				),
 				**get_ppo_ta_fields(lot_ta_summaries.get(lot_name), ppo_info.get("delivery")),
@@ -138,7 +171,10 @@ def get_dashboard_data():
 	]
 	dc_names = [row["last_dc"]["name"] for row in lot_rows if row.get("last_dc") and row["last_dc"].get("name")]
 	grn_names = [
-		row["last_grn"]["name"] for row in lot_rows if row.get("last_grn") and row["last_grn"].get("name")
+		doc["name"]
+		for row in lot_rows
+		for doc in (row.get("last_grn"), row.get("po_last_grn"))
+		if doc and doc.get("name")
 	]
 	return {
 		"as_of": today(),
@@ -158,12 +194,77 @@ def get_dashboard_data():
 	}
 
 
+def get_unlinked_ppo_pieces(unlinked_orders, ppos):
+	"""{PPO: (pieces, pieces_per_box, conversion)} for truly unlinked PPOs (`Lot not linked` / `Lot not linked, PO created`).
+
+	Precedence: SD YRP FG Item Master `pcs_per_box` -> explicit approved PPO `production_detail` -> single approved IPD `packing_combo`.
+	"""
+	need = [
+		order
+		for order in unlinked_orders
+		if ppos[order["name"]].get("pieces") is None and flt(ppos[order["name"]].get("boxes")) > 0
+	]
+	if not need:
+		return {}
+	single_items = [
+		ppos[order["name"]]["item"]
+		for order in need
+		if ppos[order["name"]].get("item") and "," not in ppos[order["name"]]["item"]
+	]
+	item_ppb = get_item_pieces_per_box(single_items) if single_items else {}
+	ipd_names = sorted(
+		{
+			order.get("production_detail")
+			for order in need
+			if order.get("production_detail")
+			and (item_ppb.get(ppos[order["name"]].get("item")) or (None, None))[1] != "fg item master"
+		}
+	)
+	ipd_combos = {}
+	if ipd_names:
+		has_approval = frappe.db.has_column("YRP Item Production Detail", "approval_status")
+		ipd_filters = {"name": ["in", ipd_names], "packing_combo": [">", 0]}
+		if has_approval:
+			ipd_filters["approval_status"] = "Approved"
+		ipd_fields = ["name", "packing_combo", "approval_status"] if has_approval else ["name", "packing_combo"]
+		for row in frappe.get_all(
+			"YRP Item Production Detail",
+			filters=ipd_filters,
+			fields=ipd_fields,
+			limit_page_length=0,
+		):
+			if has_approval and row.get("approval_status") != "Approved":
+				continue
+			combo = flt(row.get("packing_combo"))
+			if combo > 0:
+				ipd_combos[row["name"]] = combo
+	result = {}
+	for order in need:
+		name = order["name"]
+		boxes = flt(ppos[name].get("boxes"))
+		entry = item_ppb.get(ppos[name].get("item"))
+		if entry and entry[1] == "fg item master":
+			ppb, conv = entry
+		else:
+			direct_combo = flt(ipd_combos.get(order.get("production_detail")))
+			if direct_combo > 0:
+				ppb, conv = direct_combo, "packing combo"
+			elif entry:
+				ppb, conv = entry
+			else:
+				continue
+		result[name] = (flt(boxes * ppb, 3), flt(ppb, 3), conv)
+	return result
+
+
 def get_ppo_only_rows(production_orders, lots, ppos, sewing=None):
 	"""Rows for Open PPOs with no open lot row: Lot not linked (PO created when a Purchase Order is against it) with no lot at all, Lots closed when every lot is closed."""
 	with_lot_rows = {lot["production_order"] for lot in lots}
 	orders = [row for row in production_orders if row["name"] not in with_lot_rows]
 	linked = get_linked_lots([row["name"] for row in orders])
-	purchase_orders = get_purchase_orders([row["name"] for row in orders if row["name"] not in linked])
+	unlinked_orders = [order for order in orders if order["name"] not in linked]
+	purchase_orders = get_purchase_orders([order["name"] for order in unlinked_orders])
+	unlinked_pieces = get_unlinked_ppo_pieces(unlinked_orders, ppos)
 	closed_orders = [
 		order for order in orders if order["name"] in linked and "Open" not in linked[order["name"]].values()
 	]
@@ -172,9 +273,14 @@ def get_ppo_only_rows(production_orders, lots, ppos, sewing=None):
 	for order in orders:
 		name = order["name"]
 		if name not in linked:
+			ppo_info = ppos[name]
+			if name in unlinked_pieces:
+				pieces, ppb, conv = unlinked_pieces[name]
+				ppo_info = {**ppo_info, "pieces": pieces, "pieces_per_box": ppb, "conversion": conv}
+				ppos[name] = ppo_info
 			status = ladder.LOT_NOT_LINKED_PO_CREATED if purchase_orders.get(name) else ladder.LOT_NOT_LINKED
 			rows.append(
-				get_ppo_only_row(order, ppos[name], status, purchase_orders=purchase_orders.get(name))
+				get_ppo_only_row(order, ppo_info, status, purchase_orders=purchase_orders.get(name))
 			)
 		elif "Open" not in linked[name].values():
 			closed = ", ".join(f"{lot} ({status})" for lot, status in sorted(linked[name].items()))
@@ -216,11 +322,10 @@ def get_closed_ppo_quantities(orders, linked, ppos, sewing=None):
 			if lot["name"] in started:
 				for field in ZERO_FIGURES:
 					totals[field] += flt(summary[field])
-		ppo_qty = ppos[name]["pieces"]
-		if ppo_qty is None:
-			ppo_qty = get_ppo_quantity(
-				ppos[name]["boxes"], ppo_lots, lot_quantities, ordered_boxes.get(name, {})
-			)["pieces"]
+		closed_ppo_qty = get_ppo_quantity(
+			ppos[name]["boxes"], ppo_lots, lot_quantities, ordered_boxes.get(name, {})
+		)["pieces"]
+		ppo_qty = closed_ppo_qty if closed_ppo_qty is not None else ppos[name]["pieces"]
 		result[name] = {
 			"qty": flt(qty, 3),
 			"is_set": is_set,
@@ -245,10 +350,14 @@ def get_ppo_only_row(order, ppo, status, closed_lots=None, purchase_orders=None)
 		"has_work_order": False,
 		"status": status,
 		"status_rank": ladder.get_status_rank(status, 0),
+		"cutting_start_date": None,
+		"cutting_end_date": None,
 	}
 
 
-def get_lot_row(lot, ppo, metrics, has_work_order, last_dc=None, last_grn=None, summary=None):
+def get_lot_row(
+	lot, ppo, metrics, has_work_order, last_dc=None, last_grn=None, po_last_grn=None, summary=None
+):
 	"""One Dashboard lot: pieces (sets for set items) with its share of the PPO and Balance = that share − dispatched."""
 	if summary is None:
 		summary = (
@@ -283,6 +392,9 @@ def get_lot_row(lot, ppo, metrics, has_work_order, last_dc=None, last_grn=None, 
 		"purchase_orders": summary.get("purchase_orders") or [],
 		"last_dc": last_dc,
 		"last_grn": last_grn,
+		"po_last_grn": po_last_grn,
+		"cutting_start_date": summary.get("cutting_start_date"),
+		"cutting_end_date": summary.get("cutting_end_date"),
 		**figures,
 		"balance": ladder.get_balance(ppo_quantity, figures["dispatch"]),
 	}

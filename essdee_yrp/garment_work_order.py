@@ -40,6 +40,56 @@ from essdee_yrp.garment_bom_matrix import (
 from essdee_yrp.item_matrix import normalize_item_matrix_row_indexes
 
 
+def _regenerate_garment_ipd_matrices(ipd, *, throw_on_no_variants=True):
+	variants = _garment_reference_variants(ipd)
+	if not variants:
+		if throw_on_no_variants:
+			frappe.throw(
+				_("No {0} Item Variants are available for IPD {1}.").format(
+					_attribute_value(ipd.get("pack_in_stage")) or "finished-stage", ipd.name
+				)
+			)
+		return {"count": 0, "processes": [], "skipped": []}
+	if not ipd.cutting_process:
+		return {"count": 0, "processes": [], "skipped": []}
+	skipped = get_unbuildable_variants(ipd, variants)
+	skipped_variants = {row["item_variant"] for row in skipped}
+	valid_variants = [variant for variant in variants if variant not in skipped_variants]
+	_delete_generated_matrices(ipd.name, ipd.cutting_process, variants)
+	if valid_variants:
+		regenerate_garment_bom_matrices(ipd.name, valid_variants)
+	matrices = frappe.get_all(
+		"YRP IPD Process Matrix",
+		filters={
+			"ipd": ipd.name,
+			"process_name": ipd.cutting_process,
+			"docstatus": ["<", 2],
+		},
+		fields=["name", "process_name"],
+		order_by="process_name asc, name asc",
+	)
+	return {
+		"count": len(matrices),
+		"processes": list(dict.fromkeys(row.process_name for row in matrices)),
+		"skipped": skipped,
+	}
+
+
+def regenerate_approved_ipd_matrices_on_update(doc, method=None):
+	"""IPD on_update: automatically rebuild garment process matrices after saving an Approved IPD edit."""
+	if any(frappe.flags.get(flag) for flag in ("in_patch", "in_migrate", "in_install")):
+		return
+	if doc.approval_status != "Approved" or _is_cloth_ipd(doc):
+		return
+	before = doc.get_doc_before_save()
+	if not before or before.approval_status != "Approved":
+		return
+	frappe.clear_document_cache("YRP Item Production Detail", doc.name)
+	doc.flags.approved_matrix_regeneration = _regenerate_garment_ipd_matrices(
+		doc, throw_on_no_variants=False
+	)
+
+
 @frappe.whitelist()
 def regenerate_ipd_process_matrices(ipd_name):
 	"""Rebuild derived matrices without editing the source IPD.
@@ -55,39 +105,19 @@ def regenerate_ipd_process_matrices(ipd_name):
 		from essdee_yrp.fabric_ipd import sync_fabric_process_matrices
 
 		sync_fabric_process_matrices(ipd)
-		skipped = []
-		matrix_filters = {"ipd": ipd.name, "docstatus": ["<", 2]}
-	else:
-		variants = _garment_reference_variants(ipd)
-		if not variants:
-			frappe.throw(
-				_("No {0} Item Variants are available for IPD {1}.").format(
-					_attribute_value(ipd.get("pack_in_stage")) or "finished-stage", ipd.name
-				)
-			)
-		skipped = get_unbuildable_variants(ipd, variants)
-		skipped_variants = {row["item_variant"] for row in skipped}
-		valid_variants = [variant for variant in variants if variant not in skipped_variants]
-		_delete_generated_matrices(ipd.name, ipd.cutting_process, variants)
-		if valid_variants:
-			regenerate_garment_bom_matrices(ipd.name, valid_variants)
-		matrix_filters = {
-			"ipd": ipd.name,
-			"process_name": ipd.cutting_process,
-			"docstatus": ["<", 2],
+		matrices = frappe.get_all(
+			"YRP IPD Process Matrix",
+			filters={"ipd": ipd.name, "docstatus": ["<", 2]},
+			fields=["name", "process_name"],
+			order_by="process_name asc, name asc",
+		)
+		return {
+			"count": len(matrices),
+			"processes": list(dict.fromkeys(row.process_name for row in matrices)),
+			"skipped": [],
 		}
 
-	matrices = frappe.get_all(
-		"YRP IPD Process Matrix",
-		filters=matrix_filters,
-		fields=["name", "process_name"],
-		order_by="process_name asc, name asc",
-	)
-	return {
-		"count": len(matrices),
-		"processes": list(dict.fromkeys(row.process_name for row in matrices)),
-		"skipped": skipped,
-	}
+	return _regenerate_garment_ipd_matrices(ipd, throw_on_no_variants=True)
 
 
 @frappe.whitelist()

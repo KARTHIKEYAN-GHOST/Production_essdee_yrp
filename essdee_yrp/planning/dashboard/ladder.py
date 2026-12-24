@@ -148,7 +148,7 @@ def get_current_stage_processes(status, orders=None, sewing=None):
 	return set()
 
 
-def get_previous_stage(status, routes, orders, sewing=None):
+def get_previous_stage(status, routes, orders, sewing=None, lot_item=None):
 	"""Previous Work Order process before `status`; strictly based on submitted Work Orders (never ladder labels)."""
 	if not status or not orders:
 		return None
@@ -197,16 +197,19 @@ def get_previous_stage(status, routes, orders, sewing=None):
 		process = order.get("process_name")
 		if not process:
 			continue
-		if cint(order.get("includes_packing")):
+		is_cloth = lot_item is None or not order.get("item") or order.get("item") != lot_item
+		if cint(order.get("includes_packing")) and not (status == "Ready for packing" and process in sewing_set):
 			rank = (3, 0, index)
 		elif process in sewing_set:
 			rank = (2, 0, index)
 		elif process == CUTTING_PROCESS:
 			rank = (1, 0, index)
-		elif process in steps:
+		elif is_cloth and process in steps:
 			rank = (0, steps[process], index)
-		else:
+		elif is_cloth:
 			rank = (0, -1, index)
+		else:
+			continue
 		if rank[0] <= max_tier:
 			candidates.append((rank, process))
 	if not candidates:

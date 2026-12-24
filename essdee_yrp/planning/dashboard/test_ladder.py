@@ -459,6 +459,86 @@ class TestPreviousStage(TestCase):
 		self.assertIsNone(ladder.get_previous_stage("Waiting for cutting", [], cut_only, sewing))
 		self.assertEqual(ladder.get_previous_stage("In cutting", routes, fabric_and_cut, sewing), "Dyeing")
 		self.assertIsNone(ladder.get_previous_stage("In cutting", [], cut_only, sewing))
+		# Post-cutting garment WOs (same item as lot) must not appear as previous_stage of In cutting,
+		# even if their process_name also appears in the cloth fabric_routes.
+		self.assertIsNone(
+			ladder.get_previous_stage(
+				"In cutting",
+				[["Knitting", "Dyeing", "Washing"]],
+				[
+					{"process_name": "Cutting", "item": "Vest"},
+					{"process_name": "Embroidery", "item": "Vest"},
+					{"process_name": "Washing", "item": "Vest"},
+				],
+				sewing,
+				lot_item="Vest",
+			)
+		)
+		# Combined Stitching and Packing (includes_packing=1 and in sewing) counts for Ready for packing
+		# and Dispatched, but must NOT appear as its own previous_stage on Packing in progress.
+		combined_orders = [
+			{"process_name": "Cutting", "item": "Vest"},
+			{"process_name": "Stitching and Packing", "item": "Vest", "includes_packing": 1},
+		]
+		combined_with_stitch = [
+			{"process_name": "Cutting", "item": "Vest"},
+			{"process_name": "Stitching", "item": "Vest", "includes_packing": 0},
+			{"process_name": "Stitching and Packing", "item": "Vest", "includes_packing": 1},
+		]
+		self.assertEqual(
+			ladder.get_previous_stage(
+				"Ready for packing",
+				[],
+				combined_orders,
+				["Stitching", "Stitching and Packing"],
+				lot_item="Vest",
+			),
+			"Stitching and Packing",
+		)
+		self.assertEqual(
+			ladder.get_previous_stage(
+				"Packing in progress",
+				[],
+				combined_with_stitch,
+				["Stitching", "Stitching and Packing"],
+				lot_item="Vest",
+			),
+			"Stitching",
+		)
+		self.assertEqual(
+			ladder.get_previous_stage(
+				"Packing in progress",
+				[],
+				combined_orders,
+				["Stitching", "Stitching and Packing"],
+				lot_item="Vest",
+			),
+			"Cutting",
+		)
+		self.assertEqual(
+			ladder.get_previous_stage(
+				"Dispatched",
+				[],
+				combined_orders,
+				["Stitching", "Stitching and Packing"],
+				lot_item="Vest",
+			),
+			"Stitching and Packing",
+		)
+		# Cloth WOs (different item from lot) still count as previous_stage even without IPD routes
+		self.assertEqual(
+			ladder.get_previous_stage(
+				"In cutting",
+				[],
+				[
+					{"process_name": "Dyeing", "item": "Jersey Fabric"},
+					{"process_name": "Cutting", "item": "Vest"},
+				],
+				sewing,
+				lot_item="Vest",
+			),
+			"Dyeing",
+		)
 		self.assertEqual(ladder.get_previous_stage("Waiting for sewing", [], cut_only, sewing), "Cutting")
 		self.assertEqual(ladder.get_previous_stage("In sewing", [], cut_sew, sewing), "Cutting")
 		self.assertEqual(ladder.get_previous_stage("Ready for packing", [], cut_sew, sewing), "Stitching")

@@ -21,7 +21,7 @@ def is_approved(doc) -> bool:
 
 
 def can_edit_approved(doc, permissions) -> bool:
-	"""Approved garment IPDs keep processes, panels, packing, combinations and mappings editable."""
+	"""Approved garment IPDs keep IPD processes, packing mapping/combo, and embellishment editable."""
 	return permissions["can_write"] and is_approved(doc) and not doc.get("is_cloth_item")
 
 
@@ -46,7 +46,7 @@ def get_capabilities(doc, permissions) -> dict:
 		"approved_edits": {
 			**action(
 				can_edit_approved(doc, permissions),
-				_("Edit packing / combinations"),
+				_("Edit"),
 				_("Editing needs write permission.") if approved else _("Only Approved IPDs use this."),
 			),
 			"fields": list(APPROVED_EDIT_FIELDS),

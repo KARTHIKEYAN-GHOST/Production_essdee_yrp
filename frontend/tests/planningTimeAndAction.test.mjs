@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 
 import {
 	REPORT_COLUMNS, STEP_LABELS, againstLabel, againstShortLabel, canEditRow, countStatuses, getBlockedBy, getDelay, getLockReason, getImpact, getPendingSummary,
-	getDocumentBack, getReviseMessage, getRowStatus, getRunningDelay, getSaveMessage, reportCell, reportTone,
+	getDocumentBack, getReviseMessage, getRowStatus, getRunningDelay, getSaveMessage, reportCell, reportTone, resolveQueueSelection,
 } from "../src/departments/planning/time-and-action/timeAndAction.js"
 import {
 	describeActionChanges, getDependsOn, getDependsOnOptions, getEditDependsOnOptions, getInsertSlots, getLastDatedIndex,
@@ -311,4 +311,32 @@ test("T&A Update shows Consumed Days after Delay and Update Start Date until the
 	const desk = read("../../essdee_yrp/public/js/TimeAndAction/TandAUpdate.vue")
 	assert.match(desk, /v-if="data && data\.can_update_start_date && !is_edited"[^>]*>Update Start Date</)
 	assert.match(desk, /<td class="sticky-col">Delay<\/td>[\s\S]*?<td class="sticky-col">Consumed Days<\/td>/)
+})
+
+test("queue refresh advances selection when saved T&A drops out, keeps surviving or deep-linked selection, and picks first when empty", () => {
+	const queue = [{ name: "TA-1" }, { name: "TA-2" }, { name: "TA-3" }]
+	// Saving/reloading drops the selected T&A -> advances to the next surviving row.
+	assert.equal(resolveQueueSelection(queue, [{ name: "TA-1" }, { name: "TA-3" }], "TA-2"), "TA-3")
+	// Selected drops out while a new row appears before it -> still advances to the surviving row after old index.
+	assert.equal(resolveQueueSelection(queue, [{ name: "TA-0" }, { name: "TA-1" }, { name: "TA-3" }], "TA-2"), "TA-3")
+	// Both selected and immediate successor drop out -> picks the first surviving row after old index.
+	assert.equal(resolveQueueSelection([...queue, { name: "TA-4" }], [{ name: "TA-1" }, { name: "TA-4" }], "TA-2"), "TA-4")
+	// Saving/reloading drops the last T&A -> selects the previous/remaining row, or "" when empty.
+	assert.equal(resolveQueueSelection(queue, [{ name: "TA-1" }, { name: "TA-2" }], "TA-3"), "TA-2")
+	assert.equal(resolveQueueSelection(queue, [{ name: "TA-1" }], "TA-2"), "TA-1")
+	assert.equal(resolveQueueSelection([{ name: "TA-1" }], [], "TA-1"), "")
+	// Saving/reloading keeps the selected T&A when it is still present in the queue.
+	assert.equal(resolveQueueSelection(queue, [{ name: "TA-3" }, { name: "TA-2" }, { name: "TA-1" }], "TA-2"), "TA-2")
+	// Deep link ?ta=... not in the queue on initial load (or subsequent reload) is preserved.
+	assert.equal(resolveQueueSelection([], queue, "TA-99"), "TA-99")
+	assert.equal(resolveQueueSelection([], [], "TA-99"), "TA-99")
+	assert.equal(resolveQueueSelection(queue, [{ name: "TA-1" }], "TA-99"), "TA-99")
+	// Empty selection on load picks the first row when non-empty, else "".
+	assert.equal(resolveQueueSelection([], queue, ""), "TA-1")
+	assert.equal(resolveQueueSelection(queue, [], ""), "")
+
+	const panel = taSource("TimeAndActionUpdatePanel.vue")
+	assert.match(panel, /if \(current !== sequence\) return\n\t\tconst previousRows = rows\.value\n\t\tconst nextRows = payload \|\| \[\]\n\t\trows\.value = nextRows\n\t\tconst nextSelected = resolveQueueSelection\(previousRows, nextRows, selected\.value\)\n\t\tif \(nextSelected !== selected\.value\) open\(nextSelected\)/)
+	assert.match(panel, /function reverted\(name\) \{\n\tsequence \+= 1\n\tloading\.value = false/)
+	assert.match(panel, /function completed\(\) \{\n\temit\("changed"\)\n\tload\(\)\n\}/)
 })

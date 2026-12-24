@@ -74,8 +74,10 @@ const stitchCombo = { attributes: ["Front"], values: [{ major_attribute: "White"
 const clean = { ...draft, is_set_item: 1, set_item_attribute: "Part", set_item_detail: setCombo, stiching_item_detail: stitchCombo, cutting_items_json: { items: [] } }
 assert.deepEqual(dirtyPatch(clean, clean), {})
 assert.deepEqual(dirtyPatch({ ...clean, description: "x" }, clean), { description: "x" })
-const packingEdit = dirtyPatch({ ...clean, packing_attribute_details: [{ name: "p1", attribute_value: "Black", quantity: 1 }] }, clean)
-assert.deepEqual(Object.keys(packingEdit).sort(), ["packing_attribute_details", "set_item_detail", "stiching_item_detail"])
+const packingQtyEdit = dirtyPatch({ ...clean, packing_attribute_details: [{ name: "p1", attribute_value: "Black", quantity: 1 }] }, clean)
+assert.deepEqual(Object.keys(packingQtyEdit).sort(), ["packing_attribute_details"])
+const packingValueEdit = dirtyPatch({ ...clean, packing_attribute_details: [{ name: "p1", attribute_value: "Black", quantity: 0 }, { attribute_value: "White", quantity: 0 }] }, clean)
+assert.deepEqual(Object.keys(packingValueEdit).sort(), ["packing_attribute_details", "set_item_detail", "stiching_item_detail"])
 const setOff = dirtyPatch({ ...clean, is_set_item: 0 }, clean)
 assert.deepEqual(Object.keys(setOff).sort(), ["is_set_item", "stiching_item_detail"])
 const stitchCell = { ...clean, stiching_item_detail: { ...stitchCombo, values: [{ major_attribute: "White", val: { Front: "Black" } }] } }

@@ -27,23 +27,31 @@ def get_open_time_and_actions(
 	item: str | None = None,
 	action: str | None = None,
 ) -> list[dict]:
-	"""In Progress T&As (not Completed or Frozen), newest first, with progress and next action; `lot` keeps only that Lot's T&A and `action` keeps only T&As where that action has no actual date yet."""
+	"""In Progress T&As (not Completed or Frozen), newest first, with progress and next action.
+
+	`lot` keeps only that Lot's T&A, and `action` keeps only T&As where `action` is the next
+	undated action in sequence (i.e., `action` has no `actual_date` and every preceding action
+	already has an `actual_date`).
+	"""
 	filters = {"status": "In Progress"}
 	if lot:
 		filters.update({"against": LOT, "against_id": lot})
 	if item:
 		filters["item"] = item
 	if action:
-		matching_parents = frappe.get_all(
-			DETAIL,
-			filters={
-				"parenttype": TIME_AND_ACTION,
-				"action": action,
-				"actual_date": ["is", "not set"],
-			},
-			pluck="parent",
-			distinct=True,
-			limit_page_length=0,
+		matching_parents = frappe.db.sql(
+			"""select parent
+			from (
+				select parent, action,
+					row_number() over (partition by parent order by idx asc) as rn
+				from `tabSD YRP Time and Action Detail`
+				where parenttype = %(parenttype)s
+					and parentfield = 'details'
+					and actual_date is null
+			) pending
+			where rn = 1 and action = %(action)s""",
+			{"parenttype": TIME_AND_ACTION, "action": action},
+			pluck=True,
 		)
 		if not matching_parents:
 			return []

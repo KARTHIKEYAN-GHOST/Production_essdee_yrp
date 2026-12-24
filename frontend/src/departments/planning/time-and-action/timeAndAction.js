@@ -158,6 +158,18 @@ export function removeFromQueue(rows, name) {
 	return { rows: remaining, next: remaining[Math.min(Math.max(index, 0), remaining.length - 1)]?.name || "" }
 }
 
+/** Next selected T&A after refreshing the queue: keep `selected` if still listed (or deep-linked), pick the first row when empty, or advance past a row that dropped out. */
+export function resolveQueueSelection(previousRows = [], nextRows = [], selected = "") {
+	if (!selected) return nextRows[0]?.name || ""
+	const nextNames = new Set(nextRows.map((row) => row.name))
+	if (nextNames.has(selected)) return selected
+	const previousIndex = previousRows.findIndex((row) => row.name === selected)
+	if (previousIndex < 0) return selected
+	const survivingAfter = previousRows.slice(previousIndex + 1).find((row) => nextNames.has(row.name))
+	if (survivingAfter) return survivingAfter.name
+	return nextRows[Math.min(previousIndex, nextRows.length - 1)]?.name || ""
+}
+
 /** A Lot page in the current route's department (Merch, else Planning), optionally on `tab`. */
 export function departmentLotLocation(routePath, lot, tab) {
 	const department = String(routePath || "").split("/")[1] === "merch" ? "merch" : "planning"
