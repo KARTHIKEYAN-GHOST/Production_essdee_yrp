@@ -13,7 +13,18 @@ from yrp.yrp.doctype.yrp_work_order.yrp_work_order import (
 	_validate_wo_close,
 )
 
-QTY_TOLERANCE = 0.000001
+from essdee_yrp.work_order_close_stock_entries import (
+	QTY_TOLERANCE,
+	bucket_key,
+	build_transfer_stock_entry_write_offs,
+	find_missing_downstream_lineage,
+	get_bucket_balance,
+	get_consumed_stock_entry_plans,
+	get_last_close_valuation_creation,
+	get_new_work_order_stock_buckets_since,
+	get_skipped_lineage_comment,
+)
+
 SD_CLOSE_REASONS = (
 	"NA",
 	"Cutting Shortage",
@@ -85,74 +96,32 @@ def close_work_order(
 	if not warehouse:
 		frappe.throw(_("No active Warehouse found for supplier {0}.").format(doc.supplier))
 
-	entries = []
-	excess_plans = []
-	remaining_by_bucket = {}
 	posting_date = nowdate()
 	posting_time = nowtime()
 	precision = get_stock_qty_precision()
-	for row in doc.get("deliverables") or []:
-		reduce_qty = flt(flt(row.qty) - flt(row.pending_quantity) - flt(row.stock_update), precision)
-		if reduce_qty <= 0:
-			continue
-		if get_job_worker_stock_variant(doc, row.item_variant) != row.item_variant:
-			# The unit holds these as another stage (Loose Piece); they stay for later lots.
-			continue
-		conversion = get_conversion_factor(row.item_variant, row.uom)
-		factor = flt(conversion.get("conversion_factor")) or 1
-		dimensions = _stock_dimension_values(doc, row)
-		bucket = (row.item_variant, warehouse, tuple(sorted(dimensions.items())))
-		if bucket not in remaining_by_bucket:
-			balance, valuation_rate = get_stock_balance(
-				row.item_variant,
-				warehouse,
-				posting_date=posting_date,
-				posting_time=posting_time,
-				with_valuation_rate=True,
-				**dimensions,
-			)
-			remaining_by_bucket[bucket] = {
-				"qty": max(flt(balance), 0),
-				"valuation_rate": flt(valuation_rate),
-			}
+	bucket_state = frappe._dict(remaining={}, deliverable_rows={}, overconsumed={}, stock_update={})
 
-		bucket_balance = remaining_by_bucket[bucket]
-		# Write off what the supplier still holds, capped at the balance.
-		reduce_stock_qty = min(reduce_qty * factor, bucket_balance["qty"])
-		if reduce_stock_qty <= QTY_TOLERANCE:
-			continue
-		reduce_qty = reduce_stock_qty / factor
-
-		result_key = f"wo-close:{row.name}"
-		entries.append(
-			{
-				"item": row.item_variant,
-				"warehouse": warehouse,
-				"uom": conversion.get("stock_uom") or row.uom,
-				"voucher_type": doc.doctype,
-				"voucher_no": doc.name,
-				"voucher_detail_no": row.name,
-				"posting_date": posting_date,
-				"posting_time": posting_time,
-				"qty": -reduce_stock_qty,
-				"rate": 0,
-				"outgoing_rate": flt(row.valuation_rate or row.rate or bucket_balance["valuation_rate"]),
-				"is_cancelled": 0,
-				"_result_key": result_key,
-				**dimensions,
-			}
-		)
-		excess_plans.append(
-			{
-				"result_key": result_key,
-				"deliverable": row,
-				"quantity": reduce_qty,
-				"stock_quantity": reduce_stock_qty,
-				"stock_uom": conversion.get("stock_uom") or row.uom,
-				"dimensions": dimensions,
-			}
-		)
-		bucket_balance["qty"] -= reduce_stock_qty
+	entries, excess_plans = _build_deliverable_write_offs(
+		doc,
+		warehouse,
+		posting_date,
+		posting_time,
+		precision,
+		bucket_state,
+		get_conversion_factor,
+		get_stock_balance,
+	)
+	se_entries, se_transfer_plans = build_transfer_stock_entry_write_offs(
+		doc,
+		warehouse,
+		posting_date,
+		posting_time,
+		precision,
+		bucket_state,
+		get_stock_balance,
+	)
+	entries.extend(se_entries)
+	excess_plans.extend(se_transfer_plans)
 
 	ledger_result = make_sl_entries(entries, return_details=True, force_inline=True)
 	for plan in excess_plans:
@@ -160,12 +129,15 @@ def close_work_order(
 		if not detail:
 			frappe.throw(
 				_("Could not calculate actual excess-usage value for {0}.").format(
-					plan["deliverable"].item_variant
+					plan["item_variant"]
 				)
 			)
 		plan["ledger_detail"] = detail
 		_record_excess_usage(doc, plan)
-		plan["deliverable"].stock_update = flt(plan["deliverable"].stock_update) + flt(plan["quantity"])
+		if plan.get("deliverable"):
+			plan["deliverable"].stock_update = flt(plan["deliverable"].stock_update) + flt(plan["quantity"])
+
+	se_consumed_plans = get_consumed_stock_entry_plans(doc, warehouse)
 
 	_apply_close_details(doc, "Close", None, other_reason, close_remarks)
 	doc.sd_close_reason = selected_reason
@@ -174,12 +146,8 @@ def close_work_order(
 	doc.total_quantity = 0
 	doc.save(ignore_permissions=True)
 	write_off_correction_stock(doc)
-	outputs = get_work_order_output_allocations(doc) if excess_plans else []
-	if excess_plans and not outputs:
-		doc.add_comment("Comment", _get_write_off_comment(excess_plans))
 
-	if not has_close_valuation(doc.name):
-		post_close_valuation(doc, excess_plans, outputs, posting_date)
+	_post_close_valuations_and_comments(doc, warehouse, excess_plans, se_consumed_plans, posting_date)
 	close_voucher_reservations("YRP Work Order", doc.name)
 	enqueue_voucher_repost(
 		frappe._dict(
@@ -193,6 +161,128 @@ def close_work_order(
 		"status": "Close",
 		"deducted_qty": round(sum(flt(plan["stock_quantity"]) for plan in excess_plans), 3),
 	}
+
+
+def _build_deliverable_write_offs(
+	doc,
+	warehouse,
+	posting_date,
+	posting_time,
+	precision,
+	bucket_state,
+	get_conversion_factor,
+	get_stock_balance,
+):
+	entries = []
+	plans = []
+	for row in doc.get("deliverables") or []:
+		if get_job_worker_stock_variant(doc, row.item_variant) != row.item_variant:
+			# The unit holds these as another stage (Loose Piece); they stay for later lots.
+			continue
+		conversion = get_conversion_factor(row.item_variant, row.uom)
+		factor = flt(conversion.get("conversion_factor")) or 1
+		stock_uom = conversion.get("stock_uom") or row.uom
+		dimensions = _stock_dimension_values(doc, row)
+		bucket = bucket_key(row.item_variant, warehouse, dimensions)
+		bucket_state.deliverable_rows.setdefault(bucket, []).append(
+			{"row": row, "factor": factor, "stock_uom": stock_uom, "dimensions": dimensions}
+		)
+		bucket_state.stock_update[bucket] = (
+			bucket_state.stock_update.get(bucket, 0.0) + flt(row.stock_update) * factor
+		)
+		reduce_qty = flt(flt(row.qty) - flt(row.pending_quantity) - flt(row.stock_update), precision)
+		if reduce_qty < 0:
+			bucket_state.overconsumed[bucket] = (
+				bucket_state.overconsumed.get(bucket, 0.0) + abs(reduce_qty) * factor
+			)
+			continue
+		if reduce_qty <= 0:
+			continue
+		balance = get_bucket_balance(
+			bucket_state.remaining,
+			bucket,
+			row.item_variant,
+			warehouse,
+			dimensions,
+			posting_date,
+			posting_time,
+			get_stock_balance,
+		)
+		# Write off what the supplier still holds, capped at the balance.
+		reduce_stock_qty = min(reduce_qty * factor, balance["qty"])
+		if reduce_stock_qty <= QTY_TOLERANCE:
+			continue
+		reduce_qty = reduce_stock_qty / factor
+
+		result_key = f"wo-close:{row.name}"
+		entries.append(
+			{
+				"item": row.item_variant,
+				"warehouse": warehouse,
+				"uom": stock_uom,
+				"voucher_type": doc.doctype,
+				"voucher_no": doc.name,
+				"voucher_detail_no": row.name,
+				"posting_date": posting_date,
+				"posting_time": posting_time,
+				"qty": -reduce_stock_qty,
+				"rate": 0,
+				"outgoing_rate": flt(row.valuation_rate or row.rate or balance["valuation_rate"]),
+				"is_cancelled": 0,
+				"_result_key": result_key,
+				**dimensions,
+			}
+		)
+		plans.append(
+			{
+				"result_key": result_key,
+				"deliverable": row,
+				"item_variant": row.item_variant,
+				"uom": row.uom,
+				"quantity": reduce_qty,
+				"stock_quantity": reduce_stock_qty,
+				"stock_uom": stock_uom,
+				"dimensions": dimensions,
+				"bucket": bucket,
+				"is_transfer_se": False,
+			}
+		)
+		balance["qty"] -= reduce_stock_qty
+	return entries, plans
+
+
+def _post_close_valuations_and_comments(doc, warehouse, excess_plans, se_consumed_plans, posting_date):
+	already_valued = has_close_valuation(doc.name)
+	if already_valued:
+		last_close_creation = get_last_close_valuation_creation(doc.name)
+		new_buckets = get_new_work_order_stock_buckets_since(doc.name, warehouse, last_close_creation)
+		eligible_excess = [plan for plan in excess_plans if plan["bucket"] in new_buckets]
+	else:
+		eligible_excess = list(excess_plans)
+
+	dc_valuation_plans = [plan for plan in eligible_excess if not plan.get("is_transfer_se")]
+	se_valuation_plans = [
+		*(plan for plan in eligible_excess if plan.get("is_transfer_se")),
+		*se_consumed_plans,
+	]
+
+	outputs = get_work_order_output_allocations(doc) if (excess_plans or se_consumed_plans) else []
+	if (excess_plans or se_consumed_plans) and not outputs:
+		doc.add_comment("Comment", _get_write_off_comment(excess_plans, se_consumed_plans))
+
+	se_skipped = False
+	if outputs and se_valuation_plans:
+		missing_sle = find_missing_downstream_lineage(outputs)
+		if missing_sle:
+			doc.add_comment("Comment", get_skipped_lineage_comment(se_valuation_plans, missing_sle))
+			se_valuation_plans = []
+			se_skipped = True
+
+	valuation_plans = [*dc_valuation_plans, *se_valuation_plans]
+	if se_skipped and not valuation_plans:
+		return
+	if not already_valued or valuation_plans:
+		post_close_valuation(doc, valuation_plans, outputs, posting_date)
 
 
 def has_close_valuation(work_order):
@@ -230,6 +320,7 @@ def post_close_valuation(doc, excess_plans, outputs, posting_date):
 	weights = sum(flt(output.allocation_weight) for output in outputs)
 	for plan in excess_plans if weights > 0 else []:
 		detail = plan["ledger_detail"]
+		source_row = plan["audit_row"].name if plan.get("audit_row") else plan.get("source_row")
 		dimensions = frappe.as_json(plan["dimensions"])
 		assigned_value = 0.0
 		assigned_qty = 0.0
@@ -242,7 +333,7 @@ def post_close_valuation(doc, excess_plans, outputs, posting_date):
 			assigned_qty += qty_share
 			adjustment_allocations.append(
 				{
-					"source_row": plan["audit_row"].name,
+					"source_row": source_row,
 					"source_sle": detail["sle"],
 					"target_sle": output.output_receipt_sle,
 					"item": output.output_item,
@@ -258,7 +349,7 @@ def post_close_valuation(doc, excess_plans, outputs, posting_date):
 				{
 					"consumption_sle": detail["sle"],
 					"output_receipt_sle": output.output_receipt_sle,
-					"source_row": plan["audit_row"].name,
+					"source_row": source_row,
 					"input_quantity": qty_share,
 					"allocation_weight": output.allocation_weight,
 					"stock_dimensions": dimensions,
@@ -341,16 +432,36 @@ def get_work_order_output_allocations(work_order):
 	)
 
 
-def _get_write_off_comment(excess_plans):
-	lines = [
-		_("Row {0}: {1} {2} {3}").format(
-			plan["deliverable"].idx,
-			escape_html(plan["deliverable"].item_variant),
-			f"{round(flt(plan['stock_quantity']), 3):g}",
-			plan["stock_uom"],
+def _get_write_off_comment(excess_plans, se_consumed_plans=None):
+	lines = []
+	for plan in excess_plans or []:
+		deliverable = plan.get("deliverable")
+		if deliverable:
+			lines.append(
+				_("Row {0}: {1} {2} {3}").format(
+					deliverable.idx,
+					escape_html(deliverable.item_variant),
+					f"{round(flt(plan['stock_quantity']), 3):g}",
+					plan["stock_uom"],
+				)
+			)
+		else:
+			lines.append(
+				_("Stock Entry transfer: {0} {1} {2}").format(
+					escape_html(plan["item_variant"]),
+					f"{round(flt(plan['stock_quantity']), 3):g}",
+					plan["stock_uom"],
+				)
+			)
+	for plan in se_consumed_plans or []:
+		lines.append(
+			_("Material Issue {0}: {1} {2} {3}").format(
+				escape_html(plan.get("stock_entry") or ""),
+				escape_html(plan["item_variant"]),
+				f"{round(flt(plan['stock_quantity']), 3):g}",
+				plan["stock_uom"],
+			)
 		)
-		for plan in excess_plans
-	]
 	return "<br>".join(
 		[_("Leftover written off without cost allocation (no output received on this Work Order):"), *lines]
 	)
@@ -358,19 +469,19 @@ def _get_write_off_comment(excess_plans):
 
 def _record_excess_usage(work_order, plan):
 	"""Persist the exact consumed quantity, SLE, dimensions, and actual value."""
-	deliverable = plan["deliverable"]
+	deliverable = plan.get("deliverable")
 	detail = plan["ledger_detail"]
 	row = work_order.append(
 		"work_order_excess_usage_items",
 		{
-			"item_variant": deliverable.item_variant,
+			"item_variant": deliverable.item_variant if deliverable else plan["item_variant"],
 			"excess_quantity": plan["quantity"],
 			"rate": detail["rate"],
 			"actual_value": detail["value"],
-			"uom": deliverable.uom,
+			"uom": deliverable.uom if deliverable else plan["uom"],
 			"stock_quantity": plan["stock_quantity"],
 			"stock_uom": plan["stock_uom"],
-			"work_order_deliverable": deliverable.name,
+			"work_order_deliverable": deliverable.name if deliverable else None,
 			"source_sle": detail["sle"],
 			"stock_dimensions": frappe.as_json(plan["dimensions"]),
 		},

@@ -7,14 +7,14 @@ const CATEGORY_NOTES = {
 	process: "Job-work charge of each process (GRN qty × work order rate), plus freight and rounding.",
 	accessories: "Bought trims consumed at IPD BOM quantity.",
 	pi: "Purchase invoice rate difference: supplier invoice rate minus GRN rate, posted by a stock valuation adjustment.",
-	wo_close: "Work order close: inputs issued to the supplier that did not come back are charged into the goods that did.",
+	wo_close: "Work order close: unused supplier inputs and Material Issue items charged into the goods received.",
 }
 
 const ADD_NOTES = {
 	process: "Job-work charge of this process per unit, including freight and rounding.",
 	accessories: "Accessories consumed per unit; see the accessories table of this process.",
 	pi: "Purchase invoice rate difference posted on this receipt.",
-	wo_close: "Unused inputs absorbed at work order close, shared over the goods received.",
+	wo_close: "Unused inputs and Material Issue items charged at work order close, shared over the goods received.",
 	unattributed: "Value the lineage cannot attribute: pending adjustments, unexplained differences or missing lineage.",
 }
 
@@ -36,6 +36,11 @@ export function waterfallHover(item, summary) {
 }
 
 const lineRow = (line) => row(`${line.item} · ${shortDoc(line.voucher)}`, `${formatPerUnitQty(line.qty, line.unit)} × ${formatMoney(line.rate)} = ${formatMoney(line.amount)}`)
+const woLineRow = (line, unit) => (
+	line.kind === "material_issue" || line.voucher_type === "YRP Stock Entry"
+		? row(`Material Issue · ${line.item} · ${shortDoc(line.voucher)}`, `${formatPerUnitQty(line.total_qty, line.unit)} = ${formatMoney(line.total)} (${formatMoney(line.amount)}/${unit})`)
+		: lineRow(line)
+)
 
 export function rateInHover(rateRow) {
 	if (!rateRow.inputs.length) {
@@ -52,7 +57,7 @@ export function rateInHover(rateRow) {
 export function addHover(column, rateRow, section) {
 	const rows = [row(`Per ${rateRow.unit}`, formatAdd(rateRow[column.key]), true)]
 	if (column.key === "accessories") rows.unshift(...rateRow.accessory_inputs.map(lineRow))
-	if (column.key === "wo_close") rows.unshift(...rateRow.wo_inputs.map(lineRow))
+	if (column.key === "wo_close") rows.unshift(...rateRow.wo_inputs.map((line) => woLineRow(line, rateRow.unit)))
 	if (column.key === "pi") rows.unshift(...rateRow.pi_docs.map((doc) => row(shortDoc(doc.name), `via ${shortDoc(doc.adjustment)}`)))
 	if (column.key === "process") rows.unshift(row(`Charged on ${shortDoc(rateRow.voucher)}`, section.who || "—"))
 	return { title: `${column.label.slice(2)} per ${rateRow.unit}`, rows, notes: [ADD_NOTES[column.key]] }

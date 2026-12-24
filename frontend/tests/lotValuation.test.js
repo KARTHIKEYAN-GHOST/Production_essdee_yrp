@@ -14,7 +14,7 @@ import {
 	valuationTabs,
 	waterfallRows,
 } from "../src/departments/merch/lot/valuation/lotValuation.js"
-import { rateOutHover } from "../src/departments/merch/lot/valuation/valuationHoverContent.js"
+import { addHover, rateOutHover } from "../src/departments/merch/lot/valuation/valuationHoverContent.js"
 
 const boxRow = (item, qty, total) => ({ item, qty, total, rate_out: total / qty, pieces_per_box: 5, rate_out_piece: total / qty / 5 })
 const result = {
@@ -81,4 +81,45 @@ test("waterfall bars start where the previous stage ended", () => {
 	const { rows, total } = waterfallRows({ waterfall: [{ stage: "Yarn", value: 60 }, { stage: "Knitting cost", value: 40 }] })
 	assert.equal(total, 100)
 	assert.deepEqual(rows.map((row) => [row.category, row.left, row.width]), [["material", 0, 60], ["process", 60, 40]])
+})
+
+test("wo_close hover labels Material Issue lines with Stock Entry number, qty, value and keeps leftovers", () => {
+	const row = {
+		unit: "pc",
+		wo_close: 345.6,
+		wo_inputs: [
+			{
+				kind: "material_issue",
+				item: "Cone-2-Navy",
+				voucher: "STE-2026-10448",
+				voucher_type: "YRP Stock Entry",
+				stage: "Material Issue",
+				unit: "no.",
+				qty: 1.9,
+				rate: 44,
+				amount: 83.6,
+				total_qty: 19,
+				total: 836,
+			},
+			{
+				item: "Rib",
+				voucher: "GRN-C",
+				voucher_type: "YRP Goods Received Note",
+				stage: "Cutting",
+				unit: "kg",
+				qty: 0.1,
+				rate: 200,
+				amount: 20,
+				total_qty: 1,
+				total: 200,
+			},
+		],
+	}
+	const hover = addHover({ key: "wo_close", label: "+ WO close" }, row, { who: "Stitcher" })
+	assert.match(hover.rows[0].label, /Material Issue/)
+	assert.match(hover.rows[0].label, /Cone-2-Navy/)
+	assert.match(hover.rows[0].label, /STE-10448/)
+	assert.match(hover.rows[0].value, /19 no\./)
+	assert.match(hover.rows[0].value, /₹836\.00/)
+	assert.equal(hover.rows[1].label, "Rib · GRN-C")
 })

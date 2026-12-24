@@ -81,7 +81,7 @@ class SectionNotes:
 		challans = self.challans(work_orders)
 		docs = (
 			[doc("YRP Work Order", name) for name in work_orders]
-			+ [doc("YRP Stock Entry", name, "Transfer") for name in self.transfers(work_orders + challans)]
+			+ [doc("YRP Stock Entry", name, label) for name, label in self.stock_entry_docs(work_orders + challans)]
 			+ [doc("YRP Delivery Challan", name) for name in challans]
 			+ grn_docs(rows)
 			+ pi_docs(section)
@@ -93,7 +93,7 @@ class SectionNotes:
 			joined_note(section),
 			returned_note(section),
 			pi_note(section),
-			self.wo_close_note(section, rows, orders),
+			*self.wo_close_notes(section, rows, orders),
 			box_note(section),
 		]
 		who = ", ".join(sorted({order["supplier"] for order in orders if order["supplier"]}))
@@ -123,16 +123,26 @@ class SectionNotes:
 			"closes": closes,
 		}
 
-	def transfers(self, against):
-		"""Stock entries moving stock for these work orders or challans (receipts excluded)."""
+	def stock_entry_docs(self, against):
+		"""Stock entries linked to these work orders or challans (receipts excluded), with accurate purpose labels."""
 		if not against:
 			return []
-		return frappe.get_all(
+		entries = frappe.get_all(
 			"YRP Stock Entry",
 			filters={"against_id": ["in", against], "docstatus": 1, "purpose": ["!=", "Material Receipt"]},
-			pluck="name",
+			fields=["name", "purpose"],
 			order_by="name",
 		)
+		result = []
+		for entry in entries:
+			name = entry.get("name") if isinstance(entry, dict) else entry
+			purpose = entry.get("purpose") if isinstance(entry, dict) else None
+			label = purpose if purpose in ("Material Issue", "Material Consumed") else "Transfer"
+			result.append((name, label))
+		return result
+
+	def transfers(self, against):
+		return [name for name, _label in self.stock_entry_docs(against)]
 
 	def challans(self, work_orders):
 		if not work_orders:
@@ -144,20 +154,36 @@ class SectionNotes:
 			order_by="name",
 		)
 
-	def wo_close_note(self, section, rows, orders):
+	def wo_close_notes(self, section, rows, orders):
 		absorbed = [row for row in section["rows"] if abs(row["wo_close"]) > 1e-9]
 		if not absorbed:
-			return ""
-		parts = [self.close_part(order) for order in orders if order["closes"]]
-		groups = [self.absorbed_group(issues, rows) for issues in self.issue_groups(rows)]
-		parts.extend(groups)
+			return []
+		close_parts = [self.close_part(order) for order in orders if order["closes"]]
+		all_issues = sorted({issue for row in rows for issue in row["wo_issues"]})
+		leftover_issues = [i for i in all_issues if self.reader.sle(i).get("voucher_type") != "YRP Stock Entry"]
+		material_issues = [i for i in all_issues if self.reader.sle(i).get("voucher_type") == "YRP Stock Entry"]
 		untouched = sorted({row["voucher"] for row in section["rows"]} - {row["voucher"] for row in absorbed})
-		if untouched:
-			parts.append(f"{', '.join(map(short_doc, untouched))} carries no WO close.")
-		if not groups:
-			total = sum(row["wo_close"] * row["qty"] for row in absorbed)
-			parts.append(f"WO close {inr(total)} in total, posted on these receipts by the work order close.")
-		return "WO close (unused inputs absorbed): " + " ".join(parts)
+		untouched_part = f"{', '.join(map(short_doc, untouched))} carries no WO close." if untouched else ""
+
+		notes = []
+		if leftover_issues or not material_issues:
+			parts = list(close_parts)
+			groups = [self.absorbed_group(group, rows) for group in self.issue_groups(leftover_issues)]
+			parts.extend(groups)
+			if untouched_part and not material_issues:
+				parts.append(untouched_part)
+			if not groups:
+				total = sum(row["wo_close"] * row["qty"] for row in absorbed)
+				parts.append(f"WO close {inr(total)} in total, posted on these receipts by the work order close.")
+			notes.append("WO close (unused inputs absorbed): " + " ".join(parts))
+
+		if material_issues:
+			mi_parts = [] if notes else list(close_parts)
+			mi_parts.extend(self.material_issue_group(group, rows) for group in self.issue_groups(material_issues))
+			if untouched_part:
+				mi_parts.append(untouched_part)
+			notes.append("WO close (Material Issue): " + " ".join(mi_parts))
+		return notes
 
 	def close_part(self, order):
 		reason = f" for “{order['reason']}”" if order["reason"] else ""
@@ -166,12 +192,59 @@ class SectionNotes:
 		)
 		return f"{short_doc(order['name'])} closed{reason}, {closes}."
 
-	def issue_groups(self, rows):
+	def issue_groups(self, issues):
 		"""WO close issues grouped by the receipts that share them."""
 		groups = defaultdict(list)
-		for issue in sorted({issue for row in rows for issue in row["wo_issues"]}):
+		for issue in sorted(issues):
 			groups[frozenset(self.reader.outputs_of(issue))].append(issue)
-		return [(outputs, issues) for outputs, issues in groups.items()]
+		return [(outputs, group_issues) for outputs, group_issues in groups.items()]
+
+	def _issue_date(self, sle):
+		date = sle.get("posting_date") or str(sle.get("posting_datetime") or "")[:10]
+		if not date and sle.get("voucher_type") == "YRP Stock Entry" and sle.get("voucher_no"):
+			date = frappe.db.get_value("YRP Stock Entry", sle.voucher_no, "posting_date")
+		return dmy(date) if date else ""
+
+	def material_issue_group(self, group, rows):
+		outputs, issues = group
+		by_entry = {}
+		total_value = 0.0
+		for issue in issues:
+			sle = self.reader.sle(issue)
+			qty, value, uoms = 0.0, 0.0, set()
+			for edge in self.graph.edges_for_issue(sle, 1.0, "wo_close"):
+				child = self.graph.nodes[edge["id"]]
+				qty += edge["fraction"] * child["qty"]
+				value += edge["fraction"] * child["value"]
+				uoms.add(child["uom"])
+			total_value += value
+			voucher_no = sle.get("voucher_no") or sle.name
+			entry = by_entry.setdefault(
+				voucher_no,
+				{"voucher": voucher_no, "date": self._issue_date(sle), "items": [], "qty": 0.0, "value": 0.0, "uoms": set()},
+			)
+			entry["items"].append(self.short(sle.item))
+			entry["qty"] += qty
+			entry["value"] += value
+			entry["uoms"] |= uoms
+
+		received = [self.reader.sle(name) for name in outputs]
+		count = sum(flt(sle.qty) for sle in received)
+		in_valuation = sum(flt(sle.qty) for sle in received if any(sle.name in row["nodes"] for row in rows))
+		unit = "/".join(sorted({unit_of(sle.uom) for sle in received}))
+		share = f" ({fq(in_valuation)} in this valuation)" if abs(in_valuation - count) > 1e-9 else ""
+		per = total_value / count if count else 0
+
+		entry_parts = []
+		for entry in sorted(by_entry.values(), key=lambda e: (e["voucher"],)):
+			date_part = f" ({entry['date']})" if entry["date"] else ""
+			qty_part = f" {fq(entry['qty'])} {unit_of(next(iter(entry['uoms'])))}" if len(entry["uoms"]) == 1 else ""
+			entry_parts.append(
+				f"{short_doc(entry['voucher'])}{date_part} {item_list(entry['items'])}{qty_part} = {inr(entry['value'])}"
+			)
+		if len(entry_parts) == 1:
+			return f"{entry_parts[0]} ÷ {fq(count)} {unit}{share} = {inr(per)}/{unit}."
+		return f"{'; '.join(entry_parts)} — {inr(total_value)} ÷ {fq(count)} {unit}{share} = {inr(per)}/{unit}."
 
 	def absorbed_group(self, group, rows):
 		outputs, issues = group

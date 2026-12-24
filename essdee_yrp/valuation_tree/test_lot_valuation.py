@@ -148,6 +148,110 @@ class TestValuationGraph(FrappeTestCase):
 		self.assertAlmostEqual(root["rate_out"], 238, places=6)
 		self.assertAlmostEqual(result["root_total"], 714, places=6)
 
+	def test_material_issue_wo_close_reconciles_to_ledger_with_same_item_issues(self):
+		store, mill, acc_store = (
+			_warehouse("Tree MI Store"),
+			_warehouse("Tree MI Mill"),
+			_warehouse("Tree MI AccStore"),
+		)
+		yarn = self.entry("Material Receipt", 2, 200, "07:00:00", to_warehouse=store)
+		yarn_issue = self.entry("Material Issue", 2, 0, "07:01:00", from_warehouse=store)
+		cloth = self.entry("Material Receipt", 2, 250, "07:02:00", to_warehouse=mill)
+		output = self.sle(cloth)
+		register_production_links(
+			yarn_issue.doctype,
+			yarn_issue.name,
+			[
+				{
+					"consumption_sle": self.sle(yarn_issue, False).name,
+					"output_receipt_sle": output.name,
+					"source_row": yarn_issue.items[0].name,
+					"input_quantity": 2,
+					"allocation_weight": 2,
+					"stock_dimensions": frappe.as_json(self.dimensions),
+				}
+			],
+		)
+		# Stock cones once in acc_store, then issue twice (2 + 3 = 5 @ 44 = 220) linked as YRP Work Order close.
+		self.entry("Material Receipt", 10, 44, "07:03:00", to_warehouse=acc_store)
+		mi1 = self.entry("Material Issue", 2, 0, "07:04:00", from_warehouse=acc_store)
+		mi2 = self.entry("Material Issue", 3, 0, "07:05:00", from_warehouse=acc_store)
+		mi1_sle = self.sle(mi1, False)
+		mi2_sle = self.sle(mi2, False)
+		wo_name = frappe.db.get_value("YRP Work Order", {"docstatus": 1}, "name")
+		self.assertTrue(wo_name)
+		register_production_links(
+			"YRP Work Order",
+			wo_name,
+			[
+				{
+					"consumption_sle": mi1_sle.name,
+					"output_receipt_sle": output.name,
+					"source_row": mi1.items[0].name,
+					"input_quantity": 2,
+					"allocation_weight": 2,
+					"stock_dimensions": frappe.as_json(self.dimensions),
+				},
+				{
+					"consumption_sle": mi2_sle.name,
+					"output_receipt_sle": output.name,
+					"source_row": mi2.items[0].name,
+					"input_quantity": 3,
+					"allocation_weight": 2,
+					"stock_dimensions": frappe.as_json(self.dimensions),
+				},
+			],
+		)
+		adjustment = create_adjustment(
+			adjustment_type="Work Order Excess Usage",
+			source_doctype="YRP Work Order",
+			source_name=wo_name,
+			effective_date=cloth.posting_date,
+			allocations=[
+				{
+					"source_row": mi1.items[0].name,
+					"source_sle": mi1_sle.name,
+					"target_sle": output.name,
+					"item": output.item,
+					"quantity": 2,
+					"old_rate": output.rate,
+					"new_rate": flt(output.rate) + 44,
+					"difference": 88,
+					"allocation_weight": 2,
+					"stock_dimensions": frappe.as_json(self.dimensions),
+				},
+				{
+					"source_row": mi2.items[0].name,
+					"source_sle": mi2_sle.name,
+					"target_sle": output.name,
+					"item": output.item,
+					"quantity": 3,
+					"old_rate": output.rate,
+					"new_rate": flt(output.rate) + 66,
+					"difference": 132,
+					"allocation_weight": 2,
+					"stock_dimensions": frappe.as_json(self.dimensions),
+				},
+			],
+			idempotency_key=f"valuation-tree-mi-test:{output.name}",
+			enqueue=False,
+		)
+		process_adjustment(adjustment)
+
+		graph = self.graph()
+		node = graph.node(output.name)
+		self.assertAlmostEqual(node["value"], 720, places=6)
+		self.assertAlmostEqual(node["categories"]["wo_close"], 220, places=6)
+		self.assert_reconciles(node)
+		built = RateBuildUp(graph, graph.reader, self.item, [output.name]).build()
+		self.assertAlmostEqual(built["root_total"], 720, places=6)
+		root_row = built["sections"][-1]["rows"][0]
+		self.assertAlmostEqual(root_row["wo_close"], 110, places=6)
+		self.assertEqual(
+			sorted(line["voucher"] for line in root_row["wo_inputs"] if line.get("kind") == "material_issue"),
+			sorted([mi1.name, mi2.name]),
+		)
+
 
 class TestRealLotValuation(FrappeTestCase):
 	"""Reconciliation invariant on locally built valuation lots: tree value equals ledger value to the paisa."""
