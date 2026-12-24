@@ -72,6 +72,7 @@ const BillTracking = () => import("../departments/hr/BillTracking.vue")
 const BillTrackingEditorPage = () => import("../departments/hr/BillTrackingEditorPage.vue")
 const HrReports = () => import("../departments/hr/HrReports.vue")
 const WeeklyEmployeeReportPage = () => import("../departments/hr/payroll/WeeklyEmployeeReportPage.vue")
+const PayrollProcessesListPage = () => import("../departments/hr/payroll/PayrollProcessesListPage.vue")
 const PayrollProcessPage = () => import("../departments/hr/payroll/PayrollProcessPage.vue")
 const QualityInspections = () => import("../departments/quality/QualityInspections.vue")
 const QualityInspection = () => import("../departments/quality/QualityInspection.vue")
@@ -1366,6 +1367,11 @@ const routes = [
 		path: "/hr/payroll-process",
 		name: "hr-payroll-process",
 		component: WeeklyEmployeeReportPage,
+	},
+	{
+		path: "/hr/payroll-process/list",
+		name: "hr-payroll-process-list",
+		component: PayrollProcessesListPage,
 	},
 	{
 		path: "/hr/payroll-process/:processId",

@@ -94,7 +94,7 @@ const stats = computed(() => {
 	].filter((stat) => toNumber(stat.amount) !== 0)
 	return [
 		deduction("PF", t.pf), deduction("ESI", t.esi), deduction("Canteen", t.canteen),
-		deduction("Advance", t.advance), deduction("Via cash", t.viaCash), deduction("Other", t.other),
+		deduction("Advance", t.advance), deduction("Via cash", t.viaCash), deduction("Other deduction", t.other),
 		...optional,
 	]
 })

@@ -3,9 +3,12 @@ from urllib.parse import quote
 
 import frappe
 from frappe import _
+from frappe.desk.utils import provide_binary_file
 from frappe.utils import cint
+from frappe.utils.xlsxutils import make_xlsx
 
 from essdee_yrp.hr.hr_site import HrSite, throw_request_failure
+from essdee_yrp.report_export import validate_rows
 
 PAYROLL_DOCTYPE = "SD Payroll Process"
 SALARY_SLIP_DOCTYPE = "SD Salary Slip"
@@ -59,12 +62,21 @@ RECENT_FIELDS = [
 	"to_date",
 	"company",
 	"branch",
+	"employment_type",
 	"total_employees",
 	"total_net",
 	"issue_count",
 	"modified",
 ]
-OVERLAP_FIELDS = ["name", "status", "docstatus", "branch", "from_date", "to_date"]
+LIST_FIELDS = [*RECENT_FIELDS, "creation"]
+LIST_STATUSES = frozenset({"Draft", "PF Pending", "PF Approved", "Review", "Submitted", "Cancelled"})
+LIST_SORT_FIELDS = frozenset(
+	{"modified", "creation", "from_date", "to_date", "name", "total_net", "total_employees"}
+)
+LIST_SORT_DIRECTIONS = frozenset({"asc", "desc"})
+MAX_LIST_PAGE_LENGTH = 200
+MAX_BULK_PROCESSES = 20
+OVERLAP_FIELDS = ["name", "status", "docstatus", "branch", "employment_type", "from_date", "to_date"]
 PROFILE_FIELDS = frozenset(
 	{
 		"name",
@@ -80,6 +92,7 @@ PROFILE_FIELDS = frozenset(
 		"canteen",
 		"sd_uan",
 		"sd_esic",
+		"sd_esic_uan_date",
 		"sd_minimum_wages",
 		"sd_shift_rate",
 		"salary_mode",
@@ -192,6 +205,9 @@ class PayrollHrSite:
 	def update_doc(self, doctype, name, values):
 		return self.request("put", resource_path(doctype, name), json=values).get("data")
 
+	def delete_doc(self, doctype, name):
+		return self.request("delete", resource_path(doctype, name))
+
 
 def resource_path(doctype, name=None):
 	path = f"/api/resource/{quote(doctype, safe='')}"
@@ -219,16 +235,56 @@ def get_weekly_report(filters):
 
 
 @frappe.whitelist()
-def find_existing_process(company, from_date, to_date, branch=None):
-	"""Mirrors the HR validate_duplicate: an open or submitted process sharing a day, same unit or all units."""
+def find_existing_process(company, from_date, to_date, branch=None, employment_type=None, employees=None):
+	"""Mirrors the HR validate_duplicate: an open or submitted process sharing a day, same unit and employment type (empty = all).
+	When `employees` is provided, checks overlap at the employee level across all overlapping processes of the company."""
 	filters = [
 		["company", "=", company],
 		["from_date", "<=", to_date],
 		["to_date", ">=", from_date],
 		["docstatus", "<", 2],
 	]
-	rows = connect_as_user().get_list(PAYROLL_DOCTYPE, OVERLAP_FIELDS, filters, limit=0)
-	return next((row for row in rows if not branch or not row.get("branch") or row["branch"] == branch), None)
+	site = connect_as_user()
+	rows = site.get_list(PAYROLL_DOCTYPE, OVERLAP_FIELDS, filters, limit=0)
+	if not rows:
+		return None
+	parsed = frappe.parse_json(employees) if employees else []
+	requested = list(dict.fromkeys(emp for emp in (parsed or []) if emp))
+	if not requested:
+		matching = [
+			row
+			for row in rows
+			if (not branch or not row.get("branch") or row["branch"] == branch)
+			and (
+				not employment_type
+				or not row.get("employment_type")
+				or row["employment_type"] == employment_type
+			)
+		]
+		return matching[0] if matching else None
+	covered = {}
+	for proc in rows:
+		doc = site.get_doc(PAYROLL_DOCTYPE, proc["name"]) or {}
+		is_submitted = cint(proc.get("docstatus")) == 1
+		for row in doc.get("employees") or []:
+			if is_submitted and not row.get("salary_slip"):
+				continue
+			emp = row.get("employee")
+			if emp:
+				covered.setdefault(emp, proc)
+	covered_ids = [emp for emp in requested if emp in covered]
+	if not covered_ids:
+		return None
+	remaining_count = len(requested) - len(covered_ids)
+	covering_names = {covered[emp]["name"] for emp in covered_ids}
+	covering_processes = [proc for proc in rows if proc["name"] in covering_names]
+	return {
+		**covering_processes[0],
+		"all_covered": remaining_count == 0,
+		"covered_count": len(covered_ids),
+		"remaining_count": remaining_count,
+		"processes": covering_processes,
+	}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -244,9 +300,202 @@ def get_recent_processes(limit=10):
 	return connect_as_user().get_list(PAYROLL_DOCTYPE, RECENT_FIELDS, [], limit, order_by="modified desc")
 
 
+def resolve_list_order(order_by):
+	parts = str(order_by or "").strip().split()
+	field = parts[0] if parts else ""
+	direction = parts[1].lower() if len(parts) > 1 else "desc"
+	if len(parts) > 2 or field not in LIST_SORT_FIELDS or direction not in LIST_SORT_DIRECTIONS:
+		field, direction = "modified", "desc"
+	if field == "name":
+		return f"name {direction}"
+	return f"{field} {direction}, name {direction}"
+
+
+@frappe.whitelist()
+def list_processes(
+	start=0,
+	page_length=50,
+	search="",
+	status="",
+	company="",
+	branch="",
+	employment_type="",
+	from_date="",
+	to_date="",
+	order_by="modified desc",
+	include_counts=1,
+):
+	site = connect_as_user()
+	start = max(cint(start), 0)
+	page_length = min(max(cint(page_length), 1), MAX_LIST_PAGE_LENGTH)
+	resolved_order = resolve_list_order(order_by)
+
+	status = str(status or "").strip()
+	if status and status not in LIST_STATUSES:
+		frappe.throw(_("Invalid payroll process status: {0}").format(status))
+
+	base_filters = []
+	for fieldname, raw in (
+		("company", company),
+		("branch", branch),
+		("employment_type", employment_type),
+	):
+		value = str(raw or "").strip()
+		if value:
+			base_filters.append([fieldname, "=", value])
+	from_value = str(from_date or "").strip()
+	if from_value:
+		base_filters.append(["to_date", ">=", from_value])
+	to_value = str(to_date or "").strip()
+	if to_value:
+		base_filters.append(["from_date", "<=", to_value])
+
+	filters = [*base_filters, ["status", "=", status]] if status else base_filters
+	query = str(search or "").strip()
+	or_filters = (
+		[[field, "like", f"%{query}%"] for field in ("name", "branch", "employment_type", "company")]
+		if query
+		else None
+	)
+
+	rows = (
+		site.call(
+			"frappe.client.get_list",
+			doctype=PAYROLL_DOCTYPE,
+			fields=LIST_FIELDS,
+			filters=filters,
+			or_filters=or_filters,
+			order_by=resolved_order,
+			limit_start=start,
+			limit_page_length=page_length,
+		)
+		or []
+	)
+
+	if cint(include_counts):
+		grouped = (
+			site.call(
+				"frappe.client.get_list",
+				doctype=PAYROLL_DOCTYPE,
+				fields=["status", "count(name) as count"],
+				filters=base_filters,
+				or_filters=or_filters,
+				group_by="status",
+				limit_page_length=0,
+			)
+			or []
+		)
+		by_status = {row["status"]: cint(row["count"]) for row in grouped if row.get("status")}
+		status_counts = {"__all__": sum(cint(row.get("count")) for row in grouped), **by_status}
+		total = status_counts.get(status, 0) if status else status_counts["__all__"]
+	else:
+		status_counts = None
+		total = None
+
+	return {
+		"rows": rows,
+		"total": total,
+		"status_counts": status_counts,
+		"has_more": len(rows) == page_length and (total is None or start + len(rows) < total),
+	}
+
+
 @frappe.whitelist()
 def get_process(name):
 	return connect_as_user().get_doc(PAYROLL_DOCTYPE, name)
+
+
+def _parse_process_names(names):
+	parsed = frappe.parse_json(names) if isinstance(names, str) else names
+	if not isinstance(parsed, (list, tuple)):
+		frappe.throw(_("Select at least one Payroll Process."))
+	cleaned = list(
+		dict.fromkeys(str(name).strip() for name in parsed if name is not None and str(name).strip())
+	)
+	if not cleaned:
+		frappe.throw(_("Select at least one Payroll Process."))
+	if len(cleaned) > MAX_BULK_PROCESSES:
+		frappe.throw(_("Select at most {0} Payroll Processes at a time.").format(MAX_BULK_PROCESSES))
+	return cleaned
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_processes(names):
+	check_payroll_user()
+	check_payroll_manager(_("delete the payroll"))
+	site = PayrollHrSite.connect()
+	names = _parse_process_names(names)
+	docs = (
+		site.call(
+			"frappe.client.get_list",
+			doctype=PAYROLL_DOCTYPE,
+			fields=["name", "docstatus", "status"],
+			filters=[["name", "in", names]],
+			limit_page_length=len(names),
+		)
+		or []
+	)
+	by_name = {d["name"]: d for d in docs}
+	deleted = []
+	skipped = []
+	for name in names:
+		if name not in by_name:
+			skipped.append({"name": name, "reason": "Not found"})
+		elif cint(by_name[name].get("docstatus")) == 1 or by_name[name].get("status") == "Submitted":
+			skipped.append({"name": name, "reason": "Submitted process cannot be deleted"})
+		else:
+			msg_count = len(getattr(frappe.local, "message_log", None) or [])
+			try:
+				site.delete_doc(PAYROLL_DOCTYPE, name)
+			except Exception as exc:
+				if getattr(frappe.local, "message_log", None) is not None:
+					del frappe.local.message_log[msg_count:]
+				skipped.append({"name": name, "reason": str(exc).strip() or _("Failed")})
+			else:
+				deleted.append(name)
+	return {"deleted": deleted, "skipped": skipped}
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_processes(names):
+	check_payroll_user()
+	check_payroll_manager(_("cancel the payroll"))
+	site = PayrollHrSite.connect()
+	names = _parse_process_names(names)
+	docs = (
+		site.call(
+			"frappe.client.get_list",
+			doctype=PAYROLL_DOCTYPE,
+			fields=["name", "docstatus", "status"],
+			filters=[["name", "in", names]],
+			limit_page_length=len(names),
+		)
+		or []
+	)
+	by_name = {d["name"]: d for d in docs}
+	cancelled = []
+	skipped = []
+	for name in names:
+		if name not in by_name:
+			skipped.append({"name": name, "reason": "Not found"})
+		elif cint(by_name[name].get("docstatus")) != 1 and by_name[name].get("status") != "Submitted":
+			skipped.append({"name": name, "reason": "Only Submitted processes can be cancelled"})
+		else:
+			msg_count = len(getattr(frappe.local, "message_log", None) or [])
+			try:
+				site.call(
+					"frappe.client.cancel",
+					doctype=PAYROLL_DOCTYPE,
+					name=name,
+					timeout=LONG_TIMEOUT_SECONDS,
+				)
+			except Exception as exc:
+				if getattr(frappe.local, "message_log", None) is not None:
+					del frappe.local.message_log[msg_count:]
+				skipped.append({"name": name, "reason": str(exc).strip() or _("Failed")})
+			else:
+				cancelled.append(name)
+	return {"cancelled": cancelled, "skipped": skipped}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -369,3 +618,13 @@ def search_link(doctype, txt="", filters=None, page_length=20):
 		}
 		for row in rows
 	]
+
+
+@frappe.whitelist(methods=["POST"])
+def export_process_excel(title, rows):
+	"""Download an Excel file for all employee rows of a Payroll Process."""
+	check_payroll_user()
+	safe_title = str(title or "Payroll Process").strip() or "Payroll Process"
+	export_rows = validate_rows(frappe.parse_json(rows))
+	sheet_name = safe_title[:31]
+	provide_binary_file(safe_title, "xlsx", make_xlsx(export_rows, sheet_name).getvalue())

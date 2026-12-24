@@ -120,16 +120,24 @@ test("bulk bar follows the active chip", () => {
 	assert.deepEqual(rules.bulkActionsFor("deductions", "all", "PF Approved").actions, [])
 })
 
-test("chips count rows; migrant chips list only hostel rows and hide without them", () => {
+test("chips count rows; migrant chips list only canteen rows and hide without them", () => {
 	const rows = [baseRow({ name: "a", canteen: 1, canteen_amount: 50 }), baseRow({ name: "b", employee: "EMP-2", hostel: 1, issues: "Net pay below 1" })].map(rules.calculateRow).map(withIssues)
 	const chips = rules.chipsFor("wages", rows, { editedNames: new Set(["b"]) })
 	assert.deepEqual(chips.map((chip) => [chip.key, chip.count]), [["all", 2], ["issues", 1], ["shift", 2], ["piece", 0], ["canteen", 1], ["hostel", 1], ["migrant", 0], ["nonmigrant", 1], ["pf", 2], ["nopf", 0], ["edited", 1]])
-	const stay = [baseRow({ name: "m", hostel: 1, is_migrant: 1 }), baseRow({ name: "n", hostel: 1, is_migrant: 0 }), baseRow({ name: "o", hostel: 0, is_migrant: 1 }), baseRow({ name: "p", hostel: 0, is_migrant: 0 })].map(rules.calculateRow).map(withIssues)
-	const withMigrant = rules.chipsFor("wages", stay)
-	assert.equal(withMigrant.find((chip) => chip.key === "migrant").label, "Migrant + Hostel")
-	assert.equal(withMigrant.find((chip) => chip.key === "nonmigrant").label, "Non-migrant + Hostel")
-	assert.deepEqual(rules.filterRows(stay, { view: "migrant" }).map((row) => row.name), ["m"])
-	assert.deepEqual(rules.filterRows(stay, { view: "nonmigrant" }).map((row) => row.name), ["n"])
+	const canteenRows = [
+		baseRow({ name: "m", canteen: 1, hostel: 0, is_migrant: 1 }),
+		baseRow({ name: "n", canteen: 1, hostel: 0, is_migrant: 0 }),
+		baseRow({ name: "o", canteen: 0, hostel: 1, is_migrant: 1 }),
+		baseRow({ name: "p", canteen: 0, hostel: 1, is_migrant: 0 }),
+	].map(rules.calculateRow).map(withIssues)
+	const withMigrant = rules.chipsFor("wages", canteenRows)
+	assert.equal(withMigrant.find((chip) => chip.key === "migrant").label, "Migrant + Canteen")
+	assert.equal(withMigrant.find((chip) => chip.key === "nonmigrant").label, "Non-migrant + Canteen")
+	assert.deepEqual(rules.filterRows(canteenRows, { view: "migrant" }).map((row) => row.name), ["m"])
+	assert.deepEqual(rules.filterRows(canteenRows, { view: "nonmigrant" }).map((row) => row.name), ["n"])
+	const noCanteen = [baseRow({ name: "h", canteen: 0, hostel: 1, is_migrant: 1 })].map(rules.calculateRow).map(withIssues)
+	const noCanteenKeys = rules.chipsFor("wages", noCanteen).map((chip) => chip.key)
+	assert.ok(!noCanteenKeys.includes("migrant") && !noCanteenKeys.includes("nonmigrant"))
 	const via = [baseRow({ name: "v", employee_via_cash: 1 }), baseRow({ name: "w", employee_via_cash: 0, via_cash: 50 })].map(rules.calculateRow).map(withIssues)
 	assert.deepEqual(rules.filterRows(via, { view: "viaCash" }).map((row) => row.name), ["v"])
 	assert.match(rules.fieldError("via_cash", 50, via[1]), /not ticked/)
@@ -265,6 +273,7 @@ test("issue views offer the matching bulk fix", () => {
 	assert.deepEqual(rules.bulkActionsFor("wages", "issues", "Draft", { isApprover: true, issueType: "Bank account not approved" }).actions, ["approveBank"])
 	assert.match(rules.bulkActionsFor("wages", "issues", "Draft", { issueType: "Bank account not approved" }).hint, /HR Manager/)
 	assert.deepEqual(rules.bulkActionsFor("deductions", "issues", "PF Approved", { issueType: "Advance deduction more than balance" }).actions, ["advanceToBalance"])
+	assert.deepEqual(rules.bulkActionsFor("wages", "issues", "Draft").actions, [])
 	assert.deepEqual(rules.BULK_APPLIERS.advanceToBalance(baseRow({ advance_balance: 300, advance: 900, net_amount: 100 })), { advance: 300 })
 })
 
@@ -317,4 +326,92 @@ test("review totals count only rows that have or will get a slip", () => {
 	assert.deepEqual([totals.employees, totals.skipped, totals.salary, totals.net], [3, 1, 1800, 1700])
 	assert.deepEqual([totals.bank, totals.cash, totals.payLater], [900, 300, 500])
 	assert.equal(totals.bank + totals.cash + totals.payLater, totals.net)
+})
+
+test("Other deduction label is used in deductions chip and column", () => {
+	const rows = [baseRow()].map(rules.calculateRow).map(withIssues)
+	const chip = rules.chipsFor("deductions", rows).find((item) => item.key === "otherAmount")
+	assert.equal(chip?.label, "Other deduction")
+	const column = rules.columnsFor("deductions", "all").columns.find((item) => item.key === "other_deductions")
+	assert.equal(column?.label, "Other deduction")
+	assert.equal(column?.short, "Other ded.")
+})
+
+test("sortable columns match the exact columns enabled per step", () => {
+	const sortableKeys = (step) => rules.columnsFor(step, "all", { rows: [baseRow({ welfare_fund: 20 })] }).columns
+		.filter((col) => col.sortable)
+		.map((col) => col.key)
+	assert.deepEqual(sortableKeys("wages"), ["canteen", "canteen_amount", "via_cash"])
+	assert.deepEqual(sortableKeys("pf"), ["pf", "esi"])
+	assert.deepEqual(sortableKeys("deductions"), ["advance_balance", "advance", "other_deductions"])
+})
+
+test("nextSortState cycles none -> asc -> desc -> none and resets when switching columns", () => {
+	assert.deepEqual(rules.nextSortState("", 0, "pf"), { field: "pf", order: 1 })
+	assert.deepEqual(rules.nextSortState("pf", 1, "pf"), { field: "pf", order: -1 })
+	assert.deepEqual(rules.nextSortState("pf", -1, "pf"), { field: "", order: 0 })
+	assert.deepEqual(rules.nextSortState("pf", -1, "esi"), { field: "esi", order: 1 })
+})
+
+test("sortRows performs stable numeric sorting across all sortable fields without mutating input", () => {
+	const fields = ["canteen", "canteen_amount", "via_cash", "pf", "esi", "advance", "advance_balance", "other_deductions"]
+	for (const field of fields) {
+		const values = field === "canteen" ? [1, 0, 1, 0] : [300, 50, 300, 1000]
+		const input = values.map((value, index) => baseRow({ name: `r${index + 1}`, [field]: value }))
+		const originalOrder = input.map((row) => row.name)
+
+		const asc = rules.sortRows(input, { field, order: 1 })
+		const desc = rules.sortRows(input, { field, order: -1 })
+		if (field === "canteen") {
+			assert.deepEqual(asc.map((row) => row.name), ["r2", "r4", "r1", "r3"], `${field} asc stable`)
+			assert.deepEqual(desc.map((row) => row.name), ["r1", "r3", "r2", "r4"], `${field} desc stable`)
+		} else {
+			assert.deepEqual(asc.map((row) => row.name), ["r2", "r1", "r3", "r4"], `${field} asc stable`)
+			assert.deepEqual(desc.map((row) => row.name), ["r4", "r1", "r3", "r2"], `${field} desc stable`)
+		}
+		assert.deepEqual(input.map((row) => row.name), originalOrder, `${field} input is not mutated`)
+	}
+
+	const input = [baseRow({ name: "a", pf: 300 }), baseRow({ name: "b", pf: 100 }), baseRow({ name: "c", pf: 200 })]
+	assert.deepEqual(rules.sortRows(input, { field: "pf", order: 0 }).map((row) => row.name), ["a", "b", "c"])
+	assert.deepEqual(rules.sortRows(input, { field: "", order: 1 }).map((row) => row.name), ["a", "b", "c"])
+	assert.deepEqual(input.map((row) => row.name), ["a", "b", "c"])
+})
+
+test("buildPayrollExportRows produces header, all employee rows, and total row", () => {
+	const r1 = withIssues(rules.calculateRow(baseRow({
+		name: "r1", employee: "EMP-1", employee_name: "Arun", shift_count: 6, payable_days: 5,
+		canteen: 1, canteen_amount: 150, employee_via_cash: 1, via_cash: 100, other_deductions: 50,
+	})))
+	const r2 = withIssues(rules.calculateRow(baseRow({
+		name: "r2", employee: "EMP-2", employee_name: "Bala", shift_count: 5, payable_days: 5,
+		salary_amount: 2500, pf: 150, esi: 10, canteen: 0, canteen_amount: 150,
+	})))
+	const profiles = new Map([
+		["EMP-1", { branch: "Unit - 2", sd_minimum_wages: 450, sd_uan: "111", sd_esic: "222" }],
+		["EMP-2", { branch: "Unit - 1", sd_minimum_wages: 400, sd_uan: "", sd_esic: "" }],
+	])
+	const table = rules.buildPayrollExportRows([r1, r2], { branch: "Unit - 2", profiles })
+	assert.equal(table.length, 4, "header + 2 rows + total")
+	const header = table[0]
+	const idx = (label) => header.indexOf(label)
+	assert.equal(table[1][idx("Employee ID")], "EMP-1")
+	assert.equal(table[1][idx("Unit")], "Unit - 2")
+	assert.equal(table[1][idx("Min Wages")], 450)
+	assert.equal(table[1][idx("Canteen Amount")], 150)
+	assert.equal(table[1][idx("Via Cash")], 100)
+	assert.equal(table[1][idx("Other Deduction")], 50)
+	assert.equal(table[2][idx("Canteen Amount")], 0, "unticked canteen exports 0")
+	assert.equal(table[3][0], "Total")
+	assert.equal(table[3][idx("Salary")], 5500)
+	assert.equal(table[3][idx("PF")], 350)
+	assert.equal(table[3][idx("Canteen Amount")], 150)
+	assert.equal(table[3][idx("Net Pay")], r1.net_amount + r2.net_amount)
+})
+
+test("payrollApi PROFILE_FIELDS includes sd_esic_uan_date right after sd_esic", async () => {
+	const { PROFILE_FIELDS } = await import("../src/departments/hr/payroll/payrollApi.js")
+	const esicIndex = PROFILE_FIELDS.indexOf("sd_esic")
+	assert.ok(esicIndex >= 0, "sd_esic is in PROFILE_FIELDS")
+	assert.equal(PROFILE_FIELDS[esicIndex + 1], "sd_esic_uan_date")
 })

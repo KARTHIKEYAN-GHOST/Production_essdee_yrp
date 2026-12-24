@@ -63,7 +63,7 @@
 						<div class="payroll-edit-grid">
 							<label v-for="field in group.fields" :key="field.key" class="payroll-edit-field">
 								<span>{{ field.label }}</span>
-								<input v-if="field.kind === 'check'" v-model="draft[field.key]" type="checkbox" :true-value="1" :false-value="0" :disabled="field.locked || !isOpen(field.key)">
+								<input v-if="field.kind === 'check'" v-model="draft[field.key]" type="checkbox" :true-value="1" :false-value="0" :disabled="field.locked || !isOpen(field.key)" @change="onCheckChange(field.key)">
 								<Select v-else-if="field.options" v-model="draft[field.key]" :options="field.options.map((option) => ({ label: option || '—', value: option }))" option-label="label" option-value="value" size="small" append-to="self" class="payroll-edit-select" :disabled="!isOpen(field.key)" :ref="(select) => (selects[field.key] = select)" @click.capture="openBelow($event, field.key)" />
 								<input v-else-if="field.kind === 'text'" v-model="draft[field.key]" type="text" :disabled="!isOpen(field.key)">
 								<input v-else :value="draft[field.key]" type="number" min="0" :step="field.step || 'any'" :class="{ 'payroll-input--bad': payErrors[field.key] }" :title="payErrors[field.key] || ''" :disabled="!isOpen(field.key)" @input="setNumber(field.key, $event.target.value)">
@@ -99,7 +99,7 @@ import Select from "primevue/select"
 import { computed, nextTick, reactive, ref, watch } from "vue"
 
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
-import { calculateRow, canEdit, CHECK_FIELDS, fieldError, formatMoney, hasViaCash, initials, isMigrant, issueFields, issueInfo, pfLockReason, rowIssues, SALARY_MODES, SLIP_METHODS, TEXT_FIELDS, toNumber, toPaise } from "../payrollRules.js"
+import { calculateRow, canEdit, CHECK_FIELDS, fieldError, formatMoney, initials, isMigrant, issueFields, issueInfo, pfLockReason, rowIssues, SALARY_MODES, SLIP_METHODS, TEXT_FIELDS, toNumber, toPaise } from "../payrollRules.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -120,7 +120,7 @@ const props = defineProps({
 const emit = defineEmits(["update:visible", "save"])
 const OVERLAY_ROOM = 250
 const FIX_LABELS = { bank_name: "Bank name", bank_ac_no: "Account number", sd_bank_account_name: "Account holder name", ifsc_code: "IFSC", sd_staff_salary: "Staff salary per month", advance: "Advance", from_pay_later: "From pay later", method: "Salary slip method",
-	canteen_amount: "Canteen", other_deductions: "Other deductions", pf: "PF", esi: "ESI" }
+	canteen_amount: "Canteen", other_deductions: "Other deduction", pf: "PF", esi: "ESI" }
 const PLACEHOLDERS = { bank_ac_no: "9 to 18 digits", ifsc_code: "e.g. SBIN0001234" }
 const MAX_LENGTH = { bank_ac_no: 18, ifsc_code: 11 }
 const MONEY_FIELDS = new Set(["sd_staff_salary", "advance", "from_pay_later", "canteen_amount", "other_deductions", "pf", "esi"])
@@ -142,8 +142,8 @@ const WAGE_GROUP = [
 ]
 const DEDUCTION_GROUP = [
 	{ key: "salary_mode", label: "Salary mode", options: SALARY_MODES }, { key: "method", label: "Slip method", options: SLIP_METHODS },
-	{ key: "advance", label: "Advance ₹" }, { key: "leave", label: "Leave ₹" }, { key: "other_deductions", label: "Other ₹" },
-	{ key: "via_cash", label: "Via cash ₹" }, { key: "add_to_pay_later", label: "Add to pay later ₹" }, { key: "ot_addition", label: "OT addition ₹" },
+	{ key: "advance", label: "Advance ₹" }, { key: "leave", label: "Leave ₹" }, { key: "other_deductions", label: "Other deduction ₹" },
+	{ key: "employee_via_cash", label: "Via cash", kind: "check" }, { key: "via_cash", label: "Via cash ₹" }, { key: "add_to_pay_later", label: "Add to pay later ₹" }, { key: "ot_addition", label: "OT addition ₹" },
 	{ key: "other_additions", label: "Other additions ₹" }, { key: "advance_addition", label: "Advance addition ₹" }, { key: "from_pay_later", label: "From pay later ₹" },
 	{ key: "deduction_remarks", label: "Remarks", kind: "text" },
 ]
@@ -219,6 +219,7 @@ const profileSections = computed(() => {
 		["Pay later balance", formatMoney(row.pay_later_balance), toNumber(row.pay_later_balance) ? "" : "dim"],
 		["UAN", value(profile.value.sd_uan, "sd_uan" in profile.value ? "No" : "—"), profile.value.sd_uan ? "" : "dim"],
 		["ESIC", value(profile.value.sd_esic, "sd_esic" in profile.value ? "No" : "—"), profile.value.sd_esic ? "" : "dim"],
+		["ESIC/UAN date", formatDisplayDate(profile.value.sd_esic_uan_date), profile.value.sd_esic_uan_date ? "" : "dim"],
 		["Minimum wages", profile.value.sd_minimum_wages ? `${formatMoney(profile.value.sd_minimum_wages)} / day` : "—", profile.value.sd_minimum_wages ? "" : "dim"],
 		["Shift rate", formatMoney(row.shift_rate)],
 		["Salary slip method", value(row.method, "Not set"), row.method ? "" : "bad"],
@@ -240,9 +241,11 @@ const profileSections = computed(() => {
 })
 const attendance = computed(() => {
 	const row = props.row
+	const minWages = toNumber(profile.value.sd_minimum_wages)
 	return [
 		["General", toNumber(row.payable_days)], ["OT shifts", Number((toNumber(row.shift_count) - toNumber(row.payable_days)).toFixed(2))],
-		["Total shifts", toNumber(row.shift_count)], ["Rate", formatMoney(row.shift_rate)], ["Shift amount", formatMoney(row.shift_amount)],
+		["Total shifts", toNumber(row.shift_count)], ["Rate", formatMoney(row.shift_rate)],
+		["Minimum wages", minWages ? formatMoney(minWages) : "—"], ["Shift amount", formatMoney(row.shift_amount)],
 		["Piece amount", formatMoney(row.piece_amount)], ["Salary", formatMoney(row.salary_amount)],
 	]
 })
@@ -257,11 +260,15 @@ function bankStatus(row) {
 }
 
 function isOpen(field) {
-	if (field === "via_cash" && !hasViaCash(props.row || {})) return false
+	if (field === "via_cash" && !Number(draft.employee_via_cash ?? props.row?.employee_via_cash)) return false
 	// Same rule as the table: no canteen is cut unless Canteen is ticked, so the amount stays closed.
 	if (field === "canteen_amount" && !Number(draft.canteen ?? props.row?.canteen)) return false
 	if ((field === "pf" || field === "esi") && pfLockReason(props.profiles.get(props.row?.employee))) return false
 	return canEdit(props.status, field, props.editContext)
+}
+
+function onCheckChange(field) {
+	if (field === "employee_via_cash" && !Number(draft.employee_via_cash)) draft.via_cash = 0
 }
 
 /** Employee fields stay open until submit, approval needs an HR Manager; row fields follow the status. */
@@ -294,8 +301,17 @@ function setNumber(field, input) {
 
 function changedValues() {
 	const values = Object.fromEntries(editableKeys.value
-		.filter((key) => (TEXT_FIELDS.has(key) || CHECK_FIELDS.has(key) ? String(draft[key] ?? "") !== String(props.row[key] ?? "") : toNumber(draft[key]) !== toNumber(props.row[key])))
-		.map((key) => [key, draft[key]]))
+		.filter((key) => (
+			TEXT_FIELDS.has(key)
+				? String(draft[key] ?? "") !== String(props.row[key] ?? "")
+				: CHECK_FIELDS.has(key)
+					? Number(Boolean(Number(draft[key]))) !== Number(Boolean(Number(props.row[key])))
+					: toNumber(draft[key]) !== toNumber(props.row[key])
+		))
+		.map((key) => [key, CHECK_FIELDS.has(key) ? (Number(draft[key]) ? 1 : 0) : draft[key]]))
+	if (values.employee_via_cash === 0 && toNumber(props.row.via_cash) !== 0 && canEdit(props.status, "via_cash", props.editContext)) {
+		values.via_cash = 0
+	}
 	Object.entries(numbers(rowFixValues.value)).forEach(([field, value]) => {
 		if (String(value ?? "") !== String(props.row[field] ?? "")) values[field] = value
 	})
@@ -338,6 +354,7 @@ function saveOnEnter(event) {
 }
 
 function focusFix() {
+	if (typeof document === "undefined") return
 	document.querySelector(".payroll-fix-panel input:not(:disabled):not([type=radio])")?.focus()
 }
 
@@ -357,7 +374,11 @@ function resetFixDraft() {
 watch(() => [props.visible, props.row?.name, props.issue], ([visible]) => {
 	if (!visible || !props.row) return
 	Object.keys(draft).forEach((key) => delete draft[key])
-	groups.value.forEach((group) => group.fields.forEach((field) => { draft[field.key] = props.row[field.key] ?? (TEXT_FIELDS.has(field.key) ? "" : 0) }))
+	groups.value.forEach((group) => group.fields.forEach((field) => {
+		draft[field.key] = CHECK_FIELDS.has(field.key)
+			? (Number(props.row[field.key]) ? 1 : 0)
+			: props.row[field.key] ?? (TEXT_FIELDS.has(field.key) ? "" : 0)
+	}))
 	activeIssue.value = props.issue || ""
 	resetFixDraft()
 	tab.value = props.issue ? "profile" : hasEditable.value ? "pay" : "profile"

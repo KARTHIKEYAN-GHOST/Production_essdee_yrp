@@ -83,6 +83,17 @@ test("the global guard leaves numbers inside a v-entry-table to the table's own 
 	delete globalThis.requestAnimationFrame
 })
 
+test("the global guard leaves numbers inside a data-arrow-nav container to the table's own handler", () => {
+	const wrapper = { dataset: { arrowNav: "" }, parentElement: null }
+	const number = input({ type: "number", parentElement: { parentElement: wrapper } })
+	for (const key of ["ArrowUp", "ArrowDown"]) {
+		const event = keyEvent(key, number)
+		guardNumberArrows(event)
+		assert.equal(event.stopped, false, key)
+		assert.equal(event.prevented, false, key)
+	}
+})
+
 test("the /web app installs the number arrow guard on the whole document in the capture phase", async () => {
 	const { readFile } = await import("node:fs/promises")
 	const main = await readFile(new URL("../src/main.js", import.meta.url), "utf8")

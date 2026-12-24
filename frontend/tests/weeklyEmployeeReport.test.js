@@ -53,5 +53,42 @@ test("report result is normalised and HTML line breaks become plain newlines", (
 })
 
 test("Start form comes from report filters", () => {
-	assert.deepEqual(startFormFromFilters({ from_date: "a", to_date: "b", company: "Essdee", employment_type: "Shift", status: "Active" }), { fromDate: "a", toDate: "b", company: "Essdee", branch: "", employmentType: "Shift", employeeStatus: "Active" })
+	assert.deepEqual(
+		startFormFromFilters({ from_date: "a", to_date: "b", company: "Essdee", employment_type: "Shift", status: "Active" }),
+		{
+			fromDate: "a",
+			toDate: "b",
+			company: "Essdee",
+			branch: "",
+			employmentType: "Shift",
+			department: "",
+			shift: "",
+			employee: "",
+			employeeStatus: "Active",
+		},
+	)
+	assert.deepEqual(
+		startFormFromFilters({
+			from_date: "2026-12-04",
+			to_date: "2026-12-10",
+			company: "Essdee",
+			branch: "Unit - 1",
+			employment_type: "Piece Rate",
+			department: "Cutting",
+			shift: "Day Shift",
+			employee: "EMP-001",
+			status: "Inactive",
+		}),
+		{
+			fromDate: "2026-12-04",
+			toDate: "2026-12-10",
+			company: "Essdee",
+			branch: "Unit - 1",
+			employmentType: "Piece Rate",
+			department: "Cutting",
+			shift: "Day Shift",
+			employee: "EMP-001",
+			employeeStatus: "Inactive",
+		},
+	)
 })
