@@ -2,7 +2,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, flt
+from frappe.utils import cint, escape_html, flt
 from yrp.stock.dimensions import get_dimension_fieldnames, get_valuation_dimensions
 from yrp.stock.job_worker_variant import get_job_worker_stock_variant
 
@@ -574,3 +574,356 @@ def _outgoing_requires_persisted_lineage(out):
 	if out.voucher_type in {"YRP Delivery Challan", "YRP Goods Received Note"}:
 		return True
 	return out.voucher_type == "YRP Stock Entry" and out.se_purpose in LINEAGE_STOCK_ENTRY_PURPOSES
+
+
+def handle_work_order_close_cancel(*, voucher_type, voucher_no, cancelled_sles):
+	"""Delta-only hook for YRP cancel valuation adjustments (Rules 4 & 5).
+
+	- Rule 4 (cancelled Material Issue / Material Consumed allocated at WO close):
+	  posts a signed negative Work Order Excess Usage adjustment removing its net share from active GRNs.
+	- Rule 5 (cancelled WO GRN that was a target of WO close):
+	  posts a signed positive Work Order Excess Usage adjustment spreading its net share over the
+	  Work Order's remaining active GRNs, or restores/comments when no active GRNs remain.
+	"""
+	from yrp.yrp_stock.doctype.yrp_stock_valuation_adjustment.yrp_stock_valuation_adjustment import (
+		_chunked,
+		_hash_key,
+		create_adjustment,
+		register_production_links,
+	)
+
+	sle_names = sorted({r.name for r in (cancelled_sles or []) if r.get("name")})
+	if not sle_names:
+		return []
+	sle_name_set = set(sle_names)
+	dates = [r.posting_date for r in cancelled_sles if r.get("posting_date")]
+	effective_date = min(dates) if dates else frappe.utils.nowdate()
+	created = []
+
+	# Rule 4: cancelled Material Issue / Consumed that was allocated at Work Order close.
+	mi_work_orders = set()
+	for chunk in _chunked(sle_names):
+		mi_work_orders.update(
+			frappe.db.sql(
+				"""
+				SELECT DISTINCT a.source_name
+				FROM `tabYRP Stock Valuation Adjustment Source` s
+				INNER JOIN `tabYRP Stock Valuation Adjustment` a ON a.name = s.parent
+				WHERE s.source_sle IN %(sles)s
+				  AND a.docstatus = 1
+				  AND a.status != 'Reversed'
+				  AND a.adjustment_type = 'Work Order Excess Usage'
+				  AND a.source_doctype = 'YRP Work Order'
+				""",
+				{"sles": tuple(chunk)},
+				pluck=True,
+			)
+		)
+	for wo_name in sorted(mi_work_orders):
+		rows = []
+		for chunk in _chunked(sle_names):
+			rows.extend(
+				frappe.db.sql(
+					"""
+					SELECT s.source_sle, MAX(s.source_row) AS source_row, s.target_sle,
+					       MAX(s.stock_dimensions) AS stock_dimensions,
+					       SUM(s.difference) AS net_diff, SUM(s.quantity) AS net_qty,
+					       MAX(sle.item) AS item, MAX(sle.qty) AS target_qty, MAX(sle.rate) AS target_rate,
+					       MAX(sle.valuation_adjustment_value) AS target_overlay
+					FROM `tabYRP Stock Valuation Adjustment Source` s
+					INNER JOIN `tabYRP Stock Valuation Adjustment` a ON a.name = s.parent
+					INNER JOIN `tabYRP Stock Ledger Entry` sle ON sle.name = s.target_sle
+					WHERE a.docstatus = 1
+					  AND a.status != 'Reversed'
+					  AND a.adjustment_type = 'Work Order Excess Usage'
+					  AND a.source_doctype = 'YRP Work Order'
+					  AND a.source_name = %(wo)s
+					  AND s.source_sle IN %(sles)s
+					  AND sle.is_cancelled = 0
+					  AND sle.qty > 0
+					GROUP BY s.source_sle, s.target_sle
+					""",
+					{"wo": wo_name, "sles": tuple(chunk)},
+					as_dict=True,
+				)
+			)
+		allocations = []
+		for r in rows:
+			net_diff = flt(r.net_diff, 6)
+			if abs(net_diff) <= QTY_TOLERANCE:
+				continue
+			t_qty = flt(r.target_qty)
+			cur_val = t_qty * flt(r.target_rate) + flt(r.target_overlay)
+			neg_diff = flt(-net_diff, 6)
+			allocations.append(
+				{
+					"source_row": r.source_row,
+					"source_sle": r.source_sle,
+					"target_sle": r.target_sle,
+					"item": r.item,
+					"quantity": flt(r.net_qty, 6),
+					"old_rate": cur_val / t_qty if t_qty else 0,
+					"new_rate": (cur_val + neg_diff) / t_qty if t_qty else 0,
+					"difference": neg_diff,
+					"allocation_weight": t_qty,
+					"stock_dimensions": r.stock_dimensions,
+				}
+			)
+		if allocations:
+			adj = create_adjustment(
+				adjustment_type="Work Order Excess Usage",
+				source_doctype="YRP Work Order",
+				source_name=wo_name,
+				effective_date=effective_date,
+				allocations=allocations,
+				idempotency_key=_hash_key("wo-mi-cancel", wo_name, voucher_no, ",".join(sle_names)),
+				bypass_settings_gate=True,
+			)
+			if adj:
+				created.append(adj)
+
+	# Rule 5: cancelled GRN that was a target of Work Order close.
+	grn_work_orders = set()
+	for chunk in _chunked(sle_names):
+		grn_work_orders.update(
+			frappe.db.sql(
+				"""
+				SELECT DISTINCT a.source_name
+				FROM `tabYRP Stock Valuation Adjustment Source` s
+				INNER JOIN `tabYRP Stock Valuation Adjustment` a ON a.name = s.parent
+				WHERE s.target_sle IN %(sles)s
+				  AND a.docstatus = 1
+				  AND a.status != 'Reversed'
+				  AND a.adjustment_type = 'Work Order Excess Usage'
+				  AND a.source_doctype = 'YRP Work Order'
+				""",
+				{"sles": tuple(chunk)},
+				pluck=True,
+			)
+		)
+	if not grn_work_orders:
+		return created
+
+	from essdee_yrp.work_order_close import get_work_order_output_allocations
+
+	for wo_name in sorted(grn_work_orders):
+		merged_shares = {}
+		for chunk in _chunked(sle_names):
+			for g in frappe.db.sql(
+				"""
+				SELECT s.source_sle, MAX(s.source_row) AS source_row, MAX(s.stock_dimensions) AS stock_dimensions,
+				       SUM(s.difference) AS net_diff, SUM(s.quantity) AS net_qty,
+				       MAX(src.is_cancelled) AS src_cancelled, MAX(src.voucher_type) AS src_voucher_type,
+				       MAX(src.voucher_no) AS src_voucher_no, MAX(src.item) AS src_item
+				FROM `tabYRP Stock Valuation Adjustment Source` s
+				INNER JOIN `tabYRP Stock Valuation Adjustment` a ON a.name = s.parent
+				LEFT JOIN `tabYRP Stock Ledger Entry` src ON src.name = s.source_sle
+				WHERE a.docstatus = 1
+				  AND a.status != 'Reversed'
+				  AND a.adjustment_type = 'Work Order Excess Usage'
+				  AND a.source_doctype = 'YRP Work Order'
+				  AND a.source_name = %(wo)s
+				  AND s.target_sle IN %(sles)s
+				GROUP BY s.source_sle
+				""",
+				{"wo": wo_name, "sles": tuple(chunk)},
+				as_dict=True,
+			):
+				acc = merged_shares.get(g.source_sle)
+				if acc is None:
+					merged_shares[g.source_sle] = frappe._dict(g)
+				else:
+					acc.net_diff = flt(acc.net_diff) + flt(g.net_diff)
+					acc.net_qty = flt(acc.net_qty) + flt(g.net_qty)
+		surviving_groups = [
+			g
+			for g in merged_shares.values()
+			if abs(flt(g.net_diff)) > QTY_TOLERANCE
+			and not (g.source_sle and (g.source_sle in sle_name_set or cint(g.src_cancelled)))
+		]
+		if not surviving_groups:
+			continue
+
+		work_order = frappe.get_doc("YRP Work Order", wo_name)
+		remaining_outputs = get_work_order_output_allocations(work_order)
+		allocations = []
+		production_links = []
+
+		if remaining_outputs:
+			# Case 5A: spread the cancelled GRN's net share over remaining active GRN outputs.
+			weights = sum(flt(out.allocation_weight) for out in remaining_outputs)
+			for group in surviving_groups:
+				total_diff = flt(group.net_diff, 6)
+				total_qty = flt(group.net_qty, 6)
+				if abs(total_diff) <= QTY_TOLERANCE or weights <= 0:
+					continue
+				assigned_val = 0.0
+				assigned_qty = 0.0
+				for idx, out in enumerate(remaining_outputs):
+					is_last = idx == len(remaining_outputs) - 1
+					share = flt(out.allocation_weight) / weights
+					val_share = flt(total_diff - assigned_val, 6) if is_last else flt(total_diff * share, 6)
+					qty_share = flt(total_qty - assigned_qty, 6) if is_last else flt(total_qty * share, 6)
+					assigned_val += val_share
+					assigned_qty += qty_share
+					allocations.append(
+						{
+							"source_row": group.source_row,
+							"source_sle": group.source_sle,
+							"target_sle": out.output_receipt_sle,
+							"item": out.output_item,
+							"quantity": qty_share,
+							"old_rate": flt(out.rate),
+							"new_rate": flt(out.rate) + val_share / flt(out.allocation_weight),
+							"difference": val_share,
+							"allocation_weight": out.allocation_weight,
+							"stock_dimensions": group.stock_dimensions,
+						}
+					)
+					if group.source_sle:
+						production_links.append(
+							{
+								"consumption_sle": group.source_sle,
+								"output_receipt_sle": out.output_receipt_sle,
+								"source_row": group.source_row,
+								"input_quantity": qty_share,
+								"allocation_weight": out.allocation_weight,
+								"stock_dimensions": group.stock_dimensions or "{}",
+							}
+						)
+			if production_links:
+				register_production_links("YRP Work Order", wo_name, production_links)
+			if allocations:
+				adj = create_adjustment(
+					adjustment_type="Work Order Excess Usage",
+					source_doctype="YRP Work Order",
+					source_name=wo_name,
+					effective_date=effective_date,
+					allocations=allocations,
+					idempotency_key=_hash_key("wo-grn-cancel", wo_name, voucher_no, ",".join(sle_names)),
+					bypass_settings_gate=True,
+				)
+				if adj:
+					created.append(adj)
+			continue
+
+		# Case 5B: last GRN cancelled — restore close write-off onto reopen receipt or comment unallocated MI.
+		restored_lines = []
+		unallocated_lines = []
+		for group in surviving_groups:
+			total_diff = flt(group.net_diff, 6)
+			source_sle = group.source_sle
+			reopen_receipt = _find_active_reopen_receipt_sle(wo_name, source_sle) if source_sle else None
+			if reopen_receipt and group.src_voucher_type == "YRP Work Order":
+				qty = flt(reopen_receipt.qty)
+				allocations.append(
+					{
+						"source_row": group.source_row,
+						"source_sle": source_sle,
+						"target_sle": reopen_receipt.name,
+						"item": reopen_receipt.item,
+						"quantity": qty,
+						"old_rate": flt(reopen_receipt.rate),
+						"new_rate": flt(reopen_receipt.rate) + (total_diff / qty if qty else 0),
+						"difference": total_diff,
+						"allocation_weight": qty,
+						"stock_dimensions": group.stock_dimensions,
+					}
+				)
+				restored_lines.append(
+					_("{0} ({1} {2}): ₹{3} restored to reopen receipt {4}").format(
+						escape_html(reopen_receipt.item),
+						f"{round(qty, 3):g}",
+						reopen_receipt.uom or "",
+						f"{total_diff:,.2f}",
+						escape_html(reopen_receipt.voucher_no),
+					)
+				)
+			else:
+				item_label = escape_html(group.src_item or source_sle or "")
+				src_label = (
+					f"{group.src_voucher_type} {group.src_voucher_no}"
+					if group.src_voucher_type
+					else (source_sle or wo_name)
+				)
+				unallocated_lines.append(
+					_("{0} ({1}): ₹{2}").format(
+						escape_html(src_label),
+						item_label,
+						f"{total_diff:,.2f}",
+					)
+				)
+		if allocations:
+			adj = create_adjustment(
+				adjustment_type="Work Order Excess Usage",
+				source_doctype="YRP Work Order",
+				source_name=wo_name,
+				effective_date=effective_date,
+				allocations=allocations,
+				idempotency_key=_hash_key("wo-grn-cancel-last", wo_name, voucher_no, ",".join(sle_names)),
+				bypass_settings_gate=True,
+			)
+			if adj:
+				created.append(adj)
+		if restored_lines:
+			_add_wo_comment_once(
+				wo_name,
+				"<br>".join(
+					[
+						_(
+							"Last GRN was cancelled; close write-off value was returned to the reopen Material Receipt:"
+						),
+						*restored_lines,
+					]
+				),
+			)
+		if unallocated_lines:
+			_add_wo_comment_once(
+				wo_name,
+				"<br>".join(
+					[
+						_(
+							"Last GRN was cancelled leaving no active outputs on this Work Order. "
+							"The following close cost could not be allocated (post a replacement GRN and re-close to include Material Issues):"
+						),
+						*unallocated_lines,
+					]
+				),
+			)
+	return created
+
+
+def _add_wo_comment_once(work_order_name, content):
+	if not content or frappe.db.exists(
+		"Comment",
+		{"reference_doctype": "YRP Work Order", "reference_name": work_order_name, "content": content},
+	):
+		return
+	frappe.get_doc("YRP Work Order", work_order_name).add_comment("Comment", content)
+
+
+def _find_active_reopen_receipt_sle(work_order, close_source_sle):
+	rows = frappe.db.sql(
+		"""
+		SELECT sle.name, sle.item, sle.uom, sle.qty, sle.rate, sle.voucher_no
+		FROM `tabYRP Stock Entry Detail` detail
+		INNER JOIN `tabYRP Stock Entry` entry ON entry.name = detail.parent
+		INNER JOIN `tabYRP Stock Ledger Entry` sle
+		  ON sle.voucher_type = 'YRP Stock Entry'
+		 AND sle.voucher_no = entry.name
+		 AND sle.voucher_detail_no = detail.name
+		WHERE entry.docstatus = 1
+		  AND entry.purpose = 'Material Receipt'
+		  AND entry.against = 'YRP Work Order'
+		  AND entry.against_id = %(work_order)s
+		  AND detail.against = 'YRP Stock Ledger Entry'
+		  AND detail.against_id_detail = %(source_sle)s
+		  AND sle.is_cancelled = 0
+		  AND sle.qty > 0
+		ORDER BY sle.creation DESC, sle.name DESC
+		LIMIT 1
+		""",
+		{"work_order": work_order, "source_sle": close_source_sle},
+		as_dict=True,
+	)
+	return rows[0] if rows else None

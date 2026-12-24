@@ -87,6 +87,8 @@ class ValuationGraph:
 			node["own"]["pi"] = adjustments.own_pi
 			node["info"]["own_docs"] = adjustments.own_docs
 			base = flt(sle.qty) * flt(sle.rate)
+			if kind == "stock_entry":
+				base += adjustments.own_wo
 			self.settle_residual(
 				node, node["value"] - base - adjustments.own_pi, base_category=self.leaf_category(sle)
 			)
