@@ -14,6 +14,7 @@ import {
 	dashboardTotals,
 	filterDashboardRows,
 	groupDashboardRows,
+	hasDashboardFilter,
 	isPoCreatedStatusFilter,
 	isProcessStatusFilter,
 	isProcessTotalsFilter,
@@ -155,10 +156,10 @@ test("sorting is numeric-aware and reversible; rows render in scroll chunks", ()
 	assert.deepEqual([windowRows(many, 60).rows.length, windowRows(many, 60).hasMore, windowRows(many, 180).rows.length, windowRows(many, 180).hasMore], [60, true, 120, false])
 })
 
-test("CSV writes every row with the lot's PPO share and T&A columns (including Last Resc Date) without Balance on Home", () => {
+test("CSV writes every row with the lot's PPO share and T&A columns (including T&A Resc Date) without Balance on Home", () => {
 	const text = dashboardCsv(sortDashboardRows(rows, { key: "ppo", direction: 1 }, ppos), false, ppos)
 	const lines = text.split("\n")
-	assert.equal(lines[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,T&A Status,Last Resc Date,Delivery Date (PPO)")
+	assert.equal(lines[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,T&A Status")
 	assert.equal(lines.length, 5)
 	assert.ok(lines.some((line) => line.includes("PPO-2,L-10,B,,Fabric not received,0,300")))
 	const grouped = dashboardCsv(groupDashboardRows(rows), true, ppos).split("\n")
@@ -166,7 +167,7 @@ test("CSV writes every row with the lot's PPO share and T&A columns (including L
 	assert.ok(grouped[1].includes('"L-2, L-1, L-3"'))
 
 	const dispatchedCsv = dashboardCsv(rows, false, ppos, "default", { showBalance: true }).split("\n")
-	assert.equal(dispatchedCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status,Last Resc Date,Delivery Date (PPO)")
+	assert.equal(dispatchedCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status")
 })
 
 test("drills open PPO Tracking with the tile or row selection", () => {
@@ -226,9 +227,9 @@ test("PO Created view swaps cut/stitching/packed/dispatched for Purchase Order, 
 	assert.equal(grouped[0].po_last_grn.name, "GRN-020")
 
 	const csv = dashboardCsv(poRows, false, ppos, "po-created").split("\n")
-	assert.equal(csv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Purchase Order,Last GRN Date,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(csv[1].includes("PPO-1,P-2,A,,PO Created,300,300,PO-020,2026-12-21,Delayed,2026-10-10"), csv[1])
-	assert.ok(csv[2].includes('PPO-1,P-1,A,,PO Created,200,200,"PO-005, PO-020",2026-12-15,On Time,2026-09-25'), csv[2])
+	assert.equal(csv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Purchase Order,Last GRN Date,T&A Status")
+	assert.ok(csv[1].includes("PPO-1,P-2,A,,PO Created,300,300,,2026-10-10,PO-020,2026-12-21,Delayed"), csv[1])
+	assert.ok(csv[2].includes('PPO-1,P-1,A,,PO Created,200,200,,2026-09-25,"PO-005, PO-020",2026-12-15,On Time'), csv[2])
 })
 
 test("stage-aware table modes drop always-zero downstream columns and surface Last DC and Last GRN", () => {
@@ -293,16 +294,16 @@ test("stage-aware table modes drop always-zero downstream columns and surface La
 	assert.equal(grouped[0].last_grn.name, "GRN-021")
 
 	const preCutCsv = dashboardCsv(stageRows, false, ppos, "pre-cutting").split("\n")
-	assert.equal(preCutCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Last DC,Last GRN,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(preCutCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,DC-020,GRN-015"), preCutCsv[1])
+	assert.equal(preCutCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Last DC Date,Last GRN Date,T&A Status")
+	assert.ok(preCutCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,,,2026-12-18,2026-12-17"), preCutCsv[1])
 
 	const materialCsv = dashboardCsv(stageRows, false, ppos, "pre-cutting", { hideDc: true }).split("\n")
-	assert.equal(materialCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Last GRN,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(materialCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,GRN-015"), materialCsv[1])
+	assert.equal(materialCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Last GRN Date,T&A Status")
+	assert.ok(materialCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,,,2026-12-17"), materialCsv[1])
 
 	assert.deepEqual([...NO_DC_GRN_STATUSES], [NO_WORK_ORDER, "Fabric not received", "Waiting for cutting", IN_CUTTING, "Waiting for sewing", "Ready for packing"])
 	const noFabricCsv = dashboardCsv(stageRows, false, ppos, "pre-cutting", { hideDc: true, hideGrn: true }).split("\n")
-	assert.equal(noFabricCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,T&A Status,Last Resc Date,Delivery Date (PPO)")
+	assert.equal(noFabricCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,T&A Status")
 
 	assert.equal(isProcessStatusFilter(["Knitting"]), true)
 	assert.equal(showPreviousStageColumn(["Knitting"], [lot({ lot: "K-1", status: "Knitting", previous_stage: null })]), false)
@@ -330,11 +331,11 @@ test("stage-aware table modes drop always-zero downstream columns and surface La
 	assert.deepEqual(sortDashboardRows(withPrev, { key: "previous_stage", direction: 1 }, ppos).map((row) => row.lot), ["D-2", "D-1"])
 	assert.equal(groupDashboardRows(withPrev)[0].previous_stage, "Knitting")
 	const prevCsv = dashboardCsv(withPrev, false, ppos, "pre-cutting", { showPreviousStage: true }).split("\n")
-	assert.equal(prevCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Last DC,Last GRN,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(prevCsv[1].includes("PPO-1,D-2,A,,Dyeing,Knitting,300,300,DC-020,GRN-015"), prevCsv[1])
+	assert.equal(prevCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Last DC Date,Last GRN Date,T&A Status")
+	assert.ok(prevCsv[1].includes("PPO-1,D-2,A,,Dyeing,Knitting,300,300,,,2026-12-18,2026-12-17"), prevCsv[1])
 
 	const defaultPrevCsv = dashboardCsv(withPrev, false, ppos, "default", { showPreviousStage: true, showBalance: true }).split("\n")
-	assert.equal(defaultPrevCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status,Last Resc Date,Delivery Date (PPO)")
+	assert.equal(defaultPrevCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,T&A Status")
 
 	assert.equal(isProcessTotalsFilter(["Knitting"]), true)
 	assert.equal(isProcessTotalsFilter(["Dyeing", "Washing"]), true)
@@ -364,20 +365,20 @@ test("stage-aware table modes drop always-zero downstream columns and surface La
 	assert.equal(mixedUom.process_delivered_uom, null)
 	assert.equal(mixedUom.process_received_uom, null)
 	const knitCsv = dashboardCsv(knitRows, false, ppos, "pre-cutting", { showPreviousStage: true, showProcessTotals: true }).split("\n")
-	assert.equal(knitCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Total Delivered,Total Received,Last DC,Last GRN,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(knitCsv[1].includes("PPO-1,D-2,A,,Knitting,Knitting,300,300,40,20,DC-020,GRN-015"), knitCsv[1])
+	assert.equal(knitCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Total Delivered,Total Received,Last DC Date,Last GRN Date,T&A Status")
+	assert.ok(knitCsv[1].includes("PPO-1,D-2,A,,Knitting,Knitting,300,300,,,40,20,2026-12-18,2026-12-17"), knitCsv[1])
 
 	const packCsv = dashboardCsv(knitRows, false, ppos, "packing", { showPreviousStage: true, showProcessTotals: true, showBalance: true }).split("\n")
-	assert.equal(packCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Total Delivered,Total Received,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Last DC,Last GRN,Balance,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(packCsv[1].includes("PPO-1,D-2,A,,Knitting,Knitting,300,300,40,20,250,100,0,0,0,DC-020,GRN-015,300"), packCsv[1])
+	assert.equal(packCsv[0], "#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Total Delivered,Total Received,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,Balance,Last DC Date,Last GRN Date,T&A Status")
+	assert.ok(packCsv[1].includes("PPO-1,D-2,A,,Knitting,Knitting,300,300,,,40,20,250,100,0,0,0,300,2026-12-18,2026-12-17"), packCsv[1])
 
 	const cutCsv = dashboardCsv(stageRows, false, ppos, "cutting").split("\n")
-	assert.equal(cutCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Last DC,Last GRN,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(cutCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,250,DC-020,GRN-015"), cutCsv[1])
+	assert.equal(cutCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Cut Qty,Last DC Date,Last GRN Date,T&A Status")
+	assert.ok(cutCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,,,250,2026-12-18,2026-12-17"), cutCsv[1])
 
 	const sewCsv = dashboardCsv(stageRows, false, ppos, "sewing").split("\n")
-	assert.equal(sewCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Last DC,Last GRN,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(sewCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,250,100,DC-020,GRN-015"), sewCsv[1])
+	assert.equal(sewCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Cut Qty,Stitching Qty,Last DC Date,Last GRN Date,T&A Status")
+	assert.ok(sewCsv[1].includes("PPO-1,D-2,A,,Dyeing,300,300,,,250,100,2026-12-18,2026-12-17"), sewCsv[1])
 
 	const groupedTa = groupDashboardRows([
 		{ ...knitRows[0], ta_status: "On Time", ta_last_action: "KNITTING", ta_expected_action: "DISPATCH", ta_last_rescheduled_date: "2026-12-10", delivery: "2027-01-10" },
@@ -393,8 +394,8 @@ test("stage-aware table modes drop always-zero downstream columns and surface La
 		ppos,
 		"default",
 	).split("\n")
-	assert.equal(taMissingCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,T&A Status,Last Resc Date,Delivery Date (PPO)")
-	assert.ok(taMissingCsv[1].endsWith(",T&A Not Created,,2026-10-01"), taMissingCsv[1])
+	assert.equal(taMissingCsv[0], "#,PPO,Lot,Item,Product Category,Status,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Cut Qty,Stitching Qty,Packed Qty,Dispatched Qty,Moved to alternative,T&A Status")
+	assert.ok(taMissingCsv[1].endsWith(",T&A Not Created"), taMissingCsv[1])
 })
 
 test("In cutting replaces Last DC / Last GRN with Cutting Start Date and Cutting End Date while keeping Previous Stage", () => {
@@ -447,10 +448,10 @@ test("In cutting replaces Last DC / Last GRN with Cutting Start Date and Cutting
 	}).split("\n")
 	assert.equal(
 		inCuttingCsv[0],
-		"#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Total Delivered,Total Received,Cut Qty,Cutting Start Date,Cutting End Date,T&A Status,Last Resc Date,Delivery Date (PPO)",
+		"#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Total Delivered,Total Received,Cut Qty,Cutting Start Date,Cutting End Date,T&A Status",
 	)
-	assert.ok(inCuttingCsv[1].includes("PPO-1,C-2,A,,In cutting,Dyeing,300,300,45,120,120,2026-12-12,2026-12-18"), inCuttingCsv[1])
-	assert.ok(inCuttingCsv[3].includes("PPO-2,C-3,B,,In cutting,Knitting,100,100,0,0,0,,"), inCuttingCsv[3])
+	assert.ok(inCuttingCsv[1].includes("PPO-1,C-2,A,,In cutting,Dyeing,300,300,,,45,120,120,2026-12-12,2026-12-18"), inCuttingCsv[1])
+	assert.ok(inCuttingCsv[3].includes("PPO-2,C-3,B,,In cutting,Knitting,100,100,,,0,0,0,,"), inCuttingCsv[3])
 
 	const waitingSewingCsv = dashboardCsv(cuttingRows, false, ppos, "cutting", {
 		hideDc: true,
@@ -461,19 +462,21 @@ test("In cutting replaces Last DC / Last GRN with Cutting Start Date and Cutting
 	}).split("\n")
 	assert.equal(
 		waitingSewingCsv[0],
-		"#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,Total Delivered,Total Received,Cut Qty,T&A Status,Last Resc Date,Delivery Date (PPO)",
+		"#,PPO,Lot,Item,Product Category,Status,Previous Stage,PPO Qty,Lot Qty,PPO Delivery Date,T&A Resc Date,Total Delivered,Total Received,Cut Qty,T&A Status",
 	)
 })
 
 test("every status filter preserves the exact same canonical column order", () => {
 	const canonical = [
 		"#", "PPO", "Lot", "Item", "Product Category", "Status", "Previous Stage",
-		"PPO Qty", "Lot Qty", "Purchase Order",
+		"PPO Qty", "Lot Qty", "PPO Delivery Date", "T&A Resc Date",
+		"Purchase Order",
 		"Total Delivered", "Total Received",
 		"Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative",
+		"Balance",
 		"Cutting Start Date", "Cutting End Date",
-		"Last DC", "Last GRN", "Last GRN Date", "Balance",
-		"T&A Status", "Last Resc Date", "Delivery Date (PPO)",
+		"Last DC Date", "Last GRN Date",
+		"T&A Status",
 	]
 	const sampleRow = [lot({ lot: "L-1", ppo: "PPO-1", item: "A", status: "Dyeing", previous_stage: "Knitting" })]
 	const cases = [
@@ -504,7 +507,9 @@ test("every status filter preserves the exact same canonical column order", () =
 	for (const [statuses, options] of cases) {
 		const mode = dashboardTableMode(statuses)
 		const headers = dashboardCsv(sampleRow, false, ppos, mode, options).split("\n")[0].split(",")
-		assert.ok(headers.includes("Last Resc Date"), `Missing Last Resc Date in ${statuses}: ${headers}`)
+		assert.ok(headers.includes("T&A Resc Date"), `Missing T&A Resc Date in ${statuses}: ${headers}`)
+		assert.ok(headers.includes("PPO Delivery Date"), `Missing PPO Delivery Date in ${statuses}: ${headers}`)
+		assert.equal(headers.at(-1), "T&A Status", `T&A Status must be last in ${statuses}: ${headers}`)
 		// In "Lot not linked, PO created", "PO" intentionally occupies the "Lot" slot.
 		const normalized = headers.map((h) => (h === "PO" ? "Lot" : h))
 		const indices = normalized.map((h) => canonical.indexOf(h))
@@ -515,19 +520,26 @@ test("every status filter preserves the exact same canonical column order", () =
 	}
 })
 
-test("DashboardTable renders Cutting Start/End Date cells and Last Resc Date with ta_expected_action subtext", () => {
+test("DashboardTable renders renamed columns, date-only Last DC/GRN with hover, and T&A Resc Date with ta_expected_action subtext", () => {
 	const tableSource = readFileSync(new URL("../src/departments/planning/dashboard/DashboardTable.vue", import.meta.url), "utf8")
-	assert.doesNotMatch(tableSource, /Last Action Resc Date/)
-	assert.match(tableSource, /key:\s*"ta_expected_delivery",\s*label:\s*"Last Resc Date"/)
+	assert.doesNotMatch(tableSource, /Last Action Resc Date|Last Resc Date|Delivery Date \(PPO\)/)
+	assert.match(tableSource, /key:\s*"ta_expected_delivery",\s*label:\s*"T&A Resc Date"/)
+	assert.match(tableSource, /key:\s*"delivery",\s*label:\s*"PPO Delivery Date"/)
+	assert.match(tableSource, /key:\s*"last_dc",\s*label:\s*"Last DC Date",\s*isDate:\s*true/)
+	assert.match(tableSource, /key:\s*"last_grn",\s*label:\s*"Last GRN Date",\s*isDate:\s*true/)
 	assert.match(tableSource, /<small v-if="row\.ta_expected_action" class="pd-sub" data-ta-expected-action>\{\{\s*row\.ta_expected_action\s*\}\}<\/small>/)
-	assert.doesNotMatch(tableSource, /data-ta-delay/)
+	assert.doesNotMatch(tableSource, /docSubtext/)
+	assert.doesNotMatch(tableSource, /row\.po_last_grn\.posting_date" class="pd-sub"/)
+	assert.match(tableSource, /data-last-dc @mouseenter="docCard\?\.show\([^"]+\)"[\s\S]*?formatDisplayDate\(row\.last_dc\.posting_date\)/)
+	assert.match(tableSource, /data-last-grn @mouseenter="docCard\?\.show\([^"]+\)"[\s\S]*?formatDisplayDate\(row\.last_grn\.posting_date\)/)
+	assert.match(tableSource, /data-po-last-grn @mouseenter="docCard\?\.show\([^"]+\)"[\s\S]*?formatDisplayDate\(row\.po_last_grn\.posting_date\)/)
 	assert.match(tableSource, /<td v-if="showCuttingDates" class="pd-date" data-col="cutting_start_date">/)
 	assert.match(tableSource, /formatDisplayDate\(row\.cutting_start_date\)/)
 	assert.match(tableSource, /<td v-if="showCuttingDates" class="pd-date" data-col="cutting_end_date">/)
 	assert.match(tableSource, /formatDisplayDate\(row\.cutting_end_date\)/)
 })
 
-test("PPO clicks drill into PPO Tracking on plain click and open the PPO link directly on Ctrl/Cmd+Click", () => {
+test("PPO and Lot clicks drill into PPO Tracking on plain click and open directly on Ctrl/Cmd+Click", () => {
 	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false }), true)
 	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }), false)
 	assert.equal(shouldDrillPpoClick({ button: 0, ctrlKey: false, metaKey: true, shiftKey: false, altKey: false }), false)
@@ -537,5 +549,41 @@ test("PPO clicks drill into PPO Tracking on plain click and open the PPO link di
 	const tableSource = readFileSync(new URL("../src/departments/planning/dashboard/DashboardTable.vue", import.meta.url), "utf8")
 	assert.match(tableSource, /<RouterLink v-else custom v-slot="\{ href \}" :to="ppoRoute\(row\)">/)
 	assert.match(tableSource, /<a :href="href" class="pd-link" data-ppo-link @click="onPpoClick\(\$event, row\)">/)
-	assert.match(tableSource, /if \(!shouldDrillPpoClick\(event\)\) return/)
+	assert.match(tableSource, /const lotRoute = \(lotName\) => \(\{ name: PLANNING_ROUTES\.lot, params: \{ lotId: lotName \} \}\)/)
+	assert.match(tableSource, /<RouterLink custom v-slot="\{ href \}" :to="lotRoute\(lot\.lot\)"><a :href="href" class="pd-link" data-lot-link @click="onLotClick\(\$event, lot\)">\{\{ lot\.lot \}\}<\/a><\/RouterLink>/)
+	assert.match(tableSource, /<RouterLink v-else-if="!isGrouped" custom v-slot="\{ href \}" :to="lotRoute\(row\.lot\)">/)
+	assert.match(tableSource, /function onLotClick\(event, row\) \{\n\tif \(!shouldDrillPpoClick\(event\)\) return\n\tevent\.preventDefault\(\)\n\temit\("drill", rowDrill\(row, true\)\)\n\}/)
+})
+
+test("Location filter narrows Dashboard rows and options and is wired in DashboardView and ProcessStatusView", () => {
+	const locRows = [
+		lot({ lot: "L-T1", ppo: "PPO-1", item: "A", status: "In sewing", location: "Tiruppur" }),
+		lot({ lot: "L-T2", ppo: "PPO-1", item: "A", status: "In cutting", location: "Tiruppur" }),
+		lot({ lot: "L-C1", ppo: "PPO-2", item: "B", status: "In sewing", location: "Chengapalli" }),
+		lot({ lot: "L-NONE", ppo: "PPO-3", item: "C", status: "In sewing", location: null }),
+	]
+	assert.deepEqual(
+		dashboardOptions(locRows, empty, "location", ppos),
+		[{ value: "Chengapalli", hint: "1 lot" }, { value: "Tiruppur", hint: "2 lots" }],
+	)
+	const onlyTiruppur = { ...empty, location: ["Tiruppur"] }
+	assert.equal(hasDashboardFilter(onlyTiruppur), true)
+	assert.deepEqual(filterDashboardRows(locRows, onlyTiruppur).map((r) => r.lot), ["L-T1", "L-T2"])
+	assert.deepEqual(
+		dashboardOptions(locRows, { ...empty, status: ["In cutting"] }, "location", ppos),
+		[{ value: "Tiruppur", hint: "1 lot" }],
+	)
+
+	const dashView = readFileSync(new URL("../src/departments/planning/dashboard/DashboardView.vue", import.meta.url), "utf8")
+	assert.match(dashView, /kind:\s*"location",\s*label:\s*"Location",\s*placeholder:\s*"All locations"/)
+	const processView = readFileSync(new URL("../src/departments/planning/dashboard/ProcessStatusView.vue", import.meta.url), "utf8")
+	assert.match(processView, /kind:\s*"location",\s*label:\s*"Location",\s*placeholder:\s*"All locations"/)
+	const ppoEditor = readFileSync(new URL("../src/departments/sales/ProductionOrderEditor.vue", import.meta.url), "utf8")
+	assert.match(ppoEditor, /v-model="form\.location" :options="selectOptions\('location'\)"/)
+	const ppoView = readFileSync(new URL("../src/departments/sales/ProductionOrder.vue", import.meta.url), "utf8")
+	assert.match(ppoView, /"change_location"/)
+	assert.match(ppoView, /:current-location="workspace\.record\?\.location \|\| ''"/)
+	const ppoDialog = readFileSync(new URL("../src/departments/sales/ProductionOrderActionDialog.vue", import.meta.url), "utf8")
+	assert.match(ppoDialog, /mode === 'change_location'/)
+	assert.match(ppoDialog, /const locationOptions = \["Tiruppur", "Chengapalli"\]/)
 })

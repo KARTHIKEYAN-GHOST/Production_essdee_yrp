@@ -10,6 +10,7 @@
 				<div class="ppo-editor__field"><label class="erp-field-label">Series<span class="erp-required-mark">*</span></label><Select v-model="form.naming_series" :options="selectOptions('naming_series')" :disabled="Boolean(name)" fluid /></div>
 				<LinkField v-model="form.item" label="Item *" doctype="Item" :filters="productionOrderItemFilters" :disabled="Boolean(name)" required @select="itemSelected" />
 				<LinkField v-model="form.production_detail" label="Production Detail" doctype="YRP Item Production Detail" show-clear />
+				<div class="ppo-editor__field"><label class="erp-field-label">Location</label><Select v-model="form.location" :options="selectOptions('location')" placeholder="Select location" show-clear fluid /></div>
 				<LinkField v-model="form.production_term" label="Production Term *" doctype="YRP Production Term" :filters="{ docstatus: 1 }" required />
 				<label class="ppo-editor__field"><span class="erp-field-label">Delivery Date<span class="erp-required-mark">*</span></span><DateField v-model="form.delivery_date" fluid /><span v-if="deliveryWarning" class="ppo-editor__warning" role="status">{{ deliveryWarning }}</span></label>
 				<label class="ppo-editor__field"><span class="erp-field-label">Don't Deliver After<span class="erp-required-mark">*</span></span><DateField v-model="form.dont_deliver_after" fluid /></label>
@@ -51,7 +52,7 @@ const props = defineProps({ name: { type: String, default: "" }, duplicateFrom: 
 const emit = defineEmits(["saved", "cancel"])
 const stagedDefaults = takeNewDocumentDefaults("YRP Production Order")
 let filterDefaults = props.name || props.duplicateFrom ? {} : stagedDefaults
-const form = reactive({ naming_series: "PPO-", item: "", production_detail: "", production_term: "", delivery_date: "", dont_deliver_after: "", gsm: null, fabric: "", dia: "", comments: "", skip_box_sticker_print: false })
+const form = reactive({ naming_series: "PPO-", item: "", production_detail: "", location: "", production_term: "", delivery_date: "", dont_deliver_after: "", gsm: null, fabric: "", dia: "", comments: "", skip_box_sticker_print: false })
 const schemas = ref([])
 const matrix = ref({})
 const loading = ref(true)

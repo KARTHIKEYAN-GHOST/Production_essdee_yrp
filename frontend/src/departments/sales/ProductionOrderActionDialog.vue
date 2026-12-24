@@ -9,6 +9,9 @@
 				<label class="ppo-action-field"><span>New date *</span><DateField v-model="form.new_date" fluid /></label>
 				<label class="ppo-action-field ppo-action-field--wide"><span>Reason *</span><Textarea v-model="form.reason" rows="3" fluid /></label>
 			</template>
+			<template v-else-if="mode === 'change_location'">
+				<label class="ppo-action-field ppo-action-field--wide"><span>Location</span><Select v-model="form.location" :options="locationOptions" placeholder="Select location" show-clear fluid /></label>
+			</template>
 			<template v-else-if="mode === 'change_status'">
 				<label class="ppo-action-field"><span>New status *</span><Select v-model="form.new_status" :options="statuses" fluid /></label>
 				<label class="ppo-action-field"><span>Reason *</span><Textarea v-model="form.reason" rows="3" fluid /></label>
@@ -48,19 +51,21 @@ import LinkField from "../../components/common/LinkField.vue"
 import { searchUnlinkedLots } from "../../api/sales.js"
 import { productionOrderChangeableStatuses } from "./productionOrderOptions.js"
 
-const props = defineProps({ visible: { type: Boolean, default: false }, mode: { type: String, default: "" }, matrix: { type: Array, default: () => [] }, currentStatus: { type: String, default: "" }, busy: { type: Boolean, default: false } })
+const props = defineProps({ visible: { type: Boolean, default: false }, mode: { type: String, default: "" }, matrix: { type: Array, default: () => [] }, currentStatus: { type: String, default: "" }, currentLocation: { type: String, default: "" }, busy: { type: Boolean, default: false } })
 const emit = defineEmits(["update:visible", "submit"])
-const form = reactive({ reason: "", date_field: "Delivery Date", new_date: "", new_status: "", requested_by: "", target_production_order: "", lot_name: "" })
+const form = reactive({ reason: "", date_field: "Delivery Date", new_date: "", location: "", new_status: "", requested_by: "", target_production_order: "", lot_name: "" })
 const editableRows = ref([])
 const dateFields = [{ label: "Delivery Date", value: "Delivery Date" }, { label: "Don't Deliver After", value: "Don't Deliver After" }]
+const locationOptions = ["Tiruppur", "Chengapalli"]
 const statuses = computed(() => productionOrderChangeableStatuses(props.currentStatus))
 const requestedByOptions = ["Sales Team", "Planning Team", "Merch Team"]
-const titles = { request_changes: "Request PPO changes", change_dates: "Change delivery dates", change_status: "Change status", update_quantity_ratio: "Update quantity & ratio", transfer_quantity: "Transfer quantity", create_lot: "Create Lot", link_lot: "Link existing Lot" }
+const titles = { request_changes: "Request PPO changes", change_dates: "Change delivery dates", change_location: "Update Location", change_status: "Change status", update_quantity_ratio: "Update quantity & ratio", transfer_quantity: "Transfer quantity", create_lot: "Create Lot", link_lot: "Link existing Lot" }
 const title = computed(() => titles[props.mode] || "Production Order action")
-const submitLabel = computed(() => ({ request_changes: "Request Changes", change_dates: "Change Dates", change_status: "Change Status", update_quantity_ratio: "Send Request", transfer_quantity: "Send Transfer Request", create_lot: "Create Lot", link_lot: "Link Lot" }[props.mode] || "Continue"))
+const submitLabel = computed(() => ({ request_changes: "Request Changes", change_dates: "Change Dates", change_location: "Update Location", change_status: "Change Status", update_quantity_ratio: "Send Request", transfer_quantity: "Send Transfer Request", create_lot: "Create Lot", link_lot: "Link Lot" }[props.mode] || "Continue"))
 const valid = computed(() => {
 	if (props.mode === "request_changes") return Boolean(form.reason.trim())
 	if (props.mode === "change_dates") return Boolean(form.date_field && form.new_date && form.reason.trim())
+	if (props.mode === "change_location") return (form.location || "") !== (props.currentLocation || "")
 	if (props.mode === "change_status") return Boolean(statuses.value.includes(form.new_status) && form.reason.trim())
 	if (props.mode === "update_quantity_ratio") return Boolean(form.requested_by && form.reason.trim() && editableRows.value.length)
 	if (props.mode === "transfer_quantity") return Boolean(form.target_production_order && form.reason.trim())
@@ -69,11 +74,12 @@ const valid = computed(() => {
 
 function number(value) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0 }
 function reset() {
-	Object.assign(form, { reason: "", date_field: "Delivery Date", new_date: "", new_status: "", requested_by: "", target_production_order: "", lot_name: "" })
+	Object.assign(form, { reason: "", date_field: "Delivery Date", new_date: "", location: props.currentLocation || "", new_status: "", requested_by: "", target_production_order: "", lot_name: "" })
 	editableRows.value = props.matrix.map((row) => ({ ...JSON.parse(JSON.stringify(row)), quantity: number(row.quantity), ratio: number(row.ratio) }))
 }
 function submit() {
 	let payload = { ...form }
+	if (props.mode === "change_location") payload = { location: form.location || "" }
 	if (props.mode === "update_quantity_ratio") payload = { size_quantities: Object.fromEntries(editableRows.value.map((row) => [row.size, row.quantity])), size_ratios: Object.fromEntries(editableRows.value.map((row) => [row.size, row.ratio])), requested_by: form.requested_by, reason: form.reason }
 	emit("submit", payload)
 }

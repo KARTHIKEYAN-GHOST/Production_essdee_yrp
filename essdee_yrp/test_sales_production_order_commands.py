@@ -82,7 +82,11 @@ class TestSalesProductionOrderCommands(TestCase):
 				"naming_series",
 				"item",
 				"production_detail",
+				"location",
 				"production_term",
+				"gsm",
+				"fabric",
+				"dia",
 				"delivery_date",
 				"dont_deliver_after",
 				"comments",
@@ -281,6 +285,55 @@ class TestSalesProductionOrderCommands(TestCase):
 					expected_modified="2026-10-09 08:00:00.000000",
 				)
 		self.assertEqual(calls, [])
+
+	def test_change_location_updates_submitted_ppo_and_validates_options(self):
+		doc = FakeEditableProductionOrder(docstatus=1, status="Open", location="Tiruppur")
+		with (
+			patch.object(frappe, "get_doc", return_value=doc),
+			patch.object(web_workspace, "_permission_flags", return_value={"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False}),
+			patch.object(web_workspace, "get_production_order_workspace", return_value={"record": {"name": doc.name, "location": "Chengapalli"}}),
+		):
+			result = web_workspace.execute_production_order_command(
+				doc.name,
+				"change_location",
+				{"location": "Chengapalli"},
+				expected_modified=doc.modified,
+			)
+		self.assertEqual(doc.checked_permissions, ["write"])
+		self.assertEqual(doc.get("location"), "Chengapalli")
+		self.assertEqual(doc.saved, 1)
+		self.assertEqual(result["record"]["location"], "Chengapalli")
+
+		invalid_doc = FakeEditableProductionOrder(docstatus=1, status="Open", location="Tiruppur")
+		with (
+			patch.object(frappe, "get_doc", return_value=invalid_doc),
+			patch.object(web_workspace, "_permission_flags", return_value={"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False}),
+		):
+			with self.assertRaises(frappe.ValidationError):
+				web_workspace.execute_production_order_command(
+					invalid_doc.name,
+					"change_location",
+					{"location": "Chennai"},
+					expected_modified=invalid_doc.modified,
+				)
+		self.assertEqual(invalid_doc.get("location"), "Tiruppur")
+		self.assertEqual(invalid_doc.saved, 0)
+
+		closed_doc = FakeEditableProductionOrder(docstatus=1, status="Closed", location="Tiruppur")
+		closed_actions = web_workspace._production_order_actions(
+			closed_doc,
+			{"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False},
+			{},
+		)
+		self.assertTrue(closed_actions["change_location"]["allowed"])
+
+		draft_doc = FakeEditableProductionOrder(docstatus=0, status="Draft")
+		actions = web_workspace._production_order_actions(
+			draft_doc,
+			{"can_write": True, "can_print": False, "can_delete": False, "can_cancel": False, "can_create": False, "can_submit": False, "can_read": True, "can_report": False},
+			{},
+		)
+		self.assertFalse(actions["change_location"]["allowed"])
 
 	def test_editor_and_command_endpoints_are_authenticated(self):
 		for endpoint in (

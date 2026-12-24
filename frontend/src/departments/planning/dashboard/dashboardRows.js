@@ -34,7 +34,7 @@ export const TA_STATUS_TONE = {
 }
 const TA_STATUS_RANK = { [TA_NOT_CREATED]: 0, Delayed: 1, "In Progress": 2, Frozen: 3, Completed: 4, "On Time": 5 }
 export const SUMMED_FIELDS = ["ppo_qty", "qty", "cut", "stitch", "packed", "dispatch", "balance"]
-export const DASHBOARD_FILTERS = ["ppo", "lot", "item", "product_category", "status"]
+export const DASHBOARD_FILTERS = ["ppo", "lot", "item", "product_category", "location", "status"]
 
 const sum = (rows, pick) => rows.reduce((total, row) => total + (Number(pick(row)) || 0), 0)
 const isOpen = (row) => row.status !== "Dispatched"
@@ -180,7 +180,7 @@ function orderFilterStatuses(rows) {
 }
 
 export function emptyDashboardFilters() {
-	return { ppo: [], lot: [], item: [], product_category: [], status: [] }
+	return { ppo: [], lot: [], item: [], product_category: [], location: [], status: [] }
 }
 
 export function hasDashboardFilter(filters) {
@@ -441,34 +441,36 @@ export const purchaseOrderNames = (row) => (row.purchase_orders || []).map((orde
 export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options = {}) {
 	const splitTaExpected = options.splitTaExpected ?? true
 	const showBalance = options.showBalance ?? (viewMode === "packing")
-	const taHeaders = splitTaExpected
-		? ["T&A Status", "Last Resc Date", "Delivery Date (PPO)"]
-		: ["T&A Status", "Delivery Date (PPO)"]
-	const taValues = (row) => (
+	const dateHeaders = splitTaExpected ? ["PPO Delivery Date", "T&A Resc Date"] : ["PPO Delivery Date"]
+	const dateValues = (row) => (
 		splitTaExpected
-			? [row.ta_status || "", row.ta_expected_delivery || "", row.delivery || ""]
-			: [row.ta_status || "", row.delivery || ""]
+			? [row.delivery || "", row.ta_expected_delivery || ""]
+			: [row.delivery || ""]
 	)
+	const docDate = (doc) => doc?.posting_date || doc?.name || ""
 	if (viewMode === true || viewMode === "ppo-only") {
 		const { hideLot = false, lotLabel = null } = options
 		const header = [
 			"#", "PPO",
 			...(hideLot ? [] : [lotLabel || (grouped ? "Lots" : "Lot")]),
-			"Item", "Product Category", "Status", "PPO Qty", ...taHeaders,
+			"Item", "Product Category", "Status", "PPO Qty", ...dateHeaders, "T&A Status",
 		]
 		const lines = rows.map((row, index) => [
 			index + 1, row.ppo,
 			...(hideLot ? [] : [row.lot || row.closed_lots || purchaseOrderNames(row)]),
 			row.item, row.product_category || "", row.status,
-			row.ppo_qty ?? ppos[row.ppo]?.pieces ?? ppos[row.ppo]?.boxes ?? "", ...taValues(row),
+			row.ppo_qty ?? ppos[row.ppo]?.pieces ?? ppos[row.ppo]?.boxes ?? "", ...dateValues(row), row.ta_status || "",
 		])
 		return csvText([header, ...lines])
 	}
 	if (viewMode === "po-created") {
-		const header = ["#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status", "PPO Qty", "Lot Qty", "Purchase Order", "Last GRN Date", ...taHeaders]
+		const header = [
+			"#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status",
+			"PPO Qty", "Lot Qty", ...dateHeaders, "Purchase Order", "Last GRN Date", "T&A Status",
+		]
 		const lines = rows.map((row, index) => [
 			index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
-			row.ppo_qty, row.qty, purchaseOrderNames(row), row.po_last_grn?.posting_date || "", ...taValues(row),
+			row.ppo_qty ?? "", row.qty, ...dateValues(row), purchaseOrderNames(row), docDate(row.po_last_grn), row.ta_status || "",
 		])
 		return csvText([header, ...lines])
 	}
@@ -481,30 +483,30 @@ export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options
 		const header = [
 			"#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status",
 			...(showPreviousStage ? ["Previous Stage"] : []),
-			"PPO Qty", "Lot Qty",
+			"PPO Qty", "Lot Qty", ...dateHeaders,
 			...(showProcessTotals ? ["Total Delivered", "Total Received"] : []),
 			...(hasCut ? ["Cut Qty"] : []),
 			...(hasStitch ? ["Stitching Qty"] : []),
 			...(hasPacked ? ["Packed Qty", "Dispatched Qty", "Moved to alternative"] : []),
-			...(hasCuttingDates ? ["Cutting Start Date", "Cutting End Date"] : []),
-			...(hideDc ? [] : ["Last DC"]),
-			...(hideGrn ? [] : ["Last GRN"]),
 			...(showBalance ? ["Balance"] : []),
-			...taHeaders,
+			...(hasCuttingDates ? ["Cutting Start Date", "Cutting End Date"] : []),
+			...(hideDc ? [] : ["Last DC Date"]),
+			...(hideGrn ? [] : ["Last GRN Date"]),
+			"T&A Status",
 		]
 		const lines = rows.map((row, index) => [
 			index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
 			...(showPreviousStage ? [row.previous_stage || ""] : []),
-			row.ppo_qty, row.qty,
+			row.ppo_qty ?? "", row.qty, ...dateValues(row),
 			...(showProcessTotals ? [row.process_delivered || 0, row.process_received || 0] : []),
 			...(hasCut ? [row.cut] : []),
 			...(hasStitch ? [row.stitch] : []),
 			...(hasPacked ? [row.packed, row.dispatch, row.to_alternative || 0] : []),
+			...(showBalance ? [row.balance ?? ""] : []),
 			...(hasCuttingDates ? [row.cutting_start_date || "", row.cutting_end_date || ""] : []),
-			...(hideDc ? [] : [row.last_dc?.name || ""]),
-			...(hideGrn ? [] : [row.last_grn?.name || ""]),
-			...(showBalance ? [row.balance] : []),
-			...taValues(row),
+			...(hideDc ? [] : [docDate(row.last_dc)]),
+			...(hideGrn ? [] : [docDate(row.last_grn)]),
+			row.ta_status || "",
 		])
 		return csvText([header, ...lines])
 	}
@@ -512,20 +514,20 @@ export function dashboardCsv(rows, grouped, ppos = {}, viewMode = false, options
 	const header = [
 		"#", "PPO", grouped ? "Lots" : "Lot", "Item", "Product Category", "Status",
 		...(showPreviousStage ? ["Previous Stage"] : []),
-		"PPO Qty", "Lot Qty",
+		"PPO Qty", "Lot Qty", ...dateHeaders,
 		...(showProcessTotals ? ["Total Delivered", "Total Received"] : []),
 		"Cut Qty", "Stitching Qty", "Packed Qty", "Dispatched Qty", "Moved to alternative",
 		...(showBalance ? ["Balance"] : []),
-		...taHeaders,
+		"T&A Status",
 	]
 	const lines = rows.map((row, index) => [
 		index + 1, row.ppo, row.lot || row.closed_lots || purchaseOrderNames(row), row.item, row.product_category || "", row.status,
 		...(showPreviousStage ? [row.previous_stage || ""] : []),
-		row.ppo_qty, row.qty,
+		row.ppo_qty ?? "", row.qty, ...dateValues(row),
 		...(showProcessTotals ? [row.process_delivered || 0, row.process_received || 0] : []),
 		row.cut, row.stitch, row.packed, row.dispatch, row.to_alternative || 0,
-		...(showBalance ? [row.balance] : []),
-		...taValues(row),
+		...(showBalance ? [row.balance ?? ""] : []),
+		row.ta_status || "",
 	])
 	return csvText([header, ...lines])
 }

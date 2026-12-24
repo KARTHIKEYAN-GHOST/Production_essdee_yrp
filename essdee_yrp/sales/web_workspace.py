@@ -24,11 +24,13 @@ from essdee_yrp.purchase_order_against import (
 from essdee_yrp.sales import ppo_report
 
 DOCTYPE = "YRP Production Order"
+LOCATION_OPTIONS = ("Tiruppur", "Chengapalli")
 PERMISSION_TYPES = ("read", "create", "write", "delete", "submit", "cancel", "print", "report")
 RECORD_FIELDS = (
 	"status",
 	"item",
 	"production_detail",
+	"location",
 	"production_term",
 	"gsm",
 	"fabric",
@@ -48,6 +50,7 @@ RECORD_FIELDS = (
 FIELD_LABELS = {
 	"item": _("Item"),
 	"production_detail": _("Production Detail"),
+	"location": _("Location"),
 	"production_term": _("Production Term"),
 	"gsm": _("GSM"),
 	"fabric": _("Fabric"),
@@ -76,6 +79,7 @@ ACTION_LABELS = {
 	"request_changes": _("Request Changes"),
 	"update_price": _("Update Price"),
 	"change_dates": _("Change Dates"),
+	"change_location": _("Update Location"),
 	"change_status": _("Change Status"),
 	"update_quantity_ratio": _("Update Quantity & Ratio"),
 	"approve_quantity_ratio": _("Approve Quantity & Ratio"),
@@ -91,6 +95,7 @@ EDITOR_FIELDS = (
 	"naming_series",
 	"item",
 	"production_detail",
+	"location",
 	"production_term",
 	"gsm",
 	"fabric",
@@ -107,6 +112,7 @@ EDITOR_FIELD_SCHEMA = {
 	"naming_series": {"label": _("Series"), "fieldtype": "Select", "options": "\nPPO-", "reqd": True},
 	"item": {"label": _("Item"), "fieldtype": "Link", "options": "Item", "reqd": True},
 	"production_detail": {"label": _("Production Detail"), "fieldtype": "Link", "options": "YRP Item Production Detail", "reqd": False},
+	"location": {"label": _("Location"), "fieldtype": "Select", "options": "\nTiruppur\nChengapalli", "reqd": False},
 	"production_term": {"label": _("Production Term"), "fieldtype": "Link", "options": "YRP Production Term", "reqd": True},
 	"delivery_date": {"label": _("Delivery Date"), "fieldtype": "Date", "options": "", "reqd": True},
 	"dont_deliver_after": {"label": _("Don't Deliver After"), "fieldtype": "Date", "options": "", "reqd": True},
@@ -297,6 +303,11 @@ def _production_order_actions(doc, permissions: dict, onload: Mapping) -> dict:
 	actions["delete"] = _action(docstatus == 0 and permissions["can_delete"], ACTION_LABELS["delete"], denied)
 	actions["cancel"] = _action(docstatus == 1 and permissions["can_cancel"] and not closed, ACTION_LABELS["cancel"], denied)
 	actions["amend"] = _action(docstatus == 2 and permissions["can_create"], ACTION_LABELS["amend"], denied)
+	actions["change_location"] = _action(
+		docstatus == 1 and permissions["can_write"],
+		ACTION_LABELS["change_location"],
+		denied,
+	)
 	actions["request_ppo_approval"] = _action(
 		docstatus == 0 and status == "Draft" and manage and bool(onload.get("can_request_ppo_approval")),
 		ACTION_LABELS["request_ppo_approval"],
@@ -636,7 +647,7 @@ def execute_production_order_command(
 	payload=None,
 	expected_modified=None,
 ) -> dict:
-	if command not in {*WORKFLOW_COMMANDS, "cancel", "delete", "amend"}:
+	if command not in {*WORKFLOW_COMMANDS, "change_location", "cancel", "delete", "amend"}:
 		frappe.throw(_("Unsupported Production Order action: {0}").format(command))
 	payload = _parse_mapping(payload or {}, _("Action values"))
 	doc = frappe.get_doc(DOCTYPE, name)
@@ -650,6 +661,14 @@ def execute_production_order_command(
 			frappe.PermissionError,
 		)
 
+	if command == "change_location":
+		doc.check_permission("write")
+		location = str(payload.get("location") or "").strip()
+		if location and location not in LOCATION_OPTIONS:
+			frappe.throw(_("Location must be one of: {0}.").format(", ".join(LOCATION_OPTIONS)))
+		doc.set("location", location or None)
+		doc.save()
+		return get_production_order_workspace(name)
 	if command == "cancel":
 		doc.check_permission("cancel")
 		doc.cancel()

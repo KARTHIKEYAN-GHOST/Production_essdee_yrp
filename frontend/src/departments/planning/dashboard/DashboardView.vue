@@ -6,7 +6,7 @@
 					<InlinePageNavigation :show-back="false" />
 					<div>
 						<h1 id="pd-dashboard-title">Dashboard</h1>
-						<p>{{ formatQuantity(ppoTotal) }} open PPOs; their open lots below. Filters narrow every section and the cards add up the table's lots; click a figure, PPO or Lot to open it in PPO Tracking (Ctrl+Click a PPO to open it directly).</p>
+						<p>{{ formatQuantity(ppoTotal) }} open PPOs; their open lots below. Filters narrow every section and the cards add up the table's lots; click a figure, PPO or Lot to open it in PPO Tracking (Ctrl+Click a PPO or Lot to open it directly).</p>
 					</div>
 				</div>
 				<div class="pd-head__end">
@@ -14,7 +14,7 @@
 					<Button icon="pi pi-refresh" label="Refresh" size="small" severity="secondary" outlined :loading="loading" @click="refresh" />
 				</div>
 			</div>
-			<div class="pd-filters pd-filters--five" role="search" aria-label="Dashboard filters">
+			<div class="pd-filters pd-filters--six" role="search" aria-label="Dashboard filters">
 				<FilterMultiSelect v-for="filter in FILTERS" :key="filter.kind" :model-value="activeFilters[filter.kind]" :label="filter.label" :placeholder="filter.placeholder" :options="options[filter.kind]" @update:model-value="setFilter(filter.kind, $event)" />
 				<Button label="Clear" text size="small" class="pd-filters__clear" :disabled="!hasDashboardFilter(activeFilters)" @click="clear" />
 			</div>
@@ -24,7 +24,7 @@
 		<template v-else-if="data">
 			<SummaryTiles :tiles="tiles" label="Dashboard summary" clickable @select="emit('drill', tileDrill($event, totals))" />
 			<DashboardStatusCards :totals="totals" :active="filters.status" @toggle="toggleStatus" />
-			<DashboardTable :rows="totals.tableRows" :ppos="data.ppos" :purchase-orders="data.purchase_orders || {}" :delivery-challans="data.delivery_challans || {}" :goods-received-notes="data.goods_received_notes || {}" :sewing-processes="data.sewing_processes" :active-statuses="filters.status" @drill="emit('drill', $event)" />
+			<DashboardTable :rows="totals.tableRows" :ppos="data.ppos" :purchase-orders="data.purchase_orders || {}" :delivery-challans="data.delivery_challans || {}" :goods-received-notes="data.goods_received_notes || {}" :sewing-processes="data.sewing_processes" :active-statuses="filters.status" :active-filters="activeFilters" :as-of="data.as_of" @drill="emit('drill', $event)" />
 		</template>
 	</div>
 </template>
@@ -54,6 +54,7 @@ const FILTERS = [
 	{ kind: "lot", label: "Lot", placeholder: "All lots" },
 	{ kind: "item", label: "Item", placeholder: "All items" },
 	{ kind: "product_category", label: "Product Category", placeholder: "All categories" },
+	{ kind: "location", label: "Location", placeholder: "All locations" },
 	{ kind: "status", label: "Status", placeholder: "All statuses" },
 ]
 const { state } = planningDashboardStore

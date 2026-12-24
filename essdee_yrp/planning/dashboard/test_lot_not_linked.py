@@ -803,6 +803,156 @@ class TestLatestLotDocuments(TestCase):
 		# Approved explicit IPD is used
 		self.assertEqual(converted["PPO-APPROVED"], (80.0, 8.0, "packing combo"))
 
+	def test_one_piece_per_box_items_resolve_via_item_master_or_box_uom(self):
+		def fake_get_all(doctype, filters=None, fields=None, **kwargs):
+			if doctype == "SD YRP FG Item Master":
+				if "name1" in (filters or {}):
+					return [{"name": "UID-1", "item": None, "name1": "ITEM-FG-NAME1", "pcs_per_box": 1}]
+				return []
+			if doctype == "Item":
+				return [{"name": "ITEM-CUSTOM-1", "custom_pieces_per_box": 1}]
+			if doctype == "YRP Item Production Detail":
+				return [{"item": "ITEM-IPD-1", "packing_combo": 1, "approval_status": "Approved"}]
+			if doctype == "UOM Conversion Detail":
+				return [{"parent": "ITEM-UOM-1", "conversion_factor": 1}]
+			return []
+
+		with (
+			patch.object(production_orders.frappe.db, "exists", return_value=True),
+			patch.object(production_orders.frappe.db, "has_column", return_value=True),
+			patch.object(production_orders.frappe, "get_all", side_effect=fake_get_all),
+		):
+			ppb = production_orders.get_item_pieces_per_box(
+				["ITEM-FG-NAME1", "ITEM-CUSTOM-1", "ITEM-IPD-1", "ITEM-UOM-1"]
+			)
+		self.assertEqual(ppb["ITEM-FG-NAME1"], (1.0, "fg item master"))
+		self.assertEqual(ppb["ITEM-CUSTOM-1"], (1.0, "item master"))
+		self.assertEqual(ppb["ITEM-IPD-1"], (1.0, "packing combo"))
+		self.assertEqual(ppb["ITEM-UOM-1"], (1.0, "box uom"))
+
+	def test_linked_lot_with_zero_combo_and_qty_uses_fallback_or_none_never_zero(self):
+		orders = [
+			{"name": "PPO-F1", "delivery_date": "2027-02-01", "production_detail": None},
+			{"name": "PPO-F2", "delivery_date": "2027-02-01", "production_detail": None},
+		]
+		lots = [
+			{
+				"name": "LOT-F1",
+				"production_order": "PPO-F1",
+				"item": "ITEM-ONE",
+				"production_detail": None,
+				"packing_combo": 0,
+				"total_quantity": 0,
+				"total_order_quantity": 0,
+			},
+			{
+				"name": "LOT-F2",
+				"production_order": "PPO-F2",
+				"item": "ITEM-UNKNOWN",
+				"production_detail": None,
+				"packing_combo": 0,
+				"total_quantity": 0,
+				"total_order_quantity": 0,
+			},
+		]
+		ppo_items = {
+			"PPO-F1": {"boxes": 120.0, "item": "ITEM-ONE", "item_name": "Item One"},
+			"PPO-F2": {"boxes": 80.0, "item": "ITEM-UNKNOWN", "item_name": "Item Unknown"},
+		}
+		with (
+			patch.object(production_orders, "get_ppo_items", return_value=ppo_items),
+			patch.object(production_orders, "get_ordered_boxes", return_value={"PPO-F1": {}, "PPO-F2": {}}),
+			patch.object(
+				production_orders,
+				"resolve_fallback_pieces_per_box",
+				return_value={"PPO-F1": (1.0, "box uom")},
+			),
+		):
+			details = production_orders.get_ppo_details(orders, lots, {"LOT-F1": 0.0, "LOT-F2": 0.0})
+		# Resolved via fallback -> 120 pcs instead of 0 / 0
+		self.assertEqual(details["PPO-F1"]["pieces"], 120.0)
+		self.assertEqual(details["PPO-F1"]["lot_shares"], {"LOT-F1": 120.0})
+		# Truly unknown pcs/box -> None share so UI shows boxes instead of 0 / 0
+		self.assertIsNone(details["PPO-F2"]["pieces"])
+		self.assertEqual(details["PPO-F2"]["lot_shares"], {"LOT-F2": None})
+
+		metrics = MagicMock()
+		metrics.get_summary.return_value = {
+			"qty": 0.0,
+			"is_set": False,
+			"status": ladder.NO_WORK_ORDER,
+			"status_rank": 0,
+			"purchase_split": None,
+			"purchase_orders": [],
+		}
+		row_unknown = dashboard.get_lot_row(lots[1], details["PPO-F2"], metrics, has_work_order=False)
+		self.assertIsNone(row_unknown["ppo_qty"])
+		self.assertIsNone(row_unknown["balance"])
+
+	def test_ordered_boxes_ignores_legacy_blank_variant_summary_rows(self):
+		# Lot A has both variant rows (80) and a legacy blank-variant summary row (80) -> must count 80, not 160.
+		# Lot B has only a legacy blank-variant row (50) -> falls back to 50.
+		sql_rows = [
+			("PPO-X", "LOT-A", 1, 80),
+			("PPO-X", "LOT-A", 0, 80),
+			("PPO-X", "LOT-B", 0, 50),
+		]
+		with patch.object(production_orders.frappe.db, "sql", return_value=sql_rows):
+			ordered = production_orders.get_ordered_boxes(["PPO-X"])
+		self.assertEqual(ordered["PPO-X"], {"LOT-A": 80.0, "LOT-B": 50.0})
+
+	def test_dashboard_data_attaches_ppo_location_to_lot_and_unlinked_rows(self):
+		orders = [
+			{"name": "PPO-LOC-1", "delivery_date": "2027-02-01", "posting_date": "2026-12-01", "location": "Tiruppur"},
+			{"name": "PPO-LOC-2", "delivery_date": "2027-02-01", "posting_date": "2026-12-01", "location": "Chengapalli"},
+		]
+		lots = [
+			{
+				"name": "LOT-LOC-1",
+				"production_order": "PPO-LOC-1",
+				"item": "ITEM-A",
+				"production_detail": None,
+				"season": None,
+				"packing_combo": 5,
+				"total_order_quantity": 250,
+				"total_quantity": 50,
+			}
+		]
+		ppos = {
+			"PPO-LOC-1": {"delivery": "2027-02-01", "location": "Tiruppur", "item": "ITEM-A", "item_name": "A", "boxes": 50, "pieces": 250, "lot_shares": {"LOT-LOC-1": 250}},
+			"PPO-LOC-2": {"delivery": "2027-02-01", "location": "Chengapalli", "item": "ITEM-B", "item_name": "B", "boxes": 20, "pieces": 100, "lot_shares": {}},
+		}
+		metrics = MagicMock()
+		metrics.get_lot_quantity.return_value = 250.0
+		metrics.get_summary.return_value = {
+			"qty": 250.0,
+			"is_set": False,
+			"status": ladder.NO_WORK_ORDER,
+			"status_rank": 0,
+			"purchase_split": None,
+			"purchase_orders": [],
+		}
+		with (
+			patch.object(dashboard.frappe, "get_list", return_value=orders),
+			patch.object(dashboard, "get_lots", return_value=lots),
+			patch.object(dashboard, "get_linked_lots", return_value={}),
+			patch.object(dashboard, "get_purchase_orders", return_value={}),
+			patch.object(dashboard, "get_lots_with_work_orders", return_value=set()),
+			patch.object(dashboard, "get_latest_delivery_challans_by_process", return_value={}),
+			patch.object(dashboard, "get_latest_goods_received_notes_by_process", return_value={}),
+			patch.object(dashboard, "get_latest_purchase_order_grns", return_value={}),
+			patch.object(dashboard, "get_sewing_processes", return_value=[]),
+			patch.object(dashboard, "LotMetrics", return_value=metrics),
+			patch.object(dashboard, "get_ppo_details", return_value=ppos),
+			patch.object(dashboard, "get_time_and_action_summaries", return_value={}),
+			patch.object(dashboard, "get_ppo_time_and_action_summaries", return_value={}),
+			patch.object(dashboard, "get_product_categories", return_value={}),
+		):
+			result = dashboard.get_dashboard_data()
+		by_ppo = {row["ppo"]: row for row in result["lots"]}
+		self.assertEqual(by_ppo["PPO-LOC-1"]["location"], "Tiruppur")
+		self.assertEqual(by_ppo["PPO-LOC-2"]["location"], "Chengapalli")
+
 
 class TestCuttingPlanDates(TestCase):
 	def setUp(self):
