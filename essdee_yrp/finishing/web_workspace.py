@@ -25,6 +25,10 @@ from essdee_yrp.finishing.alternative import get_alternative_details
 from essdee_yrp.finishing.parsing import json_object
 from essdee_yrp.finishing.source_entries import get_source_entries
 from essdee_yrp.finishing.web_entries import ENTRY_COMMANDS
+from essdee_yrp.hr.work_entry import (
+	get_finishing_rate_list_capability,
+	get_finishing_work_entry_capability,
+)
 from essdee_yrp.planning.reports import inhouse_quantity
 from essdee_yrp.print_registry import get_document_print_formats
 from essdee_yrp.purchase.lot_cut_quantity import get_lot_cut_quantity_capability
@@ -163,6 +167,12 @@ def get_capabilities() -> dict:
 		flags = _permission_flags(doctype, ("read", "create"))
 		if flags["can_read"]:
 			sections[key] = _section(label, doctype, flags)
+	work_entry = get_finishing_work_entry_capability()
+	if work_entry["can_read"]:
+		sections["work_entry"] = work_entry
+	rate_list = get_finishing_rate_list_capability()
+	if rate_list["can_read"]:
+		sections["rate_list"] = rate_list
 	from essdee_yrp.sewing import web_workspace as sewing_workspace
 
 	sewing_plans = sewing_workspace.get_capabilities()["sections"].get("plans")

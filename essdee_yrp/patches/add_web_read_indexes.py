@@ -35,6 +35,12 @@ CANDIDATES = (
 	("Integration Request", ("reference_doctype",)),
 	("Payment Entry", ("source_doctype",)),
 	("Payment Entry Reference", ("advance_voucher_type",)),
+	# Work Entry & Piece Rate payroll / rate lookup composite indexes.
+	("SD YRP Work Entry", ("employee", "date", "docstatus")),
+	("SD YRP Work Entry", ("entry_type", "status", "date")),
+	("SD YRP Work Entry Item Rate", ("item", "operation", "uom", "status")),
+	("SD YRP Cutting LaySheet", ("bundle_generated_date", "status")),
+	("YRP Work Order", ("open_status", "includes_packing", "docstatus")),
 )
 
 

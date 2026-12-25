@@ -101,6 +101,7 @@ button.payroll-kpi:hover { border-color: var(--erp-border-strong); }
 .payroll-cell-input--changed { border-color: var(--erp-attention-border); background: var(--erp-attention-soft); }
 .payroll-net { font-weight: 650; }
 .payroll-net--negative { color: var(--erp-danger); }
+.payroll-info-cell { color: var(--erp-info); font-weight: 500; }
 .payroll-issues { max-width: 260px; overflow: hidden; color: var(--erp-danger); font-size: 11px; text-overflow: ellipsis; }
 .payroll-empty { padding: 40px; color: var(--erp-text-subtle); text-align: center; }
 .payroll-edit-button { display: inline-grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--erp-text-subtle); cursor: pointer; }
@@ -229,6 +230,7 @@ button.payroll-kpi:hover { border-color: var(--erp-border-strong); }
 .payroll-kv b.payroll-tone--ok { color: var(--erp-success-text); }
 .payroll-kv b.payroll-tone--bad { color: var(--erp-danger); }
 .payroll-kv b.payroll-tone--dim { color: var(--erp-text-subtle); font-weight: 500; }
+.payroll-kv b.payroll-tone--info { color: var(--erp-info); }
 .payroll-edit-group { margin: 12px 0 0; padding: 8px 12px 12px; border: 1px solid var(--erp-border); border-radius: var(--erp-control-radius); opacity: .6; }
 .payroll-edit-group--open { border-color: var(--erp-accent-border); background: var(--erp-surface-soft); opacity: 1; }
 .payroll-edit-group legend { padding: 0 6px; color: var(--erp-text-secondary); font-size: 12px; font-weight: 600; }
@@ -241,6 +243,8 @@ button.payroll-kpi:hover { border-color: var(--erp-border-strong); }
 .payroll-edit-field input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
 .payroll-edit-field input:disabled, .payroll-edit-field select:disabled { background: var(--erp-surface-muted); color: var(--erp-text-secondary); }
 .payroll-edit-field input[type="checkbox"] { width: 16px; height: 16px; margin-top: 9px; accent-color: var(--erp-accent); }
+.payroll-readonly-value { display: flex; align-items: center; justify-content: flex-end; height: 34px; padding: 0 8px; border: 1px dashed var(--erp-border); border-radius: 6px; background: var(--erp-surface-muted); font-size: 13px; font-weight: 600; }
+.payroll-readonly-value--info { border-color: color-mix(in srgb, var(--erp-info) 35%, transparent); background: var(--erp-info-soft); color: var(--erp-info); }
 .payroll-preview { margin: 14px 0 4px; padding: 12px; border-radius: var(--erp-control-radius); background: var(--erp-surface-muted); font-size: var(--erp-font-size-caption); }
 .payroll-preview__line { display: flex; flex-wrap: wrap; gap: 20px; }
 .payroll-preview__bad { margin-top: 6px; color: var(--erp-danger); font-size: 12px; }

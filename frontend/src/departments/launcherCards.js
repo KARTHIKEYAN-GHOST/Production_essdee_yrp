@@ -7,6 +7,8 @@ export const CUTTING_WORKSPACES = [
 	{ key: "bulk-lay-sheets", label: "Bulk LaySheets", description: "Manage multi-lot lay sheets, bundles and dispatch workflows.", icon: "pi pi-clone", to: "/cutting/bulk-lay-sheets" },
 	{ key: "lay-sheet-planner", label: "LaySheet Planner", description: "Optimize size quantities into efficient marker and lay plans.", icon: "pi pi-sitemap", to: "/cutting/lay-sheet-planner" },
 	{ key: "stock-transfers", label: "Stock Transfers", description: "Stock Update, Stock Reconciliation, Stock Entry and Lot Transfer.", icon: "pi pi-arrow-right-arrow-left", to: "/cutting/stock-transfers" },
+	{ key: "work-entry", label: "Cutting Work Entry", description: "Daily piece-rate cutting entries fetched from LaySheets.", icon: "pi pi-clipboard", to: "/cutting/work-entry" },
+	{ key: "rate-list", label: "Rate List", description: "Cutting item operation rates, approvals and rate requests.", icon: "pi pi-tags", to: "/cutting/rate-list" },
 	{ key: "reports", label: "Reports", description: "Production, cut sheet, cutting detail and stock reports.", icon: "pi pi-chart-bar", to: "/cutting/reports" },
 ]
 
@@ -28,6 +30,8 @@ export const FINISHING_WORKSPACES = [
 	{ key: "rework_details", label: "Rework Details", description: "Clear rework pieces into Accepted or Rejected stock per GRN.", icon: "pi pi-replay", to: "/finishing/rework-details" },
 	{ key: "dispatches", label: "Finishing Plan Dispatch", description: "Dispatch packed boxes from several Finishing Plans together.", icon: "pi pi-truck", to: "/finishing/dispatches" },
 	{ key: "work_orders", label: "Work Orders", description: "Work Orders: make DCs and receive GRNs.", icon: "pi pi-briefcase", to: "/finishing/work-orders" },
+	{ key: "work_entry", label: "Finishing Work Entry", description: "Daily piece-rate entries for Ironing, Packing and Box Folding.", icon: "pi pi-clipboard", to: "/finishing/work-entry" },
+	{ key: "rate_list", label: "Rate List", description: "Finishing item operation rates, approvals and rate requests.", icon: "pi pi-tags", to: "/finishing/rate-list" },
 	...documentWorkspaces("/finishing"),
 ]
 

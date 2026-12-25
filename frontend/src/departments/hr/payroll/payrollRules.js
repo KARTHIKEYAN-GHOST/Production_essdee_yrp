@@ -54,6 +54,11 @@ export function toPaise(value) {
 	return Math.round(toNumber(value) * 100) / 100
 }
 
+/** Combined advance balance (existing Advance Ledger balance + YRP Work Entry advance for this period). */
+export function totalAdvanceBalance(row) {
+	return toPaise(toNumber(row?.advance_balance) + toNumber(row?.yrp_advance))
+}
+
 /** Same as the server calculate_row: totals and net for one row. */
 export function calculateRow(row) {
 	const canteen = Number(row.canteen) ? toNumber(row.canteen_amount) : 0
@@ -72,8 +77,15 @@ function hasChanged(before, after) {
 export function mergeRow(serverRow, edits = {}) {
 	const row = { ...serverRow, ...edits }
 	const changed = new Set(["shift_count", "shift_rate", "shift_amount", "piece_amount"].filter((field) => field in edits && hasChanged(serverRow[field], edits[field])))
-	if ((changed.has("shift_count") || changed.has("shift_rate")) && !changed.has("shift_amount")) row.shift_amount = toPaise(toNumber(row.shift_count) * toNumber(row.shift_rate))
-	if (changed.size) row.salary_amount = toPaise(toNumber(row.shift_amount) + toNumber(row.piece_amount))
+	if (row.employment_type === "Piece Rate") {
+		if (changed.size) {
+			row.shift_amount = 0
+			row.salary_amount = toPaise(toNumber(row.piece_amount))
+		}
+	} else {
+		if ((changed.has("shift_count") || changed.has("shift_rate")) && !changed.has("shift_amount")) row.shift_amount = toPaise(toNumber(row.shift_count) * toNumber(row.shift_rate))
+		if (changed.size) row.salary_amount = toPaise(toNumber(row.shift_amount) + toNumber(row.piece_amount))
+	}
 	return calculateRow(row)
 }
 
@@ -83,8 +95,9 @@ const RECOMPUTED_ISSUE_PREFIXES = ["Bank account not approved", "Advance deducti
 export function previewIssues(row) {
 	const issues = []
 	const advance = toNumber(row.advance)
+	const maxAdvance = totalAdvanceBalance(row)
 	if (row.salary_mode === "Bank" && row.bank_account_status !== "Approved") issues.push("Bank account not approved")
-	if (advance > toNumber(row.advance_balance)) issues.push(`Advance deduction more than balance ${formatAmount(row.advance_balance)}`)
+	if (advance > maxAdvance) issues.push(`Advance deduction more than balance ${formatAmount(maxAdvance)}`)
 	if (toNumber(row.from_pay_later) > toNumber(row.pay_later_balance)) issues.push(`From Pay Later more than balance ${formatAmount(row.pay_later_balance)}`)
 	if (!row.method) issues.push("Default Salary Slip Method not set on the Employee")
 	if (toNumber(row.net_amount) <= 0) issues.push("Net amount is 0 or less")
@@ -168,7 +181,7 @@ const CHIP_TESTS = {
 	nopf: (row) => toNumber(row.pf) === 0,
 	viaCash: hasViaCash,
 	otherAmount: () => true,
-	advanceBalance: (row) => toNumber(row.advance_balance) > 0,
+	advanceBalance: (row) => totalAdvanceBalance(row) > 0,
 	bank: (row) => row.salary_mode === "Bank",
 	cash: (row) => row.salary_mode !== "Bank",
 }
@@ -228,14 +241,14 @@ export function sortRows(rows, { field = "", order = 0 } = {}, { column = null, 
 /** Each applier returns the values to set, or null to skip the row. */
 export const BULK_APPLIERS = {
 	canteen: (row, amount) => (Number(row.canteen) ? { canteen_amount: amount } : null),
-	advance: (row, amount) => (amount > toNumber(row.advance_balance) || amount > toNumber(row.net_amount) + toNumber(row.advance) ? null : { advance: amount }),
+	advance: (row, amount) => (amount > totalAdvanceBalance(row) || amount > toNumber(row.net_amount) + toNumber(row.advance) ? null : { advance: amount }),
 	advanceFull: (row) => {
-		const amount = Math.min(toNumber(row.advance_balance), toNumber(row.net_amount) + toNumber(row.advance))
+		const amount = toPaise(Math.min(totalAdvanceBalance(row), toNumber(row.net_amount) + toNumber(row.advance)))
 		return amount > 0 ? { advance: amount } : null
 	},
 	viaCash: (row, amount) => (!hasViaCash(row) || amount > toNumber(row.net_amount) + toNumber(row.via_cash) ? null : { via_cash: amount }),
 	other: (_row, amount) => ({ other_deductions: amount }),
-	advanceToBalance: (row) => ({ advance: Math.max(Math.min(toNumber(row.advance_balance), toNumber(row.net_amount) + toNumber(row.advance)), 0) }),
+	advanceToBalance: (row) => ({ advance: toPaise(Math.max(Math.min(totalAdvanceBalance(row), toNumber(row.net_amount) + toNumber(row.advance)), 0)) }),
 }
 export const BULK_LABELS = { canteen: "Canteen", advance: "Advance", advanceFull: "Advance (full balance)", viaCash: "Via cash", other: "Other deduction", advanceToBalance: "Advance set to balance", approveBank: "Bank accounts approved" }
 
@@ -339,7 +352,7 @@ const OPTIONAL = { welfare_fund: column("welfare_fund", "Welfare") }
 const STEP_COLUMNS = {
 	wages: [
 		column("shift_count", "Shifts", { kind: "edit", step: 0.25 }), column("shift_rate", "Shift rate", { short: "Rate", kind: "edit" }),
-		column("shift_amount", "Shift pay"), column("piece_amount", "Piece ₹", { short: "Piece" }), column("salary_amount", "Salary"),
+		column("shift_amount", "Shift pay"), column("piece_amount", "Piece ₹", { short: "Piece", kind: "edit" }), column("salary_amount", "Salary"),
 		column("canteen", "Canteen", { kind: "check", locked: true, sortable: true, title: "From the Employee; not editable here" }),
 		column("canteen_amount", "Canteen ₹", { short: "Canteen", kind: "edit", sortable: true, title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
 		column("pf", "PF"), column("esi", "ESI"), column("via_cash", "Via cash", { sortable: true }), OPTIONAL.welfare_fund, NET,
@@ -350,15 +363,24 @@ const STEP_COLUMNS = {
 		column("shift_count", "Shifts", { kind: "number", blankZero: true }),
 		column("payable_days", "PF shifts", { short: "PF sh.", kind: "number", blankZero: true, title: "General shifts; PF is worked out on these" }),
 		column("ot_shifts", "OT shifts", { short: "OT sh.", kind: "number", blankZero: true, title: "Shifts above the PF shifts" }),
-		column("piece_amount", "Piece ₹", { short: "Piece", blankZero: true }), column("salary_amount", "Salary"),
-		column("sd_uan", "UAN", { kind: "yes-no", title: "From Employee" }), column("sd_esic", "ESIC", { kind: "yes-no", title: "From Employee" }),
-		column("pf", "PF", { kind: "edit", sortable: true }), column("esi", "ESI", { kind: "edit", sortable: true }),
-		column("canteen_amount", "Canteen", { blankZero: true, deducted: true }), NET,
+		column("piece_amount", "Piece ₹", { short: "Piece", blankZero: true }),
+		column("ot_amount", "OT amount", { short: "OT ₹", blankZero: true, title: "Statutory OT wages on OT shifts" }),
+		column("pf_salary", "PF salary", { short: "PF sal.", blankZero: true, title: "PF wage base (PF shifts × Min wages)" }),
+		column("pf_gross", "Gross", { short: "Gross", blankZero: true, title: "Statutory gross wages (PF salary + OT amount)" }),
+		column("salary_amount", "Salary"),
+		column("sd_uan", "UAN", { kind: "yes-no", title: "From Employee" }),
+		column("sd_esic", "ESIC", { kind: "yes-no", title: "From Employee" }),
+		column("pf", "PF", { kind: "edit", sortable: true }),
+		column("esi", "ESI", { kind: "edit", sortable: true }),
+		column("canteen_amount", "Canteen", { blankZero: true, deducted: true }),
+		NET,
 	],
 	deductions: [
 		column("salary_amount", "Salary"), column("pf", "PF"), column("esi", "ESI"), OPTIONAL.welfare_fund,
 		column("canteen_amount", "Canteen", { kind: "edit", title: "Weekly hostel rate (migrant / non-migrant) for Canteen employees" }),
-		column("advance_balance", "Advance balance", { short: "Balance", muted: true, sortable: true }), column("advance", "Advance", { kind: "edit", sortable: true }),
+		column("advance_balance", "Advance balance", { short: "Balance", muted: true, sortable: true }),
+		column("yrp_advance", "YRP Adv", { muted: true, info: true, blankZero: true, sortable: true, title: "YRP Work Entry advance for this period (added to Advance Ledger on submit)" }),
+		column("advance", "Advance", { kind: "edit", sortable: true }),
 		column("via_cash", "Via cash", { kind: "edit" }), column("other_deductions", "Other deduction", { short: "Other ded.", kind: "edit", sortable: true }), NET,
 	],
 }
@@ -370,9 +392,9 @@ const VIEW_COLUMNS = {
 	hostel: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	migrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
 	nonmigrant: { keys: ["salary_amount", "canteen", "canteen_amount", "net_amount"] },
-	pf: { keys: ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"] },
+	pf: { keys: ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "ot_amount", "pf_salary", "pf_gross", "salary_amount", "pf", "esi", "net_amount"] },
 	nopf: { keys: ["salary_amount", "sd_uan", "sd_esic", "net_amount"] },
-	advanceBalance: { keys: ["salary_amount", "advance_balance", "advance", "net_amount"], mode: true },
+	advanceBalance: { keys: ["salary_amount", "advance_balance", "yrp_advance", "advance", "net_amount"], mode: true },
 	viaCash: { keys: ["salary_amount", "via_cash", "net_amount"], mode: true },
 	otherAmount: { keys: ["salary_amount", "other_deductions", "net_amount"] },
 	bank: { keys: ["salary_amount", "net_amount"], mode: true },
@@ -399,7 +421,45 @@ export function columnValue(row, item, profiles) {
 	if (item.fromProfile) return profiles?.get?.(row.employee)?.[item.key] ?? 0
 	if (item.deducted && !Number(row.canteen)) return 0
 	if (item.key === "ot_shifts") return otShifts(row)
+	if (item.key === "ot_amount") return otAmount(row, profiles?.get?.(row.employee))
+	if (item.key === "pf_salary") return pfSalaryAmount(row, profiles?.get?.(row.employee))
+	if (item.key === "pf_gross") return pfGrossAmount(row, profiles?.get?.(row.employee))
 	return row[item.key]
+}
+
+/** Rounds half up to whole rupees, matching server round_half_up (math.floor(x + 0.5)). */
+export function roundHalfUp(value) {
+	return Math.floor(toNumber(value) + 0.5)
+}
+
+function hasStatutoryPfEsi(row) {
+	return toNumber(row?.pf) > 0 || toNumber(row?.esi) > 0
+}
+
+/** Statutory PF salary (PF shifts × Min wages), 0 when the employee has no PF/ESI. */
+export function pfSalaryAmount(row, profile) {
+	if (!hasStatutoryPfEsi(row)) return 0
+	if (row?.employment_type !== "Piece Rate" && toNumber(row?.gross_salary) > 0) {
+		return roundHalfUp(toNumber(row.gross_salary))
+	}
+	const minWages = toNumber(profile?.sd_minimum_wages)
+	if (minWages > 0) return roundHalfUp(toNumber(row?.payable_days) * minWages)
+	return roundHalfUp(toNumber(row?.gross_salary))
+}
+
+/** Statutory PF gross (PF salary + OT amount), 0 without PF/ESI. */
+export function pfGrossAmount(row, profile) {
+	if (!hasStatutoryPfEsi(row)) return 0
+	return roundHalfUp(pfSalaryAmount(row, profile) + otAmount(row, profile))
+}
+
+/** Statutory OT amount ((Min wages for Piece Rate, Shift rate for Shift) ÷ 8 × 2 × OT shifts), 0 without PF/ESI. */
+export function otAmount(row, profile) {
+	if (!hasStatutoryPfEsi(row)) return 0
+	const ot = Math.max(otShifts(row), 0)
+	if (ot <= 0) return 0
+	const baseRate = row?.employment_type === "Piece Rate" ? toNumber(profile?.sd_minimum_wages) : toNumber(row?.shift_rate)
+	return baseRate > 0 ? roundHalfUp((baseRate / 8) * 2 * ot) : 0
 }
 
 /** PF and ESI need both UAN and ESIC on the Employee; a profile loaded without those fields is not locked. */
@@ -409,9 +469,10 @@ export function pfLockReason(profile) {
 	return `${missing} not set on the Employee, so no PF or ESI`
 }
 
-/** OT shifts: every shift above the general (PF) shifts. */
+/** OT shifts: every shift above the general (PF) shifts; clamped at 0 for older Piece Rate rows without shift_count. */
 export function otShifts(row) {
-	return Number((toNumber(row.shift_count) - toNumber(row.payable_days)).toFixed(2))
+	const diff = Number((toNumber(row?.shift_count) - toNumber(row?.payable_days)).toFixed(2))
+	return row?.employment_type === "Piece Rate" ? Math.max(diff, 0) : diff
 }
 
 /** Server issue wording, what it means and which fields fix it; issues with no `fields` are shown only. */
@@ -474,7 +535,8 @@ export function fieldError(field, value, row = {}) {
 	if (field === "sd_staff_salary") return amount > 0 ? "" : "Enter the monthly salary"
 	if (field === "method") return text ? "" : "Choose a method"
 	if (field === "advance") {
-		if (amount > toNumber(row.advance_balance)) return `Can't be more than the balance ${formatMoney(row.advance_balance)}`
+		const maxAdvance = totalAdvanceBalance(row)
+		if (amount > maxAdvance) return `Can't be more than the balance ${formatMoney(maxAdvance)}`
 		return amount > toNumber(row.net_amount) + toNumber(row.advance) ? "Can't be more than the salary" : ""
 	}
 	if (field === "via_cash" && amount > 0 && !hasViaCash(row)) return "Via Cash is not ticked on the Employee"
@@ -504,6 +566,9 @@ export const PAYROLL_EXPORT_COLUMNS = [
 	{ label: "Min Wages", read: (_row, { profile }) => toPaise(profile?.sd_minimum_wages) },
 	{ label: "Shift Pay", sum: true, read: (row) => toPaise(row.shift_amount) },
 	{ label: "Piece Pay", sum: true, read: (row) => toPaise(row.piece_amount) },
+	{ label: "OT Amount", sum: true, read: (row, { profile }) => otAmount(row, profile) },
+	{ label: "PF Salary", sum: true, read: (row, { profile }) => pfSalaryAmount(row, profile) },
+	{ label: "Gross", sum: true, read: (row, { profile }) => pfGrossAmount(row, profile) },
 	{ label: "Salary", sum: true, read: (row) => toPaise(row.salary_amount) },
 	{ label: "UAN", read: (row, { profile }) => yesNoText(hasProfileStat(row, profile, "sd_uan", "pf")) },
 	{ label: "ESIC", read: (row, { profile }) => yesNoText(hasProfileStat(row, profile, "sd_esic", "esi")) },
@@ -515,6 +580,7 @@ export const PAYROLL_EXPORT_COLUMNS = [
 	{ label: "Canteen", read: (row) => yesNoText(Number(row.canteen)) },
 	{ label: "Canteen Amount", sum: true, read: (row) => (Number(row.canteen) ? toPaise(row.canteen_amount) : 0) },
 	{ label: "Advance Balance", sum: true, read: (row) => toPaise(row.advance_balance) },
+	{ label: "YRP Adv", sum: true, read: (row) => toPaise(row.yrp_advance) },
 	{ label: "Advance", sum: true, read: (row) => toPaise(row.advance) },
 	{ label: "Via Cash Ticked", read: (row) => yesNoText(Number(row.employee_via_cash)) },
 	{ label: "Via Cash", sum: true, read: (row) => toPaise(row.via_cash) },

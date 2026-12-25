@@ -15,7 +15,7 @@ export const departments = [
 		label: "Cutting",
 		shortLabel: "CT",
 		path: "/cutting",
-		sections: { "cutting-plans": "plans", "cutting-orders": "orders", "bulk-lay-sheets": "bulk-lay-sheets", "lay-sheet-planner": "lay-sheet-planner", "stock-transfers": "stock-transfers", reports: "reports" },
+		sections: { "cutting-plans": "plans", "cutting-orders": "orders", "bulk-lay-sheets": "bulk-lay-sheets", "lay-sheet-planner": "lay-sheet-planner", "stock-transfers": "stock-transfers", "work-entry": "work-entry", "rate-list": "rate-list", reports: "reports" },
 		component: landing("cutting", () => import("./Cutting.vue")),
 	},
 	{
@@ -23,7 +23,7 @@ export const departments = [
 		label: "Fabric Store",
 		shortLabel: "FS",
 		path: "/fabric-store",
-		sections: { work_orders: ["work-orders", "delivery-challans", "goods-received-notes"], fabric_bills: "fabric-bills", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", purchase_orders: ["purchase-orders", "goods-received-notes"], stock_transfers: "stock-transfers", item_conversions: "item-conversions", reports: "reports" },
+		sections: { work_orders: ["work-orders", "delivery-challans", "goods-received-notes"], material_requests: "material-requests", fabric_bills: "fabric-bills", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", purchase_orders: ["purchase-orders", "goods-received-notes"], stock_transfers: "stock-transfers", item_conversions: "item-conversions", reports: "reports" },
 		component: landing("fabric-store", () => import("./FabricStore.vue")),
 	},
 	{
@@ -39,7 +39,7 @@ export const departments = [
 		label: "Accessory Store",
 		shortLabel: "AS",
 		path: "/accessory-store",
-		sections: { work_orders: ["work-orders", "delivery-challans", "goods-received-notes"], delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", purchase_orders: ["purchase-orders", "goods-received-notes"], stock_transfers: "stock-transfers", item_conversions: "item-conversions", excel_stickers: "excel-sticker-prints", reports: "reports" },
+		sections: { work_orders: ["work-orders", "delivery-challans", "goods-received-notes"], material_requests: "material-requests", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes", purchase_orders: ["purchase-orders", "goods-received-notes"], stock_transfers: "stock-transfers", item_conversions: "item-conversions", excel_stickers: "excel-sticker-prints", reports: "reports" },
 		component: landing("accessory-store", () => import("./AccessoryStore.vue")),
 	},
 	{
@@ -63,7 +63,7 @@ export const departments = [
 		label: "Finishing",
 		shortLabel: "FN",
 		path: "/finishing",
-		sections: { plans: "plans", sewing_plans: "sewing-plans", reports: "reports", rework_details: "rework-details", dispatches: "dispatches", work_orders: "work-orders", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes" },
+		sections: { plans: "plans", sewing_plans: "sewing-plans", reports: "reports", rework_details: "rework-details", dispatches: "dispatches", work_orders: "work-orders", work_entry: "work-entry", rate_list: "rate-list", delivery_challans: "delivery-challans", goods_received_notes: "goods-received-notes" },
 		component: landing("finishing", () => import("./Finishing.vue")),
 	},
 	{

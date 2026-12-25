@@ -27,6 +27,9 @@
 			<div v-if="doc.rejection_reason && status === 'Draft'" class="payroll-alert payroll-alert--danger" role="alert">
 				<i class="pi pi-times-circle" aria-hidden="true" /><span>Rejected: {{ doc.rejection_reason }}. Fix the wages and request again.</span>
 			</div>
+			<Message v-if="yrpDraftWorkEntriesCount > 0 && ['Draft', 'PF Pending'].includes(status)" severity="warn" :closable="false">
+				{{ yrpDraftWorkEntriesCount }} draft YRP Work {{ yrpDraftWorkEntriesCount === 1 ? "Entry" : "Entries" }} in this period are not included yet — submit them in Finishing/Cutting Work Entry and click Refetch.
+			</Message>
 
 			<PayrollDone v-if="activeStep === 'done'" :doc="doc" :desk-url="p.access.value.deskUrl" @start-another="startAnother" />
 			<template v-else>
@@ -69,7 +72,7 @@
 				</template>
 			</template>
 
-			<PayrollBulkBar :count="selectedRows.length" :actions="bulkConfig.actions" :hint="bulkConfig.hint" :busy="busy" @apply="applyBulk" @clear="clearSelection" @missing-amount="toast.add({ severity: 'warn', summary: 'Enter an amount first', life: 3000 })" />
+			<PayrollBulkBar :count="selectedRows.length" :actions="bulkConfig.actions" :hint="bulkConfig.hint" :busy="busy || p.saving.value" @apply="applyBulk" @clear="clearSelection" @missing-amount="toast.add({ severity: 'warn', summary: 'Enter an amount first', life: 3000 })" />
 			<footer v-if="activeStep !== 'done'" class="payroll-footer">
 				<div class="payroll-footer__inner">
 					<Button v-if="activeStep !== 'wages'" label="Back" icon="pi pi-arrow-left" severity="secondary" outlined :disabled="busy" @click="goBack" />
@@ -83,7 +86,7 @@
 		<PayrollEmployeeDialog v-model:visible="employeeVisible" :row="employeeRow" :status="status" :edit-context="p.editContext.value" :profiles="p.profiles.value" :branch="doc?.branch || ''" :saving="p.saving.value || p.acting.value === 'update_employee_details'" :issue="employeeIssue" :issue-position="issuePosition" :has-next-issue="Boolean(employeeIssue && nextIssueRow())" :error="employeeError" @save="saveEmployee" />
 		<PayrollRejectDialog v-model:visible="rejectVisible" :busy="p.acting.value === 'reject_pf'" @confirm="reject" />
 		<PayrollSubmitDialog v-model:visible="submitVisible" :busy="p.acting.value === 'submit'" :employees="slipRows.length" :issue-count="rows.length - slipRows.length" :net="slipNet" :initial-draft="Boolean(Number(doc?.slips_as_draft))" @confirm="submit" />
-		<DocumentConfirmationDialog v-model:visible="confirmVisible" :title="confirmation.title" :message="confirmation.message" :confirm-label="confirmation.label" :confirm-icon="confirmation.icon" :severity="confirmation.severity" :cancel-label="confirmation.cancelLabel || 'Cancel'" :busy="busy" @confirm="runConfirmation" />
+		<DocumentConfirmationDialog v-model:visible="confirmVisible" :title="confirmation.title" :message="confirmation.message" :confirm-label="confirmation.label" :confirm-icon="confirmation.icon" :severity="confirmation.severity" :cancel-label="confirmation.cancelLabel || 'Cancel'" :busy="busy || p.saving.value" @confirm="runConfirmation" />
 		<DocumentErrorDialog :message="actionError" title="Payroll action could not be completed" @dismiss="actionError = ''" />
 		<Toast group="payroll" position="bottom-right">
 			<template #message="{ message }">
@@ -96,6 +99,7 @@
 <script setup>
 import Button from "primevue/button"
 import Menu from "primevue/menu"
+import Message from "primevue/message"
 import Skeleton from "primevue/skeleton"
 import Toast from "primevue/toast"
 import { useToast } from "primevue/usetoast"
@@ -158,6 +162,7 @@ let stepInitialised = false
 const doc = computed(() => p.doc.value)
 const rows = computed(() => p.rows.value)
 const status = computed(() => p.status.value)
+const yrpDraftWorkEntriesCount = computed(() => Number(doc.value?.yrp_draft_work_entries || 0))
 const reachable = computed(() => reachableSteps(status.value))
 const busy = computed(() => Boolean(p.acting.value))
 const headerMenuItems = computed(() => [
@@ -315,6 +320,7 @@ async function approveBankAccounts() {
 }
 
 async function applyBulk(action, amount) {
+	if (busy.value || p.saving.value) return
 	if (action === "approveBank") return approveBankAccounts()
 	const label = BULK_LABELS[action]
 	const result = p.bulk(selectedRows.value, action, amount)

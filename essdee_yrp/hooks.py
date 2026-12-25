@@ -269,6 +269,9 @@ yrp_web_doctype_catalog = [
 	"SD YRP Sewing NPT Log",
 	"SD YRP Hourly Operator Entry",
 	"SD YRP Checker Performance Entry",
+	"SD YRP Work Entry",
+	"SD YRP Work Entry Item Rate",
+	"SD YRP Work Entry Operation",
 ]
 
 # /web department workspaces a YRP UI Layout may select (Registered Experience).

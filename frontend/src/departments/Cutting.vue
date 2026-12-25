@@ -1,7 +1,7 @@
 <template>
 	<DepartmentPage title="Cutting" :show-title="false" flat inline-navigation>
 		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loadingPermissions" @retry="load" />
-		<WorkspaceLauncher v-else title="Cutting" :items="visibleWorkspaces" :reports="reports" :loading="loadingPermissions" empty-text="No permitted Cutting workspaces" :skeleton-count="5" />
+		<WorkspaceLauncher v-else title="Cutting" :items="visibleWorkspaces" :reports="reports" :loading="loadingPermissions" empty-text="No permitted Cutting workspaces" :skeleton-count="7" />
 	</DepartmentPage>
 </template>
 

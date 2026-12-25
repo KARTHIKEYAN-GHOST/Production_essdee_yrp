@@ -31,6 +31,10 @@ const CuttingLaySheetPlanners = () => import("../departments/CuttingLaySheetPlan
 const CuttingLaySheetPlanner = () => import("../departments/CuttingLaySheetPlanner.vue")
 const CuttingLaySheetPlannerEditorPage = () => import("../departments/CuttingLaySheetPlannerEditorPage.vue")
 const CuttingReports = () => import("../departments/CuttingReports.vue")
+const CuttingRateListPage = () => import("../departments/cutting/work-entry/CuttingRateListPage.vue")
+const CuttingWorkEntryListPage = () => import("../departments/cutting/work-entry/CuttingWorkEntryListPage.vue")
+const CuttingWorkEntryEditorPage = () => import("../departments/cutting/work-entry/CuttingWorkEntryEditorPage.vue")
+const CuttingWorkEntryDocPage = () => import("../departments/cutting/work-entry/CuttingWorkEntryDocPage.vue")
 const FabricPurchaseOrder = () => import("../departments/FabricPurchaseOrder.vue")
 const FabricPurchaseOrderEditorPage = () => import("../departments/FabricPurchaseOrderEditorPage.vue")
 const FabricWorkOrder = () => import("../departments/FabricWorkOrder.vue")
@@ -54,6 +58,9 @@ const FinishingReports = () => import("../departments/finishing/FinishingReports
 const FinishingReworkDetails = () => import("../departments/finishing/FinishingReworkDetails.vue")
 const FinishingDispatches = () => import("../departments/finishing/FinishingDispatches.vue")
 const FinishingDispatch = () => import("../departments/finishing/FinishingDispatch.vue")
+const FinishingRateListPage = () => import("../departments/finishing/work-entry/FinishingRateListPage.vue")
+const FinishingWorkEntryListPage = () => import("../departments/finishing/work-entry/FinishingWorkEntryListPage.vue")
+const FinishingWorkEntryEditorPage = () => import("../departments/finishing/work-entry/FinishingWorkEntryEditorPage.vue")
 const SalesSection = () => import("../departments/sales/SalesSection.vue")
 const ProductionOrder = () => import("../departments/sales/ProductionOrder.vue")
 const ProductionOrderEditorPage = () => import("../departments/sales/ProductionOrderEditorPage.vue")
@@ -406,6 +413,10 @@ const routes = [
 	{ path: "/finishing/dispatches", name: "finishing-dispatches", component: FinishingDispatches },
 	{ path: "/finishing/dispatches/new", name: "finishing-dispatch-new", component: FinishingDispatch },
 	{ path: "/finishing/dispatches/:dispatchId", name: "finishing-dispatch", component: FinishingDispatch },
+	{ path: "/finishing/rate-list", name: "finishing-rate-list", component: FinishingRateListPage },
+	{ path: "/finishing/work-entry", name: "finishing-work-entry", component: FinishingWorkEntryListPage },
+	{ path: "/finishing/work-entry/new", name: "finishing-work-entry-new", component: FinishingWorkEntryEditorPage },
+	{ path: "/finishing/work-entry/:entryId", name: "finishing-work-entry-doc", component: FinishingWorkEntryEditorPage, props: true },
 	...[["/planning/dispatches", "planning-dispatches", FinishingDispatches], ["/planning/dispatches/new", "planning-dispatch-new", FinishingDispatch], ["/planning/dispatches/:dispatchId", "planning-dispatch", FinishingDispatch]].map(([path, name, component]) => (
 		{ path, name, component, props: { basePath: "/planning", backLabel: "Planning", viewRouteName: "planning-dispatch" } }
 	)),
@@ -520,6 +531,27 @@ const routes = [
 	{
 		path: "/cutting/stock-transfers", name: "cutting-stock-transfers", component: FabricStoreSection,
 		props: { section: "stock_transfers", storeName: "Cutting", basePath: "/cutting" },
+	},
+	{
+		path: "/cutting/rate-list",
+		name: "cutting-rate-list",
+		component: CuttingRateListPage,
+	},
+	{
+		path: "/cutting/work-entry",
+		name: "cutting-work-entry",
+		component: CuttingWorkEntryListPage,
+	},
+	{
+		path: "/cutting/work-entry/new",
+		name: "cutting-work-entry-new",
+		component: CuttingWorkEntryEditorPage,
+	},
+	{
+		path: "/cutting/work-entry/:entryId",
+		name: "cutting-work-entry-doc",
+		component: CuttingWorkEntryDocPage,
+		props: true,
 	},
 	{
 		path: "/cutting/plans/:cuttingPlanId",

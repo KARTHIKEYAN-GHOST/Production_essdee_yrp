@@ -425,7 +425,7 @@ test("table renders sortable header buttons only on configured columns per step"
 	const expected = {
 		wages: ["canteen", "canteen_amount", "via_cash"],
 		pf: ["pf", "esi"],
-		deductions: ["advance_balance", "advance", "other_deductions"],
+		deductions: ["advance_balance", "yrp_advance", "advance", "other_deductions"],
 	}
 	for (const [step, keys] of Object.entries(expected)) {
 		const root = mountTable({ step, rows, poolRows: rows, allRows: rows, status: "Draft" })
@@ -648,4 +648,111 @@ test("PROFILE_FIELDS includes sd_esic_uan_date and employee dialog Profile tab r
 	const unsetDate = await readEsicUanDate({})
 	assert.equal(textOf(unsetDate).trim(), "—")
 	assert.ok(hasClass("payroll-tone--dim")(unsetDate))
+})
+
+test("PF step table renders OT amount, PF salary, and Gross right after Piece ₹ in all and With PF views", () => {
+	const row = tableRow({
+		name: "r1",
+		employee: "E1",
+		employment_type: "Piece Rate",
+		shift_count: 2.5,
+		payable_days: 2,
+		piece_amount: 1500,
+		salary_amount: 1500,
+		pf: 107,
+		esi: 7,
+		net_amount: 1386,
+	})
+	const profiles = new Map([["E1", { name: "E1", sd_minimum_wages: 444, sd_uan: "1001", sd_esic: "2001" }]])
+	const thLabel = (th) => {
+		const full = findNodes(th, hasClass("payroll-label-full"))[0]
+		return (full ? textOf(full) : textOf(th)).trim()
+	}
+
+	for (const view of ["all", "pf"]) {
+		const root = mountTable({ step: "pf", view, rows: [row], poolRows: [row], allRows: [row], status: "PF Pending", profiles })
+		const thead = findNodes(root, (node) => node.type === "thead")[0]
+		const ths = findNodes(thead, (node) => node.type === "th")
+		const headers = ths.map(thLabel)
+		const pieceIdx = headers.indexOf("Piece ₹")
+		assert.ok(pieceIdx >= 0, `Piece ₹ header rendered in view=${view}`)
+		assert.deepEqual(headers.slice(pieceIdx, pieceIdx + 5), ["Piece ₹", "OT amount", "PF salary", "Gross", "Salary"])
+
+		const tbody = findNodes(root, (node) => node.type === "tbody")[0]
+		const tds = findNodes(tbody, (node) => node.type === "td")
+		assert.deepEqual(tds.slice(pieceIdx, pieceIdx + 5).map((td) => textOf(td).trim()), ["₹1,500", "₹56", "₹888", "₹944", "₹1,500"])
+	}
+})
+
+test("bulk bar Full balance button shows combined balance tooltip and emits advanceFull", () => {
+	const applied = []
+	const root = mountBulkBar({
+		count: 2,
+		...rules.bulkActionsFor("deductions", "advanceBalance", "PF Approved"),
+		onApply: (...args) => applied.push(args),
+	})
+	const fullBtn = findNodes(root, (node) => node.type === "button" && textOf(node).trim() === "Full balance")[0]
+	assert.ok(fullBtn, "Full balance button rendered")
+	assert.equal(fullBtn.props.title, "Deduct full balance (Advance balance + YRP Adv), capped at salary")
+	fullBtn.props.onClick()
+	assert.deepEqual(applied, [["advanceFull", 0]])
+})
+
+test("employee dialog shows Advance balance, YRP Adv, and Full balance and validates Advance ₹ against combined balance", async () => {
+	const slots = (tag) => (props, { slots: given }) => Vue.h(tag, props, Object.values(given || {}).map((slot) => slot?.()))
+	const dialogComponent = loadComponent(componentPath("PayrollEmployeeDialog.vue"), {
+		"primevue/dialog": slots("dialog"), "primevue/button": stub("button"), "primevue/select": stub("select"),
+		"../payrollRules.js": rules,
+	})
+	const row = {
+		name: "r1",
+		employee: "E1",
+		employee_name: "Arun",
+		salary_amount: 2000,
+		advance_balance: 500,
+		yrp_advance: 300,
+		advance: 0,
+		net_amount: 2000,
+		method: "Wages",
+		salary_mode: "Cash",
+		issueList: [],
+	}
+	const root = mountComponent(dialogComponent, {
+		visible: true,
+		row,
+		status: "PF Approved",
+		profiles: new Map([["E1", { name: "E1" }]]),
+	})
+
+	const readonlyByLabel = (label) => {
+		const field = findNodes(root, (node) => hasClass("payroll-edit-field")(node) && textOf(findNodes(node, (c) => c.type === "span")[0]).trim() === label)[0]
+		return field ? findNodes(field, hasClass("payroll-readonly-value"))[0] : null
+	}
+	assert.equal(textOf(readonlyByLabel("Advance balance")).trim(), "₹500")
+	const yrpNode = readonlyByLabel("YRP Adv")
+	assert.equal(textOf(yrpNode).trim(), "₹300")
+	assert.equal(yrpNode.props.title, "YRP Work Entry advance for this period (added to Advance Ledger on submit)")
+	assert.equal(textOf(readonlyByLabel("Full balance")).trim(), "₹800")
+
+	const advLabel = findNodes(root, (node) => node.type === "label" && textOf(findNodes(node, (c) => c.type === "span")[0]).trim() === "Advance ₹")[0]
+	const advInput = findNodes(advLabel, (node) => node.type === "input")[0]
+	const saveBtn = () => findNodes(root, (node) => node.type === "button" && node.props?.label === "Save")[0]
+
+	advInput.props.onInput({ target: { value: "800" } })
+	await Vue.nextTick()
+	assert.equal(Boolean(saveBtn().props.disabled), false, "Advance up to combined 800 is valid")
+	assert.match(textOf(root), /No issues/)
+
+	advInput.props.onInput({ target: { value: "850" } })
+	await Vue.nextTick()
+	assert.equal(Boolean(saveBtn().props.disabled), true, "Advance above combined 800 is blocked")
+	assert.match(textOf(root), /Advance: Can't be more than the balance ₹800/)
+
+	const profileTab = findNodes(root, (node) => node.type === "button" && node.props?.role === "tab" && textOf(node).trim() === "Profile")[0]
+	profileTab.props.onClick()
+	await Vue.nextTick()
+	const profileText = textOf(root)
+	assert.match(profileText, /Advance balance\s+₹500/)
+	assert.match(profileText, /YRP Adv\s+₹300/)
+	assert.match(profileText, /Full balance\s+₹800/)
 })
