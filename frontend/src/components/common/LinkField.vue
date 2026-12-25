@@ -29,7 +29,7 @@
 				<template #option="{ option }">
 					<span class="link-field__option">
 						<strong>{{ option.label }}</strong>
-						<small v-if="option.name && option.name !== option.label">{{ option.name }}</small>
+						<small v-if="option.name && option.name !== option.label && !option.hideName">{{ option.name }}</small>
 						<small v-if="option.description">{{ formatDatesInText(option.description) }}</small>
 					</span>
 				</template>

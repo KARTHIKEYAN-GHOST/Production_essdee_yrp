@@ -1,7 +1,7 @@
 <template>
 	<DepartmentPage title="Finishing" :show-title="false" flat inline-navigation>
 		<WorkspaceLoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-		<WorkspaceLauncher v-else title="Finishing" :items="visibleWorkspaces" :reports="reports" :loading="loading" empty-text="No permitted Finishing workspaces" :skeleton-count="6" />
+		<WorkspaceLauncher v-else title="Finishing" :items="visibleWorkspaces" :reports="reports" :loading="loading" empty-text="No permitted Finishing workspaces" :skeleton-count="8" />
 	</DepartmentPage>
 </template>
 

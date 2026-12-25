@@ -82,6 +82,32 @@ export function cellText(value, column) {
 	return stockCellValue(value, column)
 }
 
+const NUMERIC_EXPORT_TYPES = new Set(["Currency", "Float", "Int", "Percent"])
+
+export function weeklyReportExportTitle(filters = {}) {
+	const parts = ["Weekly Employee Report"]
+	if (filters.select) parts.push(filters.select)
+	if (filters.from_date && filters.to_date) parts.push(`${filters.from_date} to ${filters.to_date}`)
+	return parts.join(" - ")
+}
+
+export function buildWeeklyReportExportRows(columns = [], rows = []) {
+	const header = columns.map((column) => column.label || column.fieldname || "")
+	const body = (rows || []).map((row) =>
+		columns.map((column) => {
+			const raw = row?.[column.fieldname]
+			if (raw === null || raw === undefined || raw === "") return ""
+			if (NUMERIC_EXPORT_TYPES.has(column.fieldtype)) {
+				const num = Number(raw)
+				return Number.isFinite(num) ? num : String(raw)
+			}
+			if (typeof raw === "string" && /<[a-z/]/i.test(raw)) return plainTextFromHtml(raw)
+			return String(raw)
+		}),
+	)
+	return [header, ...body]
+}
+
 export function startFormFromFilters(filters) {
 	return {
 		fromDate: filters.from_date || "",

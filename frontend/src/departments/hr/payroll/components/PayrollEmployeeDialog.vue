@@ -61,13 +61,14 @@
 					<fieldset v-for="group in groups" :key="group.title" class="payroll-edit-group" :class="{ 'payroll-edit-group--open': group.open }">
 						<legend>{{ group.title }}<span v-if="!group.open" class="payroll-muted"> · locked</span></legend>
 						<div class="payroll-edit-grid">
-							<label v-for="field in group.fields" :key="field.key" class="payroll-edit-field">
+							<component :is="field.kind === 'readonly' ? 'div' : 'label'" v-for="field in group.fields" :key="field.key" class="payroll-edit-field">
 								<span>{{ field.label }}</span>
-								<input v-if="field.kind === 'check'" v-model="draft[field.key]" type="checkbox" :true-value="1" :false-value="0" :disabled="field.locked || !isOpen(field.key)" @change="onCheckChange(field.key)">
+								<div v-if="field.kind === 'readonly'" class="payroll-readonly-value payroll-num" :class="readonlyValue(field) > 0 ? (field.info ? 'payroll-readonly-value--info' : '') : 'payroll-muted'" :title="field.title">{{ readonlyValue(field) > 0 ? formatMoney(readonlyValue(field)) : "—" }}</div>
+								<input v-else-if="field.kind === 'check'" v-model="draft[field.key]" type="checkbox" :true-value="1" :false-value="0" :disabled="field.locked || !isOpen(field.key)" @change="onCheckChange(field.key)">
 								<Select v-else-if="field.options" v-model="draft[field.key]" :options="field.options.map((option) => ({ label: option || '—', value: option }))" option-label="label" option-value="value" size="small" append-to="self" class="payroll-edit-select" :disabled="!isOpen(field.key)" :ref="(select) => (selects[field.key] = select)" @click.capture="openBelow($event, field.key)" />
 								<input v-else-if="field.kind === 'text'" v-model="draft[field.key]" type="text" :disabled="!isOpen(field.key)">
 								<input v-else :value="draft[field.key]" type="number" min="0" :step="field.step || 'any'" :class="{ 'payroll-input--bad': payErrors[field.key] }" :title="payErrors[field.key] || ''" :disabled="!isOpen(field.key)" @input="setNumber(field.key, $event.target.value)">
-							</label>
+							</component>
 						</div>
 					</fieldset>
 				</section>
@@ -99,7 +100,7 @@ import Select from "primevue/select"
 import { computed, nextTick, reactive, ref, watch } from "vue"
 
 import { formatDisplayDate } from "../../../../utils/dateFormat.js"
-import { calculateRow, canEdit, CHECK_FIELDS, fieldError, formatMoney, initials, isMigrant, issueFields, issueInfo, pfLockReason, rowIssues, SALARY_MODES, SLIP_METHODS, TEXT_FIELDS, toNumber, toPaise } from "../payrollRules.js"
+import { calculateRow, canEdit, CHECK_FIELDS, fieldError, formatMoney, initials, isMigrant, issueFields, issueInfo, otShifts, pfLockReason, rowIssues, SALARY_MODES, SLIP_METHODS, TEXT_FIELDS, toNumber, toPaise, totalAdvanceBalance } from "../payrollRules.js"
 
 const props = defineProps({
 	visible: { type: Boolean, default: false },
@@ -142,6 +143,9 @@ const WAGE_GROUP = [
 ]
 const DEDUCTION_GROUP = [
 	{ key: "salary_mode", label: "Salary mode", options: SALARY_MODES }, { key: "method", label: "Slip method", options: SLIP_METHODS },
+	{ key: "advance_balance", label: "Advance balance", kind: "readonly", title: "Existing Advance Ledger balance" },
+	{ key: "yrp_advance", label: "YRP Adv", kind: "readonly", info: true, title: "YRP Work Entry advance for this period (added to Advance Ledger on submit)" },
+	{ key: "full_advance_balance", label: "Full balance", kind: "readonly", read: totalAdvanceBalance, title: "Combined balance (Advance balance + YRP Adv)" },
 	{ key: "advance", label: "Advance ₹" }, { key: "leave", label: "Leave ₹" }, { key: "other_deductions", label: "Other deduction ₹" },
 	{ key: "employee_via_cash", label: "Via cash", kind: "check" }, { key: "via_cash", label: "Via cash ₹" }, { key: "add_to_pay_later", label: "Add to pay later ₹" }, { key: "ot_addition", label: "OT addition ₹" },
 	{ key: "other_additions", label: "Other additions ₹" }, { key: "advance_addition", label: "Advance addition ₹" }, { key: "from_pay_later", label: "From pay later ₹" },
@@ -157,9 +161,9 @@ const groups = computed(() => {
 		{ title: "PF & ESI", fields: [{ key: "pf", label: "PF ₹" }, { key: "esi", label: "ESI ₹" }] },
 		{ title: "Deductions & additions", fields: [...(draftStatus ? [] : STAY_FIELDS), ...DEDUCTION_GROUP] },
 	]
-	return list.map((group) => ({ ...group, open: group.fields.some((field) => isOpen(field.key)) }))
+	return list.map((group) => ({ ...group, open: group.fields.some((field) => field.kind !== "readonly" && isOpen(field.key)) }))
 })
-const editableKeys = computed(() => groups.value.flatMap((group) => group.fields.map((field) => field.key)).filter(isOpen))
+const editableKeys = computed(() => groups.value.flatMap((group) => group.fields.filter((field) => field.kind !== "readonly").map((field) => field.key)).filter(isOpen))
 const hasEditable = computed(() => editableKeys.value.length > 0)
 const fixFields = computed(() => (activeIssue.value ? issueFields(activeIssue.value) : []))
 const firstFixField = computed(() => fixFields.value.find((field) => isFieldOpen(field) && !["method", "sd_bank_account_status"].includes(field)))
@@ -216,6 +220,8 @@ const profileSections = computed(() => {
 		["Payment mode", Number(row.pay_later) ? `${value(row.salary_mode)} · pay later` : value(row.salary_mode)],
 		["Bank account", ...bankStatus(row)],
 		["Advance balance", formatMoney(row.advance_balance), toNumber(row.advance_balance) ? "" : "dim"],
+		["YRP Adv", toNumber(row.yrp_advance) > 0 ? formatMoney(row.yrp_advance) : "—", toNumber(row.yrp_advance) > 0 ? "info" : "dim"],
+		["Full balance", formatMoney(totalAdvanceBalance(row)), totalAdvanceBalance(row) ? "" : "dim"],
 		["Pay later balance", formatMoney(row.pay_later_balance), toNumber(row.pay_later_balance) ? "" : "dim"],
 		["UAN", value(profile.value.sd_uan, "sd_uan" in profile.value ? "No" : "—"), profile.value.sd_uan ? "" : "dim"],
 		["ESIC", value(profile.value.sd_esic, "sd_esic" in profile.value ? "No" : "—"), profile.value.sd_esic ? "" : "dim"],
@@ -243,12 +249,16 @@ const attendance = computed(() => {
 	const row = props.row
 	const minWages = toNumber(profile.value.sd_minimum_wages)
 	return [
-		["General", toNumber(row.payable_days)], ["OT shifts", Number((toNumber(row.shift_count) - toNumber(row.payable_days)).toFixed(2))],
+		["General", toNumber(row.payable_days)], ["OT shifts", otShifts(row)],
 		["Total shifts", toNumber(row.shift_count)], ["Rate", formatMoney(row.shift_rate)],
 		["Minimum wages", minWages ? formatMoney(minWages) : "—"], ["Shift amount", formatMoney(row.shift_amount)],
 		["Piece amount", formatMoney(row.piece_amount)], ["Salary", formatMoney(row.salary_amount)],
 	]
 })
+
+function readonlyValue(field) {
+	return field.read ? toNumber(field.read(props.row)) : toNumber(props.row?.[field.key])
+}
 
 function numbers(values) {
 	return Object.fromEntries(Object.entries(values).map(([field, value]) => [field, TEXT_FIELDS.has(field) ? value : toNumber(value)]))
@@ -295,6 +305,13 @@ function openBelow(event, key) {
 
 function setNumber(field, input) {
 	draft[field] = Math.max(toPaise(input), 0)
+	if (props.row?.employment_type === "Piece Rate") {
+		if (["shift_count", "shift_rate", "shift_amount", "piece_amount"].includes(field)) {
+			draft.shift_amount = 0
+			draft.salary_amount = toPaise(toNumber(draft.piece_amount))
+		}
+		return
+	}
 	if (field === "shift_count" || field === "shift_rate") draft.shift_amount = toPaise(toNumber(draft.shift_count) * toNumber(draft.shift_rate))
 	if (["shift_count", "shift_rate", "shift_amount", "piece_amount"].includes(field)) draft.salary_amount = toPaise(toNumber(draft.shift_amount) + toNumber(draft.piece_amount))
 }
@@ -348,7 +365,9 @@ function save(next) {
 }
 
 function saveOnEnter(event) {
-	if (["TEXTAREA", "SELECT", "BUTTON"].includes(event.target.tagName)) return
+	if (event.isComposing || event.defaultPrevented) return
+	if (["TEXTAREA", "SELECT", "BUTTON"].includes(event.target?.tagName)) return
+	if (event.target?.closest?.(".p-select, .p-select-overlay, [role='combobox'], [role='listbox'], [role='option']")) return
 	event.preventDefault()
 	save(props.hasNextIssue)
 }
@@ -375,6 +394,7 @@ watch(() => [props.visible, props.row?.name, props.issue], ([visible]) => {
 	if (!visible || !props.row) return
 	Object.keys(draft).forEach((key) => delete draft[key])
 	groups.value.forEach((group) => group.fields.forEach((field) => {
+		if (field.kind === "readonly") return
 		draft[field.key] = CHECK_FIELDS.has(field.key)
 			? (Number(props.row[field.key]) ? 1 : 0)
 			: props.row[field.key] ?? (TEXT_FIELDS.has(field.key) ? "" : 0)

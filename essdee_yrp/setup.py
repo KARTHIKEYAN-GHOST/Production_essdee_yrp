@@ -93,6 +93,14 @@ ESSDEE_REQUIRED_STOCK_DIMENSIONS = (
 
 VARIANT_FLAG_FIELDS = ("disabled", "custom_deprecated")
 
+DEFAULT_WORK_ENTRY_OPERATIONS = (
+	{"operation_name": "Cutting", "entry_mode": "Cutting", "default_uom": "Pcs"},
+	{"operation_name": "Sewing", "entry_mode": "Manual", "default_uom": "Pcs"},
+	{"operation_name": "Packing", "entry_mode": "Manual", "default_uom": "Pcs"},
+	{"operation_name": "Box Folding", "entry_mode": "Manual", "default_uom": "Pcs"},
+	{"operation_name": "Ironing", "entry_mode": "Manual", "default_uom": "Pcs"},
+)
+
 
 def after_install():
 	ensure_process_billing_items()
@@ -110,6 +118,7 @@ def after_install():
 	ensure_report_permissions()
 	ensure_mrp_role_permissions()
 	ensure_yrp_production_order_settings()
+	ensure_work_entry_operations()
 	from essdee_yrp.patches import (
 		grant_accounts_user_report_access,
 		seed_default_dia_attribute,
@@ -156,6 +165,7 @@ def after_migrate():
 	from essdee_yrp.ie.npt_seed import ensure_default_npt_issues
 
 	ensure_default_npt_issues()
+	ensure_work_entry_operations()
 	from essdee_yrp.purchase_invoice import (
 		backfill_legacy_commercial_items,
 		backfill_unprojected_work_order_drafts,
@@ -549,3 +559,18 @@ def ensure_yrp_production_order_settings():
 	if changed:
 		settings.save(ignore_permissions=True)
 	return changed
+
+
+def ensure_work_entry_operations():
+	"""Seed the default Work Entry Operations idempotently."""
+	if not frappe.db.exists("DocType", "SD YRP Work Entry Operation"):
+		return
+	for operation in DEFAULT_WORK_ENTRY_OPERATIONS:
+		if frappe.db.exists("SD YRP Work Entry Operation", operation["operation_name"]):
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "SD YRP Work Entry Operation",
+				**operation,
+			}
+		).insert(ignore_permissions=True)

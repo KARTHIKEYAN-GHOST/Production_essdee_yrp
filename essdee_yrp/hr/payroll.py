@@ -1,13 +1,16 @@
 import json
+import math
+import re
 from urllib.parse import quote
 
 import frappe
 from frappe import _
 from frappe.desk.utils import provide_binary_file
-from frappe.utils import cint
+from frappe.utils import cint, date_diff, flt, getdate
 from frappe.utils.xlsxutils import make_xlsx
 
 from essdee_yrp.hr.hr_site import HrSite, throw_request_failure
+from essdee_yrp.hr.work_entry import get_payroll_draft_work_entry_count, get_payroll_piece_totals
 from essdee_yrp.report_export import validate_rows
 
 PAYROLL_DOCTYPE = "SD Payroll Process"
@@ -27,6 +30,14 @@ PROCESS_ACTIONS = frozenset(
 		"back_to_edit",
 		"refetch",
 		"update_employee_details",
+		"submit_with_options",
+	}
+)
+SYNC_YRP_ADVANCE_ACTIONS = frozenset(
+	{
+		"request_pf_approval",
+		"approve_pf",
+		"open_review",
 		"submit_with_options",
 	}
 )
@@ -107,8 +118,318 @@ PROFILE_FIELDS = frozenset(
 	}
 )
 LINK_DOCTYPES = frozenset({"Company", "Branch", "Employment Type", "Department", "Employee", "Shift Type"})
+YRP_READONLY_ROW_FIELDS = frozenset()
+EXPORT_COLUMNS = (
+	("Employee ID", "employee"),
+	("Employee Name", "employee_name"),
+	("Department", "department"),
+	("Designation", "designation"),
+	("Employment Type", "employment_type"),
+	("Shift Count", "shift_count"),
+	("Shift Rate", "shift_rate"),
+	("Piece Amount", "piece_amount"),
+	("Salary", "salary_amount"),
+	("Gross Salary", "gross_salary"),
+	("PF", "pf"),
+	("ESI", "esi"),
+	("Advance Balance", "advance_balance"),
+	("YRP Adv", "yrp_advance"),
+	("Advance", "advance"),
+	("Deductions", "total_deductions"),
+	("Net Pay", "net_amount"),
+)
 MAX_RECENT = 50
 NOT_CONFIGURED_MESSAGE = "Configure the HR Site URL, API Key and API Secret in MRP Settings"
+PIECE_RATE_SLABS = (1.5, 1.0, 0.75, 0.5, 0.25)
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _round_half_up(value):
+	return math.floor(flt(value) + 0.5)
+
+
+def _match_piece_rate_slab(daily_amount, min_wages):
+	amount = flt(daily_amount)
+	min_wages = flt(min_wages)
+	if amount <= 0 or min_wages <= 0:
+		return 0.0
+	for slab in PIECE_RATE_SLABS:
+		if amount >= flt(slab * min_wages, 4):
+			return slab
+	return 0.0
+
+
+def _calculate_piece_rate_pf_esi(daily_amounts, min_wages, esic, uan, esic_uan_date=None):
+	min_wages = flt(min_wages)
+	has_statutory = bool(str(esic or "").strip() and str(uan or "").strip())
+	if not has_statutory or min_wages <= 0 or not daily_amounts:
+		return {
+			"total_shifts": 0.0,
+			"payable_days": 0.0,
+			"ot_shifts": 0.0,
+			"pf_salary": 0,
+			"ot_salary": 0,
+			"gross_salary": 0,
+			"pf": 0,
+			"esi": 0,
+			"daily_slabs": {},
+		}
+	cutoff = None
+	if esic_uan_date:
+		try:
+			cutoff = getdate(esic_uan_date)
+		except Exception:
+			cutoff = None
+	daily_slabs = {}
+	total_general = 0.0
+	total_ot = 0.0
+	for date_iso, daily_amount in daily_amounts.items():
+		day_str = str(date_iso)[:10]
+		if cutoff is not None:
+			try:
+				if day_str and getdate(day_str) < cutoff:
+					daily_slabs[day_str] = 0.0
+					continue
+			except Exception:
+				pass
+		slab = _match_piece_rate_slab(daily_amount, min_wages)
+		daily_slabs[day_str] = slab
+		if slab > 0:
+			general = min(slab, 1.0)
+			ot = flt(max(slab - 1.0, 0.0), 2)
+			total_general += general
+			total_ot += ot
+	total_general = flt(total_general, 2)
+	total_ot = flt(total_ot, 2)
+	total_shifts = flt(total_general + total_ot, 2)
+	pf_salary = _round_half_up(total_general * min_wages)
+	ot_salary = _round_half_up((min_wages / 8) * 2 * total_ot)
+	gross_salary = _round_half_up(pf_salary + ot_salary)
+	pf = _round_half_up((pf_salary / 100) * 12)
+	esi = _round_half_up((pf_salary / 100) * 0.75)
+	return {
+		"total_shifts": total_shifts,
+		"payable_days": total_general,
+		"ot_shifts": total_ot,
+		"pf_salary": pf_salary,
+		"ot_salary": ot_salary,
+		"gross_salary": gross_salary,
+		"pf": pf,
+		"esi": esi,
+		"daily_slabs": daily_slabs,
+	}
+
+
+def _format_pf_view_piece_day(slab, daily_amount):
+	amount = flt(daily_amount, 2)
+	if amount <= 0:
+		return ""
+	slab_text = f"{flt(slab, 2):g}"
+	amount_text = f"₹{int(amount):,}" if amount.is_integer() else f"₹{amount:,.2f}"
+	return f"{slab_text} ({amount_text})"
+
+
+def _column_fieldname(column):
+	if isinstance(column, dict):
+		return column.get("fieldname")
+	return None
+
+
+def _insert_column(columns, column_def, before=None, after=None):
+	fieldname = column_def["fieldname"]
+	existing = [_column_fieldname(col) for col in columns]
+	if fieldname in existing:
+		return columns
+	if before and before in existing:
+		columns.insert(existing.index(before), column_def)
+	elif after and after in existing:
+		columns.insert(existing.index(after) + 1, column_def)
+	else:
+		columns.append(column_def)
+	return columns
+
+
+def _enrich_weekly_report_piece_rate(columns, rows, parsed_filters, site):
+	if not isinstance(parsed_filters, dict):
+		return columns, rows
+	report_view = parsed_filters.get("select")
+	from_date = parsed_filters.get("from_date")
+	to_date = parsed_filters.get("to_date")
+	if report_view not in ("Summarized Report", "PF View") or not from_date or not to_date:
+		return columns, rows
+
+	piece_emp_ids = list(
+		dict.fromkeys(
+			row.get("employee")
+			for row in (rows or [])
+			if isinstance(row, dict)
+			and row.get("employment_type") == "Piece Rate"
+			and row.get("employee")
+		)
+	)
+	if not piece_emp_ids:
+		return columns, rows
+
+	piece_totals = get_payroll_piece_totals(from_date, to_date, employees=piece_emp_ids) or {}
+	columns = list(columns or [])
+
+	if report_view == "Summarized Report":
+		_insert_column(
+			columns,
+			{"label": _("YRP Adv"), "fieldname": "yrp_advance", "fieldtype": "Currency", "width": 110},
+		)
+		for row in rows:
+			if not isinstance(row, dict):
+				continue
+			if row.get("employment_type") == "Piece Rate":
+				emp_data = piece_totals.get(row.get("employee")) or {}
+				row["shift_count"] = 0
+				row["rate"] = 0
+				row["amount"] = flt(emp_data.get("piece_amount"), 2)
+				row["yrp_advance"] = flt(emp_data.get("yrp_advance"), 2)
+			else:
+				row.setdefault("yrp_advance", 0)
+		return columns, rows
+
+	# PF View
+	msg_log = getattr(frappe.local, "message_log", None)
+	msg_count = len(msg_log) if isinstance(msg_log, list) else None
+	try:
+		emp_records = (
+			site.call(
+				"frappe.client.get_list",
+				doctype="Employee",
+				fields=["name", "sd_minimum_wages", "sd_uan", "sd_esic", "sd_esic_uan_date"],
+				filters=[["name", "in", piece_emp_ids]],
+				limit_page_length=0,
+			)
+			or []
+		)
+	except Exception:
+		if msg_count is not None:
+			del msg_log[msg_count:]
+		emp_records = (
+			site.call(
+				"frappe.client.get_list",
+				doctype="Employee",
+				fields=["name", "sd_minimum_wages", "sd_uan", "sd_esic"],
+				filters=[["name", "in", piece_emp_ids]],
+				limit_page_length=0,
+			)
+			or []
+		)
+	emp_map = {rec["name"]: rec for rec in emp_records if isinstance(rec, dict) and rec.get("name")}
+
+	_insert_column(
+		columns,
+		{"label": _("OT Shifts"), "fieldname": "ot_shifts", "fieldtype": "Float", "width": 100},
+		after="payable_days",
+	)
+	_insert_column(
+		columns,
+		{"label": _("Total Shifts"), "fieldname": "total_shifts", "fieldtype": "Float", "width": 105},
+		after="ot_shifts",
+	)
+	_insert_column(
+		columns,
+		{"label": _("Piece Amount"), "fieldname": "piece_amount", "fieldtype": "Currency", "width": 120},
+		before="gross_salary",
+	)
+	_insert_column(
+		columns,
+		{"label": _("YRP Adv"), "fieldname": "yrp_advance", "fieldtype": "Currency", "width": 110},
+		after="advance",
+	)
+
+	date_fieldnames = [
+		fieldname
+		for col in columns
+		if (fieldname := _column_fieldname(col)) and ISO_DATE_RE.match(str(fieldname))
+	]
+
+	for row in rows:
+		if not isinstance(row, dict):
+			continue
+		if row.get("employment_type") != "Piece Rate":
+			row.setdefault("ot_shifts", 0)
+			row.setdefault("total_shifts", 0)
+			row.setdefault("piece_amount", 0)
+			row.setdefault("yrp_advance", 0)
+			continue
+
+		emp_id = row.get("employee")
+		emp_data = piece_totals.get(emp_id) or {}
+		emp_meta = emp_map.get(emp_id) or {}
+		min_wages = flt(emp_meta.get("sd_minimum_wages"))
+		uan = (emp_meta.get("sd_uan") if "sd_uan" in emp_meta else row.get("uan")) or ""
+		esic = (emp_meta.get("sd_esic") if "sd_esic" in emp_meta else row.get("esic")) or ""
+		esic_uan_date = emp_meta.get("sd_esic_uan_date")
+		daily_amounts = emp_data.get("daily_amounts") or {}
+		daily_amounts_by_date = {str(date_iso)[:10]: flt(amt, 2) for date_iso, amt in daily_amounts.items()}
+		pf_esi = _calculate_piece_rate_pf_esi(
+			daily_amounts_by_date, min_wages, esic, uan, esic_uan_date=esic_uan_date
+		)
+
+		for date_key in date_fieldnames:
+			day_amount = daily_amounts_by_date.get(date_key, 0.0)
+			if day_amount > 0:
+				day_slab = pf_esi["daily_slabs"].get(date_key, 0.0) if pf_esi["total_shifts"] > 0 else 0.0
+				row[date_key] = _format_pf_view_piece_day(day_slab, day_amount)
+			else:
+				row[date_key] = ""
+
+		welfare_fund = flt(row.get("welfare_fund") or 0)
+		total_working_days = (
+			row.get("total_working_days")
+			if row.get("total_working_days") not in (None, "")
+			else (date_diff(to_date, from_date) + 1)
+		)
+		lop_days = flt(max(flt(total_working_days) - flt(pf_esi["payable_days"]), 0), 2)
+		piece_amount = flt(emp_data.get("piece_amount"), 2)
+		yrp_advance = flt(emp_data.get("yrp_advance"), 2)
+		total_deduction = flt(pf_esi["pf"] + pf_esi["esi"] + welfare_fund, 2)
+		take_home = flt(piece_amount - total_deduction, 2)
+		fixed_min_wages = _round_half_up(min_wages)
+
+		row.update(
+			{
+				"uan": uan,
+				"esic": esic,
+				"total_working_days": total_working_days,
+				"fl": flt(row.get("fl") or 0),
+				"present_days": pf_esi["payable_days"],
+				"cl": 0,
+				"lop_days": lop_days,
+				"payable_days": pf_esi["payable_days"],
+				"ot_shifts": pf_esi["ot_shifts"],
+				"total_shifts": pf_esi["total_shifts"],
+				"ot_hours": flt(pf_esi["ot_shifts"] / 0.25, 2),
+				"fixed_salary": fixed_min_wages,
+				"basic_da": fixed_min_wages,
+				"hra": 0,
+				"others": 0,
+				"payable_basic_da": pf_esi["pf_salary"],
+				"payable_hra": 0,
+				"payable_others": 0,
+				"pf_salary": pf_esi["pf_salary"],
+				"ot_salary": pf_esi["ot_salary"],
+				"piece_amount": piece_amount,
+				"gross_salary": pf_esi["gross_salary"],
+				"esi": pf_esi["esi"],
+				"pf": pf_esi["pf"],
+				"pt": 0,
+				"welfare_fund": welfare_fund,
+				"lunch": 0,
+				"cug": 0,
+				"advance": 0,
+				"yrp_advance": yrp_advance,
+				"lic": 0,
+				"total_deduction": total_deduction,
+				"take_home": take_home,
+			}
+		)
+
+	return columns, rows
 
 
 def has_any_role(roles):
@@ -221,17 +542,22 @@ def connect_as_user():
 
 @frappe.whitelist()
 def get_weekly_report(filters):
+	site = connect_as_user()
+	parsed_filters = frappe.parse_json(filters)
 	message = (
-		connect_as_user().call(
+		site.call(
 			"frappe.desk.query_report.run",
 			report_name=WEEKLY_REPORT_NAME,
-			filters=frappe.parse_json(filters),
+			filters=parsed_filters,
 			ignore_prepared_report=1,
 			timeout=LONG_TIMEOUT_SECONDS,
 		)
 		or {}
 	)
-	return {"columns": message.get("columns") or [], "rows": message.get("result") or []}
+	columns = message.get("columns") or []
+	rows = message.get("result") or []
+	columns, rows = _enrich_weekly_report_piece_rate(columns, rows, parsed_filters or {}, site)
+	return {"columns": columns, "rows": rows}
 
 
 @frappe.whitelist()
@@ -287,10 +613,49 @@ def find_existing_process(company, from_date, to_date, branch=None, employment_t
 	}
 
 
+def _attach_yrp_piece_info(doc):
+	"""Attach read-only YRP Work Entry advance info and draft count onto a Payroll Process doc."""
+	if not isinstance(doc, dict):
+		return doc
+	from_date = doc.get("from_date")
+	to_date = doc.get("to_date")
+	if not from_date or not to_date:
+		return doc
+	rows = doc.get("employees") or []
+	employees = [row.get("employee") for row in rows if isinstance(row, dict) and row.get("employee")]
+	totals = get_payroll_piece_totals(from_date, to_date, employees=employees) if employees else {}
+	is_unsubmitted = cint(doc.get("docstatus")) == 0
+	for row in rows:
+		if not isinstance(row, dict):
+			continue
+		live_yrp_advance = flt((totals.get(row.get("employee")) or {}).get("yrp_advance"), 2)
+		if is_unsubmitted:
+			row["yrp_advance"] = live_yrp_advance
+		elif "yrp_advance" in row and flt(row.get("yrp_advance"), 2) > 0:
+			row["yrp_advance"] = flt(row.get("yrp_advance"), 2)
+		else:
+			row["yrp_advance"] = live_yrp_advance
+	is_piece_rate = doc.get("employment_type") == "Piece Rate" or any(
+		isinstance(row, dict) and row.get("employment_type") == "Piece Rate" for row in rows
+	)
+	doc["yrp_draft_work_entries"] = (
+		get_payroll_draft_work_entry_count(from_date, to_date, employees=employees) if is_piece_rate else 0
+	)
+	return doc
+
+
 @frappe.whitelist(methods=["POST"])
 def create_process(filters):
-	return connect_as_user().call(
-		CREATE_METHOD, filters=frappe.parse_json(filters), timeout=LONG_TIMEOUT_SECONDS
+	site = connect_as_user()
+	parsed_filters = frappe.parse_json(filters) or {}
+	from_date = parsed_filters.get("from_date") if isinstance(parsed_filters, dict) else None
+	to_date = parsed_filters.get("to_date") if isinstance(parsed_filters, dict) else None
+	yrp_piece_data = get_payroll_piece_totals(from_date, to_date)
+	return site.call(
+		CREATE_METHOD,
+		filters=parsed_filters,
+		yrp_piece_data=yrp_piece_data,
+		timeout=LONG_TIMEOUT_SECONDS,
 	)
 
 
@@ -402,7 +767,8 @@ def list_processes(
 
 @frappe.whitelist()
 def get_process(name):
-	return connect_as_user().get_doc(PAYROLL_DOCTYPE, name)
+	doc = connect_as_user().get_doc(PAYROLL_DOCTYPE, name)
+	return _attach_yrp_piece_info(doc)
 
 
 def _parse_process_names(names):
@@ -513,7 +879,44 @@ def save_process_rows(name, modified, employees):
 	if current.get("status") == "PF Pending":
 		# The HR site sees only the API user, an HR Manager, so only the yrp role decides who may save now.
 		check_payroll_manager(_("change wages while PF approval is pending"))
-	return hr_site.update_doc(PAYROLL_DOCTYPE, name, {"modified": modified, "employees": employees})
+	from_date = current.get("from_date")
+	to_date = current.get("to_date")
+	row_emp_by_name = {
+		row.get("name"): row.get("employee")
+		for row in (current.get("employees") or [])
+		if isinstance(row, dict) and row.get("name") and row.get("employee")
+	}
+	if from_date and to_date:
+		emp_ids = list(
+			dict.fromkeys(
+				emp_id
+				for row in employees
+				if isinstance(row, dict)
+				and (emp_id := (row.get("employee") or row_emp_by_name.get(row.get("name"))))
+			)
+		)
+		totals = get_payroll_piece_totals(from_date, to_date, employees=emp_ids) if emp_ids else {}
+	else:
+		totals = {}
+	cleaned_employees = []
+	for row in employees:
+		if not isinstance(row, dict):
+			cleaned_employees.append(row)
+			continue
+		row_copy = {k: v for k, v in row.items() if k not in YRP_READONLY_ROW_FIELDS}
+		if from_date and to_date:
+			emp_id = row.get("employee") or row_emp_by_name.get(row.get("name"))
+			if emp_id:
+				row_copy["yrp_advance"] = flt((totals.get(emp_id) or {}).get("yrp_advance"), 2)
+			else:
+				row_copy["yrp_advance"] = flt(row.get("yrp_advance"), 2)
+		elif "yrp_advance" in row_copy:
+			row_copy["yrp_advance"] = flt(row_copy.get("yrp_advance"), 2)
+		cleaned_employees.append(row_copy)
+	updated = hr_site.update_doc(
+		PAYROLL_DOCTYPE, name, {"modified": modified, "employees": cleaned_employees}
+	)
+	return _attach_yrp_piece_info(updated)
 
 
 def check_rows_belong(current, employees):
@@ -522,6 +925,32 @@ def check_rows_belong(current, employees):
 	foreign = [row.get("name") for row in employees if row.get("name") and row.get("name") not in own]
 	if foreign:
 		frappe.throw(_("These rows are not part of this Payroll Process: {0}").format(", ".join(foreign)))
+
+
+def _build_yrp_advances_map(proc):
+	from_date = proc.get("from_date")
+	to_date = proc.get("to_date")
+	if not from_date or not to_date:
+		return None
+	emp_ids = list(
+		dict.fromkeys(
+			row.get("employee")
+			for row in (proc.get("employees") or [])
+			if isinstance(row, dict) and row.get("employee")
+		)
+	)
+	totals = (
+		get_payroll_piece_totals(from_date, to_date, employees=emp_ids)
+		if emp_ids
+		else get_payroll_piece_totals(from_date, to_date)
+	) or {}
+	yrp_advances = {
+		emp: flt((totals.get(emp) or {}).get("yrp_advance"), 2)
+		for emp in emp_ids
+	}
+	for emp, data in totals.items():
+		yrp_advances.setdefault(emp, flt((data or {}).get("yrp_advance"), 2))
+	return yrp_advances
 
 
 @frappe.whitelist(methods=["POST"])
@@ -537,15 +966,34 @@ def run_process_action(name, method, args=None):
 		frappe.throw(_("A rejection reason is required."))
 	if method == "update_employee_details":
 		check_employee_changes(args.get("changes"))
+	site = connect_as_user()
+	method_args = dict(args)
+	if method == "refetch":
+		proc = site.get_doc(PAYROLL_DOCTYPE, name) or {}
+		method_args["yrp_piece_data"] = get_payroll_piece_totals(
+			proc.get("from_date"),
+			proc.get("to_date"),
+		)
+	elif method in SYNC_YRP_ADVANCE_ACTIONS:
+		proc = site.get_doc(PAYROLL_DOCTYPE, name) or {}
+		yrp_advances = _build_yrp_advances_map(proc)
+		if yrp_advances is not None:
+			method_args["yrp_advances"] = yrp_advances
 	timeout = LONG_TIMEOUT_SECONDS if method in ("submit_with_options", "refetch") else None
-	return connect_as_user().call(
+	result = site.call(
 		"frappe.handler.run_doc_method",
 		dt=PAYROLL_DOCTYPE,
 		dn=name,
 		method=method,
-		args=args,
+		args=method_args,
 		timeout=timeout,
 	)
+	if isinstance(result, dict):
+		if isinstance(result.get("doc"), dict):
+			_attach_yrp_piece_info(result["doc"])
+		else:
+			_attach_yrp_piece_info(result)
+	return result
 
 
 def check_employee_changes(changes):
@@ -620,11 +1068,31 @@ def search_link(doctype, txt="", filters=None, page_length=20):
 	]
 
 
+def _build_process_export_rows(doc) -> list[list]:
+	header = [label for label, _field in EXPORT_COLUMNS]
+	data_rows = []
+	for row in doc.get("employees") or []:
+		if not isinstance(row, dict):
+			continue
+		data_rows.append([row.get(field) for _label, field in EXPORT_COLUMNS])
+	return [header, *data_rows]
+
+
 @frappe.whitelist(methods=["POST"])
-def export_process_excel(title, rows):
+def export_process_excel(title=None, rows=None, name=None):
 	"""Download an Excel file for all employee rows of a Payroll Process."""
 	check_payroll_user()
-	safe_title = str(title or "Payroll Process").strip() or "Payroll Process"
-	export_rows = validate_rows(frappe.parse_json(rows))
+	if rows is None:
+		process_name = str(name or title or "").strip()
+		if not process_name:
+			frappe.throw(_("There are no report rows to export."))
+		doc = _attach_yrp_piece_info(connect_as_user().get_doc(PAYROLL_DOCTYPE, process_name) or {})
+		export_rows = validate_rows(_build_process_export_rows(doc))
+		safe_title = (
+			str(title or doc.get("name") or process_name or "Payroll Process").strip() or "Payroll Process"
+		)
+	else:
+		safe_title = str(title or "Payroll Process").strip() or "Payroll Process"
+		export_rows = validate_rows(frappe.parse_json(rows))
 	sheet_name = safe_title[:31]
 	provide_binary_file(safe_title, "xlsx", make_xlsx(export_rows, sheet_name).getvalue())

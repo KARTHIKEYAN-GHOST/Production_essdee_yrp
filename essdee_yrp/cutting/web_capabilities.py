@@ -8,6 +8,10 @@ from essdee_yrp.essdee_yrp.doctype.sd_yrp_cutting_plan.sd_yrp_cutting_plan impor
 	has_merchandising_manager_role,
 )
 from essdee_yrp.fabric_store.web_workspace import get_stock_transfers_section
+from essdee_yrp.hr.work_entry import (
+	get_cutting_rate_list_capability,
+	get_cutting_work_entry_capability,
+)
 
 WORKSPACE_DOCTYPES = {
 	"cutting-plans": "SD YRP Cutting Plan",
@@ -49,4 +53,6 @@ def get_capabilities() -> dict[str, dict]:
 	stock_transfers = get_stock_transfers_section()
 	if stock_transfers:
 		capabilities["stock-transfers"] = {"can_read": True, "can_create": False, **stock_transfers}
+	capabilities["work-entry"] = get_cutting_work_entry_capability()
+	capabilities["rate-list"] = get_cutting_rate_list_capability()
 	return capabilities
