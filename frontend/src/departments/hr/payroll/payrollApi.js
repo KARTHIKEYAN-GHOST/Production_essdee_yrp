@@ -65,9 +65,19 @@ export function getPayrollProcess(name) {
 	return callRead(`${PAYROLL}.get_process`, { name })
 }
 
-/** Sends every row with every field: a missing row is deleted and a missing field is nulled. */
+const READ_ONLY_ROW_FIELDS = []
+
+function stripReadOnlyRowFields(row) {
+	if (!row || typeof row !== "object") return row
+	const cleaned = { ...row }
+	for (const field of READ_ONLY_ROW_FIELDS) delete cleaned[field]
+	return cleaned
+}
+
+/** Sends every row with every field (including yrp_advance, which the server refreshes): a missing row is deleted and a missing field is nulled. */
 export function savePayrollRows(doc) {
-	return callMethod(`${PAYROLL}.save_process_rows`, { name: doc.name, modified: doc.modified, employees: doc.employees })
+	const employees = Array.isArray(doc.employees) ? doc.employees.map(stripReadOnlyRowFields) : doc.employees
+	return callMethod(`${PAYROLL}.save_process_rows`, { name: doc.name, modified: doc.modified, employees })
 }
 
 export async function runProcessAction(name, method, args = {}) {

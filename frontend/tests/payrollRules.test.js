@@ -201,7 +201,7 @@ test("columns follow the step and the chip", () => {
 	assert.deepEqual(keys(wages), ["shift_count", "shift_rate", "shift_amount", "piece_amount", "salary_amount", "canteen", "canteen_amount", "pf", "esi", "via_cash", "net_amount"])
 	assert.ok(wages.mode && wages.issueColumn && !wages.focused)
 	assert.ok(keys(rules.columnsFor("wages", "all", { rows: [baseRow({ welfare_fund: 20 })] })).includes("welfare_fund"))
-	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "all")), ["shift_rate", "sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "ot_amount", "pf_salary", "pf_gross", "salary_amount", "sd_uan", "sd_esic", "pf", "esi", "canteen_amount", "net_amount"])
 	const deductions = keys(rules.columnsFor("deductions", "all"))
 	assert.ok(deductions.includes("pf") && deductions.includes("esi"))
 	assert.equal(deductions.at(-1), "net_amount")
@@ -212,7 +212,7 @@ test("columns follow the step and the chip", () => {
 	const canteen = rules.columnsFor("pf", "all").columns.find((item) => item.key === "canteen_amount")
 	assert.equal(rules.columnValue(baseRow({ canteen: 0, canteen_amount: 500 }), canteen), 0)
 	assert.equal(rules.columnValue(baseRow({ canteen: 1, canteen_amount: 500 }), canteen), 500)
-	assert.deepEqual(keys(rules.columnsFor("pf", "pf")), ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "salary_amount", "pf", "esi", "net_amount"])
+	assert.deepEqual(keys(rules.columnsFor("pf", "pf")), ["sd_minimum_wages", "shift_count", "payable_days", "ot_shifts", "piece_amount", "ot_amount", "pf_salary", "pf_gross", "salary_amount", "pf", "esi", "net_amount"])
 	const pfColumns = rules.columnsFor("pf", "all").columns
 	const pfShifts = pfColumns.find((item) => item.key === "payable_days")
 	const otColumn = pfColumns.find((item) => item.key === "ot_shifts")
@@ -343,7 +343,7 @@ test("sortable columns match the exact columns enabled per step", () => {
 		.map((col) => col.key)
 	assert.deepEqual(sortableKeys("wages"), ["canteen", "canteen_amount", "via_cash"])
 	assert.deepEqual(sortableKeys("pf"), ["pf", "esi"])
-	assert.deepEqual(sortableKeys("deductions"), ["advance_balance", "advance", "other_deductions"])
+	assert.deepEqual(sortableKeys("deductions"), ["advance_balance", "yrp_advance", "advance", "other_deductions"])
 })
 
 test("nextSortState cycles none -> asc -> desc -> none and resets when switching columns", () => {
@@ -354,7 +354,7 @@ test("nextSortState cycles none -> asc -> desc -> none and resets when switching
 })
 
 test("sortRows performs stable numeric sorting across all sortable fields without mutating input", () => {
-	const fields = ["canteen", "canteen_amount", "via_cash", "pf", "esi", "advance", "advance_balance", "other_deductions"]
+	const fields = ["canteen", "canteen_amount", "via_cash", "pf", "esi", "advance", "advance_balance", "yrp_advance", "other_deductions"]
 	for (const field of fields) {
 		const values = field === "canteen" ? [1, 0, 1, 0] : [300, 50, 300, 1000]
 		const input = values.map((value, index) => baseRow({ name: `r${index + 1}`, [field]: value }))
@@ -414,4 +414,419 @@ test("payrollApi PROFILE_FIELDS includes sd_esic_uan_date right after sd_esic", 
 	const esicIndex = PROFILE_FIELDS.indexOf("sd_esic")
 	assert.ok(esicIndex >= 0, "sd_esic is in PROFILE_FIELDS")
 	assert.equal(PROFILE_FIELDS[esicIndex + 1], "sd_esic_uan_date")
+})
+
+test("mergeRow keeps Piece Rate salary strictly on piece_amount while Shift rows remain untouched", () => {
+	const pieceServer = baseRow({
+		employment_type: "Piece Rate",
+		shift_count: 6,
+		shift_rate: 500,
+		shift_amount: 0,
+		piece_amount: 2400,
+		salary_amount: 2400,
+	})
+	const editedPiece = rules.mergeRow(pieceServer, { piece_amount: 2750.5 })
+	assert.equal(editedPiece.shift_amount, 0)
+	assert.equal(editedPiece.salary_amount, 2750.5)
+	assert.equal(editedPiece.net_amount, 2750.5 - 220)
+
+	const editedShiftCount = rules.mergeRow(pieceServer, { shift_count: 8, shift_rate: 600 })
+	assert.equal(editedShiftCount.shift_amount, 0)
+	assert.equal(editedShiftCount.salary_amount, 2400)
+
+	const editedShiftAmount = rules.mergeRow(pieceServer, { shift_amount: 1500 })
+	assert.equal(editedShiftAmount.shift_amount, 0)
+	assert.equal(editedShiftAmount.salary_amount, 2400)
+
+	const directSalary = rules.mergeRow(pieceServer, { salary_amount: 2900 })
+	assert.equal(directSalary.salary_amount, 2900)
+
+	const shiftServer = baseRow({ employment_type: "Shift", shift_count: 6, shift_rate: 500, shift_amount: 3000, piece_amount: 0, salary_amount: 3000 })
+	assert.equal(rules.mergeRow(shiftServer, { shift_count: 7 }).shift_amount, 3500)
+	assert.equal(rules.mergeRow(shiftServer, { shift_count: 7 }).salary_amount, 3500)
+	assert.equal(rules.mergeRow(shiftServer, { piece_amount: 250 }).salary_amount, 3250)
+})
+
+test("calculateRow ignores yrp_advance in total_deductions and net_amount, and yrp_advance is never editable", () => {
+	const withoutYrpAdv = rules.calculateRow(baseRow({ advance: 100, yrp_advance: 0 }))
+	const withYrpAdv = rules.calculateRow(baseRow({ advance: 100, yrp_advance: 750 }))
+	assert.equal(withYrpAdv.total_deductions, withoutYrpAdv.total_deductions)
+	assert.equal(withYrpAdv.net_amount, withoutYrpAdv.net_amount)
+	assert.equal(withYrpAdv.yrp_advance, 750)
+	for (const status of rules.STATUSES) {
+		assert.equal(rules.canEdit(status, "yrp_advance", { isApprover: false }), false)
+		assert.equal(rules.canEdit(status, "yrp_advance", { isApprover: true }), false)
+	}
+})
+
+test("deductions step includes read-only sortable YRP Adv column beside Advance balance and Advance; wages piece_amount is editable", () => {
+	const deductionCols = rules.columnsFor("deductions", "all", { rows: [baseRow()] }).columns
+	const keys = deductionCols.map((col) => col.key)
+	const balIdx = keys.indexOf("advance_balance")
+	const yrpIdx = keys.indexOf("yrp_advance")
+	const advIdx = keys.indexOf("advance")
+	assert.ok(balIdx >= 0 && yrpIdx === balIdx + 1 && advIdx === yrpIdx + 1, "yrp_advance sits between advance_balance and advance")
+
+	const yrpCol = deductionCols[yrpIdx]
+	assert.equal(yrpCol.label, "YRP Adv")
+	assert.equal(yrpCol.sortable, true)
+	assert.equal(yrpCol.blankZero, true)
+	assert.equal(yrpCol.kind, undefined, "yrp_advance must be read-only (not an editable input)")
+	assert.equal(yrpCol.title, "YRP Work Entry advance for this period (added to Advance Ledger on submit)")
+
+	const advViewKeys = rules.columnsFor("deductions", "advanceBalance", { rows: [baseRow()] }).columns.map((col) => col.key)
+	assert.deepEqual(advViewKeys, ["salary_amount", "advance_balance", "yrp_advance", "advance", "net_amount"])
+
+	const wagesPiece = rules.columnsFor("wages", "all", { rows: [baseRow()] }).columns.find((col) => col.key === "piece_amount")
+	assert.equal(wagesPiece?.kind, "edit")
+})
+
+test("PayrollEmployeeDialog renders YRP Adv as read-only info and PayrollProcessPage warns about draft YRP work entries", async () => {
+	const { readFileSync } = await import("node:fs")
+	const dialog = readFileSync(new URL("../src/departments/hr/payroll/components/PayrollEmployeeDialog.vue", import.meta.url), "utf8")
+	assert.match(dialog, /key:\s*"yrp_advance",\s*label:\s*"YRP Adv",\s*kind:\s*"readonly"/)
+	assert.match(dialog, /v-if="field\.kind === 'readonly'"/)
+	assert.match(dialog, /if \(field\.kind === "readonly"\) return/)
+	assert.match(dialog, /\["YRP Adv",/)
+	assert.match(dialog, /\["OT shifts",\s*otShifts\(row\)\]/)
+
+	const page = readFileSync(new URL("../src/departments/hr/payroll/PayrollProcessPage.vue", import.meta.url), "utf8")
+	assert.match(page, /import Message from "primevue\/message"/)
+	assert.match(page, /<Message\b[\s\S]*?severity="warn"[\s\S]*?:closable="false"/)
+	assert.match(page, /yrp_draft_work_entries/)
+	assert.match(page, /draft YRP Work/)
+	assert.match(page, /Finishing\/Cutting Work Entry and click Refetch\./)
+})
+
+test("otShifts computes Piece Rate OT shifts from shift_count - payable_days and clamps legacy 0-shift rows", () => {
+	const pfColumns = rules.columnsFor("pf", "all").columns
+	const otColumn = pfColumns.find((item) => item.key === "ot_shifts")
+
+	// Factory Excel VINCENT PACKING: shift_count=8.0, payable_days=5.5 => OT shifts=2.5
+	const vincent = baseRow({
+		employee: "SD0200803",
+		employee_name: "VINCENT PACKING",
+		employment_type: "Piece Rate",
+		shift_count: 8.0,
+		payable_days: 5.5,
+		shift_rate: 0,
+		shift_amount: 0,
+		piece_amount: 5230,
+		salary_amount: 5230,
+		pf: 293,
+		esi: 18,
+	})
+	assert.equal(rules.otShifts(vincent), 2.5)
+	assert.equal(rules.columnValue(vincent, otColumn), 2.5)
+
+	// RUPAN DAS: shift_count=4.0, payable_days=3.5 => OT shifts=0.5
+	const rupan = baseRow({
+		employee: "EMP-RUPAN",
+		employment_type: "Piece Rate",
+		shift_count: 4.0,
+		payable_days: 3.5,
+		shift_rate: 0,
+		shift_amount: 0,
+		piece_amount: 2140,
+		salary_amount: 2140,
+	})
+	assert.equal(rules.otShifts(rupan), 0.5)
+
+	// Legacy Piece Rate row where shift_count=0 never renders negative OT shifts
+	const legacyPiece = baseRow({
+		employment_type: "Piece Rate",
+		shift_count: 0,
+		payable_days: 5.5,
+		shift_rate: 0,
+		shift_amount: 0,
+		piece_amount: 5230,
+		salary_amount: 5230,
+	})
+	assert.equal(rules.otShifts(legacyPiece), 0)
+	assert.equal(rules.columnValue(legacyPiece, otColumn), 0)
+
+	// Shift rows keep exact shift_count - payable_days
+	const shiftRow = baseRow({ employment_type: "Shift", shift_count: 8.5, payable_days: 6 })
+	assert.equal(rules.otShifts(shiftRow), 2.5)
+
+	// Excel export reflects Piece Rate OT Shifts
+	const exportRows = rules.buildPayrollExportRows([withIssues(rules.calculateRow(vincent))])
+	const otIdx = exportRows[0].indexOf("OT Shifts")
+	assert.equal(exportRows[1][otIdx], 2.5)
+	assert.equal(exportRows[2][otIdx], 2.5)
+})
+
+test("PF Approval shows OT amount, PF salary, and Gross right after Piece ₹ for Piece Rate and Shift rows", () => {
+	const pfColumns = rules.columnsFor("pf", "all").columns
+	const keys = pfColumns.map((col) => col.key)
+	const pieceIdx = keys.indexOf("piece_amount")
+	assert.deepEqual(keys.slice(pieceIdx, pieceIdx + 5), ["piece_amount", "ot_amount", "pf_salary", "pf_gross", "salary_amount"])
+
+	const withPfKeys = rules.columnsFor("pf", "pf").columns.map((col) => col.key)
+	const withPfPieceIdx = withPfKeys.indexOf("piece_amount")
+	assert.deepEqual(withPfKeys.slice(withPfPieceIdx, withPfPieceIdx + 5), ["piece_amount", "ot_amount", "pf_salary", "pf_gross", "salary_amount"])
+
+	const otAmountCol = pfColumns.find((col) => col.key === "ot_amount")
+	const pfSalaryCol = pfColumns.find((col) => col.key === "pf_salary")
+	const pfGrossCol = pfColumns.find((col) => col.key === "pf_gross")
+	assert.equal(otAmountCol.label, "OT amount")
+	assert.equal(pfSalaryCol.label, "PF salary")
+	assert.equal(pfGrossCol.label, "Gross")
+	assert.equal(otAmountCol.blankZero, true)
+	assert.equal(pfSalaryCol.blankZero, true)
+	assert.equal(pfGrossCol.blankZero, true)
+
+	// Piece Rate example: PF shifts=2, OT shifts=0.5, Min wages=444 => PF salary=888, OT amount=56, Gross=944
+	const samplePiece = baseRow({
+		employee: "PR-944",
+		employment_type: "Piece Rate",
+		shift_count: 2.5,
+		payable_days: 2,
+		shift_rate: 0,
+		piece_amount: 1500,
+		salary_amount: 1500,
+		pf: 107,
+		esi: 7,
+	})
+	const sampleProfile = { sd_minimum_wages: 444, sd_uan: "1000", sd_esic: "2000" }
+	assert.equal(rules.pfSalaryAmount(samplePiece, sampleProfile), 888)
+	assert.equal(rules.otAmount(samplePiece, sampleProfile), 56)
+	assert.equal(rules.pfGrossAmount(samplePiece, sampleProfile), 944)
+
+	// Factory Excel VINCENT PACKING: PF shifts=5.5, OT shifts=2.5, Min wages=444 => OT amount=278, PF salary=2442, Gross=2720
+	const vincent = baseRow({
+		employee: "SD0200803",
+		employment_type: "Piece Rate",
+		shift_count: 8.0,
+		payable_days: 5.5,
+		shift_rate: 0,
+		gross_salary: 2442,
+		piece_amount: 5230,
+		salary_amount: 5230,
+		pf: 293,
+		esi: 18,
+	})
+	const profiles = new Map([
+		["SD0200803", { sd_minimum_wages: 444, sd_uan: "1001", sd_esic: "2001" }],
+		["SHIFT-1", { sd_minimum_wages: 444, sd_uan: "1002", sd_esic: "2002" }],
+		["NOPF-1", { sd_minimum_wages: 444, sd_uan: "", sd_esic: "" }],
+	])
+	assert.equal(rules.columnValue(vincent, otAmountCol, profiles), 278)
+	assert.equal(rules.columnValue(vincent, pfSalaryCol, profiles), 2442)
+	assert.equal(rules.columnValue(vincent, pfGrossCol, profiles), 2720)
+	// Fallback before profile finishes loading uses gross_salary for Piece Rate PF salary
+	assert.equal(rules.columnValue(vincent, pfSalaryCol, new Map()), 2442)
+	assert.equal(rules.columnValue(vincent, pfGrossCol, new Map()), 2442)
+
+	// Shift employee: OT amount uses shift_rate ((500 / 8) * 2 * 1.5 = 187.5 -> 188), PF salary uses min_wages (6 * 444 = 2664), Gross = 2852
+	const shiftRow = baseRow({
+		employee: "SHIFT-1",
+		employment_type: "Shift",
+		shift_count: 7.5,
+		payable_days: 6,
+		shift_rate: 500,
+		pf: 320,
+		esi: 24,
+	})
+	assert.equal(rules.columnValue(shiftRow, otAmountCol, profiles), 188)
+	assert.equal(rules.columnValue(shiftRow, pfSalaryCol, profiles), 2664)
+	assert.equal(rules.columnValue(shiftRow, pfGrossCol, profiles), 2852)
+
+	// Non-Piece Rate row with explicit gross_salary uses roundHalfUp(gross_salary)
+	const shiftWithGross = baseRow({
+		employee: "SHIFT-1",
+		employment_type: "Shift",
+		shift_count: 6,
+		payable_days: 6,
+		shift_rate: 500,
+		gross_salary: 2500.4,
+		pf: 300,
+		esi: 20,
+	})
+	assert.equal(rules.pfSalaryAmount(shiftWithGross, profiles.get("SHIFT-1")), 2500)
+	assert.equal(rules.pfGrossAmount(shiftWithGross, profiles.get("SHIFT-1")), 2500)
+
+	// Employee without UAN/ESIC (No PF): OT amount, PF salary, and Gross are all 0 (shown as —)
+	const noPfRow = baseRow({
+		employee: "NOPF-1",
+		employment_type: "Piece Rate",
+		shift_count: 8.0,
+		payable_days: 5.5,
+		shift_rate: 0,
+		gross_salary: 0,
+		pf: 0,
+		esi: 0,
+	})
+	assert.equal(rules.pfGrossAmount(noPfRow, profiles.get("NOPF-1")), 0)
+	assert.equal(rules.columnValue(noPfRow, otAmountCol, profiles), 0)
+	assert.equal(rules.columnValue(noPfRow, pfSalaryCol, profiles), 0)
+	assert.equal(rules.columnValue(noPfRow, pfGrossCol, profiles), 0)
+
+	// Excel export places OT Amount, PF Salary, and Gross right after Piece Pay (before Salary)
+	const exportRows = rules.buildPayrollExportRows(
+		[withIssues(rules.calculateRow(vincent)), withIssues(rules.calculateRow(shiftRow))],
+		{ profiles },
+	)
+	const piecePayIdx = exportRows[0].indexOf("Piece Pay")
+	assert.deepEqual(exportRows[0].slice(piecePayIdx, piecePayIdx + 5), ["Piece Pay", "OT Amount", "PF Salary", "Gross", "Salary"])
+	const otAmtIdx = exportRows[0].indexOf("OT Amount")
+	const pfSalIdx = exportRows[0].indexOf("PF Salary")
+	const grossIdx = exportRows[0].indexOf("Gross")
+	assert.equal(exportRows[1][otAmtIdx], 278)
+	assert.equal(exportRows[1][pfSalIdx], 2442)
+	assert.equal(exportRows[1][grossIdx], 2720)
+	assert.equal(exportRows[2][otAmtIdx], 188)
+	assert.equal(exportRows[2][pfSalIdx], 2664)
+	assert.equal(exportRows[2][grossIdx], 2852)
+	assert.equal(exportRows[3][otAmtIdx], 278 + 188)
+	assert.equal(exportRows[3][pfSalIdx], 2442 + 2664)
+	assert.equal(exportRows[3][grossIdx], 2720 + 2852)
+})
+
+test("employees with UAN and ESIC whose sd_esic_uan_date starts after the period (pf=0, esi=0) show 0 for ot_amount and pf_salary, and PROFILE_FIELDS includes sd_esic_uan_date", async () => {
+	const { PROFILE_FIELDS } = await import("../src/departments/hr/payroll/payrollApi.js")
+	const esicIdx = PROFILE_FIELDS.indexOf("sd_esic")
+	assert.ok(esicIdx >= 0, "PROFILE_FIELDS includes sd_esic")
+	assert.equal(PROFILE_FIELDS[esicIdx + 1], "sd_esic_uan_date", "sd_esic_uan_date sits right after sd_esic")
+
+	const pfColumns = rules.columnsFor("pf", "all").columns
+	const otAmountCol = pfColumns.find((col) => col.key === "ot_amount")
+	const pfSalaryCol = pfColumns.find((col) => col.key === "pf_salary")
+	const pfGrossCol = pfColumns.find((col) => col.key === "pf_gross")
+
+	const profiles = new Map([
+		["FUTURE-PR", { sd_minimum_wages: 444, sd_uan: "101789456123", sd_esic: "3100654321", sd_esic_uan_date: "2026-12-28" }],
+		["FUTURE-SH", { sd_minimum_wages: 444, sd_uan: "101789456124", sd_esic: "3100654322", sd_esic_uan_date: "2026-12-28" }],
+	])
+
+	const futurePieceRow = baseRow({
+		employee: "FUTURE-PR",
+		employment_type: "Piece Rate",
+		shift_count: 8.0,
+		payable_days: 5.5,
+		shift_rate: 0,
+		gross_salary: 0,
+		piece_amount: 5230,
+		salary_amount: 5230,
+		pf: 0,
+		esi: 0,
+	})
+	const futureShiftRow = baseRow({
+		employee: "FUTURE-SH",
+		employment_type: "Shift",
+		shift_count: 7.5,
+		payable_days: 6,
+		shift_rate: 500,
+		pf: 0,
+		esi: 0,
+	})
+
+	for (const row of [futurePieceRow, futureShiftRow]) {
+		assert.equal(rules.otAmount(row, profiles.get(row.employee)), 0)
+		assert.equal(rules.pfSalaryAmount(row, profiles.get(row.employee)), 0)
+		assert.equal(rules.pfGrossAmount(row, profiles.get(row.employee)), 0)
+		assert.equal(rules.columnValue(row, otAmountCol, profiles), 0)
+		assert.equal(rules.columnValue(row, pfSalaryCol, profiles), 0)
+		assert.equal(rules.columnValue(row, pfGrossCol, profiles), 0)
+	}
+
+	const exportRows = rules.buildPayrollExportRows(
+		[withIssues(rules.calculateRow(futurePieceRow)), withIssues(rules.calculateRow(futureShiftRow))],
+		{ profiles },
+	)
+	const otAmtIdx = exportRows[0].indexOf("OT Amount")
+	const pfSalIdx = exportRows[0].indexOf("PF Salary")
+	const grossIdx = exportRows[0].indexOf("Gross")
+	assert.equal(exportRows[1][otAmtIdx], 0)
+	assert.equal(exportRows[1][pfSalIdx], 0)
+	assert.equal(exportRows[1][grossIdx], 0)
+	assert.equal(exportRows[2][otAmtIdx], 0)
+	assert.equal(exportRows[2][pfSalIdx], 0)
+	assert.equal(exportRows[2][grossIdx], 0)
+
+	// PayrollEmployeeDialog renders ESIC/UAN date formatted as DD-MM-YYYY or — when empty
+	const { fileURLToPath } = await import("node:url")
+	const { Vue, loadComponent, mountComponent } = await import("../../scripts/helpers/vue_renderer.mjs")
+	const slots = (tag) => (props, { slots: given }) => Vue.h(tag, props, Object.values(given || {}).map((slot) => slot?.()))
+	const stub = (tag) => (props, { slots: given }) => Vue.h(tag, props, given?.default?.())
+	const textOf = (node) => (node == null ? "" : [node.text, ...(node.children || []).map(textOf)].join(" "))
+	const dialogComponent = loadComponent(
+		fileURLToPath(new URL("../src/departments/hr/payroll/components/PayrollEmployeeDialog.vue", import.meta.url)),
+		{ "primevue/dialog": slots("dialog"), "primevue/button": stub("button"), "primevue/select": stub("select"), "../payrollRules.js": rules },
+	)
+	const withDateText = textOf(mountComponent(dialogComponent, {
+		visible: true,
+		row: { ...futurePieceRow, issueList: [] },
+		status: "Submitted",
+		profiles: new Map([["FUTURE-PR", { sd_uan: "101789456123", sd_esic: "3100654321", sd_esic_uan_date: "2026-12-21" }]]),
+	}))
+	assert.match(withDateText, /ESIC\/UAN date\s+21-12-2026/)
+	const withoutDateText = textOf(mountComponent(dialogComponent, {
+		visible: true,
+		row: { ...futurePieceRow, issueList: [] },
+		status: "Submitted",
+		profiles: new Map([["FUTURE-PR", { sd_uan: "101789456123", sd_esic: "3100654321", sd_esic_uan_date: "" }]]),
+	}))
+	assert.match(withoutDateText, /ESIC\/UAN date\s+—/)
+})
+
+test("totalAdvanceBalance combines advance_balance and yrp_advance across chips, bulk Full balance, manual advance, previewIssues, and fieldError", () => {
+	assert.equal(rules.totalAdvanceBalance(baseRow({ advance_balance: 500, yrp_advance: 300 })), 800)
+	assert.equal(rules.totalAdvanceBalance(baseRow({ advance_balance: 500.25, yrp_advance: 300.5 })), 800.75)
+	assert.equal(rules.totalAdvanceBalance(baseRow({ advance_balance: 0, yrp_advance: 300 })), 300)
+	assert.equal(rules.totalAdvanceBalance(baseRow({ advance_balance: 0, yrp_advance: 0 })), 0)
+	assert.equal(rules.totalAdvanceBalance(null), 0)
+
+	// CHIP_TESTS.advanceBalance matches rows with advance_balance > 0 OR yrp_advance > 0
+	const chipRows = [
+		baseRow({ name: "old-only", advance_balance: 500, yrp_advance: 0 }),
+		baseRow({ name: "yrp-only", advance_balance: 0, yrp_advance: 300 }),
+		baseRow({ name: "both", advance_balance: 500, yrp_advance: 300 }),
+		baseRow({ name: "none", advance_balance: 0, yrp_advance: 0 }),
+	].map(rules.calculateRow).map(withIssues)
+	assert.deepEqual(rules.filterRows(chipRows, { view: "advanceBalance" }).map((r) => r.name), ["old-only", "yrp-only", "both"])
+	assert.equal(rules.chipsFor("deductions", chipRows).find((c) => c.key === "advanceBalance")?.count, 3)
+
+	// applyBulk advanceFull adds advance_balance + yrp_advance and caps at net_amount + advance
+	const bulkRows = [
+		baseRow({ name: "full-800", advance_balance: 500, yrp_advance: 300, salary_amount: 3000, pf: 200, esi: 20, advance: 0 }),
+		baseRow({ name: "capped", advance_balance: 500, yrp_advance: 300, salary_amount: 600, pf: 0, esi: 0, advance: 100 }),
+		baseRow({ name: "yrp-300", advance_balance: 0, yrp_advance: 300, salary_amount: 1000, pf: 0, esi: 0, advance: 0 }),
+		baseRow({ name: "zero", advance_balance: 0, yrp_advance: 0, salary_amount: 1000, pf: 0, esi: 0, advance: 0 }),
+	].map(rules.calculateRow)
+	const fullResult = rules.applyBulk(bulkRows, "advanceFull", 0, { status: "PF Approved" })
+	assert.deepEqual(fullResult.changes.get("full-800"), { advance: 800 })
+	assert.deepEqual(fullResult.changes.get("capped"), { advance: 600 })
+	assert.deepEqual(fullResult.changes.get("yrp-300"), { advance: 300 })
+	assert.deepEqual(fullResult.skipped.map((r) => r.name), ["zero"])
+
+	// applyBulk manual advance allows up to combined 800, skips when exceeding combined balance or salary
+	const manual800 = rules.applyBulk([bulkRows[0]], "advance", 800, { status: "PF Approved" })
+	assert.deepEqual(manual800.changes.get("full-800"), { advance: 800 })
+	const manual801 = rules.applyBulk([bulkRows[0]], "advance", 801, { status: "PF Approved" })
+	assert.equal(manual801.changes.size, 0)
+	const manualOverSalary = rules.applyBulk([bulkRows[1]], "advance", 650, { status: "PF Approved" })
+	assert.equal(manualOverSalary.changes.size, 0)
+
+	// advanceToBalance lowers excess advance to combined balance (or salary cap)
+	const overCombined = rules.calculateRow(baseRow({ advance_balance: 500, yrp_advance: 300, advance: 1000, salary_amount: 3000, pf: 200, esi: 20 }))
+	assert.deepEqual(rules.BULK_APPLIERS.advanceToBalance(overCombined), { advance: 800 })
+	const overSalaryCap = rules.calculateRow(baseRow({ advance_balance: 500, yrp_advance: 300, advance: 1000, salary_amount: 650, pf: 0, esi: 0 }))
+	assert.deepEqual(rules.BULK_APPLIERS.advanceToBalance(overSalaryCap), { advance: 650 })
+
+	// previewIssues and fieldError validate against advance_balance + yrp_advance
+	assert.deepEqual(rules.previewIssues(rules.calculateRow(baseRow({ advance_balance: 500, yrp_advance: 300, advance: 800 }))), [])
+	assert.deepEqual(
+		rules.previewIssues(rules.calculateRow(baseRow({ advance_balance: 500, yrp_advance: 300, advance: 801 }))),
+		["Advance deduction more than balance 800"],
+	)
+	assert.equal(rules.fieldError("advance", 800, { advance_balance: 500, yrp_advance: 300, net_amount: 2000, advance: 0 }), "")
+	assert.equal(
+		rules.fieldError("advance", 801, { advance_balance: 500, yrp_advance: 300, net_amount: 2000, advance: 0 }),
+		"Can't be more than the balance ₹800",
+	)
+	assert.equal(
+		rules.fieldError("advance", 700, { advance_balance: 500, yrp_advance: 300, net_amount: 500, advance: 100 }),
+		"Can't be more than the salary",
+	)
 })

@@ -93,6 +93,17 @@ test("savePayrollRows sends modified and every row", async () => {
 	})
 })
 
+test("savePayrollRows preserves yrp_advance on row saves without mutating the caller row", async () => {
+	await withFetch(() => ({ payload: { message: { name: "P", modified: "m2" } } }), async (requests) => {
+		const row = { name: "r1", shift_count: 6, advance: 200, yrp_advance: 500 }
+		await savePayrollRows({ name: "P", modified: "m1", employees: [row] })
+		assert.equal(requests[0].url, `${PROXY}.save_process_rows`)
+		assert.deepEqual(requests[0].body.employees, [{ name: "r1", shift_count: 6, advance: 200, yrp_advance: 500 }])
+		assert.notEqual(requests[0].body.employees[0], row, "sends a shallow copy so caller row is not shared")
+		assert.equal(row.yrp_advance, 500, "caller row is not mutated")
+	})
+})
+
 test("a stale save keeps the HR site's TimestampMismatchError type for the reload bar", async () => {
 	const payload = { exc_type: "TimestampMismatchError", _server_messages: JSON.stringify([JSON.stringify({ message: "Document has been modified after you have opened it" })]) }
 	await withFetch(() => ({ status: 417, payload }), async () => {

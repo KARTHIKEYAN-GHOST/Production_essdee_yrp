@@ -12,6 +12,24 @@ function sameValue(left, right) {
 	return String(left ?? "") === String(right ?? "")
 }
 
+/** Keeps YRP-enriched read-only fields across HRMS save responses that do not re-attach them. */
+function preserveYrpReadOnlyFields(previous, next) {
+	if (!next || !previous) return next
+	const prevByName = new Map((previous.employees || []).map((row) => [row.name, row]))
+	const employees = Array.isArray(next.employees)
+		? next.employees.map((row) => {
+			if ("yrp_advance" in row) return row
+			const prev = prevByName.get(row.name)
+			return prev && "yrp_advance" in prev ? { ...row, yrp_advance: prev.yrp_advance } : row
+		})
+		: next.employees
+	const merged = { ...next, employees }
+	if (!("yrp_draft_work_entries" in next) && "yrp_draft_work_entries" in previous) {
+		merged.yrp_draft_work_entries = previous.yrp_draft_work_entries
+	}
+	return merged
+}
+
 /** Payroll roles and the HR site's desk URL from the HR capability, falling back to boot roles. */
 export function getPayrollAccess(capability, boot = globalThis.window?.frappe?.boot) {
 	const roles = boot?.user?.roles || []
@@ -82,8 +100,9 @@ export function usePayrollProcess(processId) {
 
 	async function reload({ discard = true } = {}) {
 		if (!discard && isDirty.value) return false
-		const next = await getPayrollProcess(toValue(processId))
-		if (disposed || (!discard && isDirty.value)) return false
+		const id = toValue(processId)
+		const next = await getPayrollProcess(id)
+		if (disposed || toValue(processId) !== id || (!discard && isDirty.value)) return false
 		const before = employeeKey(doc.value)
 		setDoc(next, { clearEdits: discard })
 		// Refetch or another user's change can bring new employees; their UAN, ESIC and Min wages come from the profiles.
@@ -105,8 +124,12 @@ export function usePayrollProcess(processId) {
 		}
 	}
 
+	let profileSequence = 0
+
 	async function loadProfiles(next) {
-		profiles.value = await getEmployeeProfiles((next?.employees || []).map((row) => row.employee))
+		const seq = ++profileSequence
+		const loaded = await getEmployeeProfiles((next?.employees || []).map((row) => row.employee))
+		if (!disposed && seq === profileSequence) profiles.value = loaded
 	}
 
 	async function loadAccess() {
@@ -158,14 +181,15 @@ export function usePayrollProcess(processId) {
 	}
 
 	async function saveSnapshot() {
+		const targetName = doc.value.name
 		const snapshot = new Map([...localEdits.value].map(([name, edits]) => [name, { ...edits }]))
 		const employees = doc.value.employees.map((row) => ({ ...row, ...(snapshot.get(row.name) || {}) }))
 		saving.value = true
 		saveError.value = ""
 		try {
-			const saved = await savePayrollRows({ name: doc.value.name, modified: doc.value.modified, employees })
-			if (disposed) return false
-			doc.value = saved
+			const saved = await savePayrollRows({ name: targetName, modified: doc.value.modified, employees })
+			if (disposed || doc.value?.name !== targetName) return false
+			doc.value = preserveYrpReadOnlyFields(doc.value, saved)
 			dropSavedEdits(snapshot)
 			return true
 		} catch (reason) {
@@ -207,7 +231,7 @@ export function usePayrollProcess(processId) {
 		saveError.value = ""
 		try {
 			const employees = doc.value.employees.filter((row) => !removed.has(row.name))
-			doc.value = await savePayrollRows({ name: doc.value.name, modified: doc.value.modified, employees })
+			doc.value = preserveYrpReadOnlyFields(doc.value, await savePayrollRows({ name: doc.value.name, modified: doc.value.modified, employees }))
 			undoStack.value = []
 			return true
 		} catch (reason) {
@@ -271,6 +295,7 @@ export function usePayrollProcess(processId) {
 	}
 
 	watch(() => toValue(processId), () => {
+		profileSequence++
 		discardEdits()
 		editedNames.value = new Set()
 		undoStack.value = []
@@ -283,6 +308,7 @@ export function usePayrollProcess(processId) {
 
 	onScopeDispose(() => {
 		disposed = true
+		profileSequence++
 		clearTimeout(saveTimer)
 	})
 

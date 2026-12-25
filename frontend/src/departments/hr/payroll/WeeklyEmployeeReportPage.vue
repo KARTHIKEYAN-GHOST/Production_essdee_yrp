@@ -26,7 +26,7 @@
 						</RouterLink>
 					</div>
 				</section>
-				<ReportShell title="Weekly Employee Report" :loading="running" :generated="generated" :error="reportError" :has-results="rows.length > 0" @generate="generate" @reset="reset">
+				<ReportShell title="Weekly Employee Report" :loading="running" :generated="generated" :error="reportError" :has-results="rows.length > 0" :actions="reportMenuActions" @generate="generate" @reset="reset">
 					<template #filters>
 						<DateField v-model="filters.from_date" label="From Date" required @pointerdown.capture="openCalendarBelow" />
 						<DateField v-model="filters.to_date" label="To Date" required @pointerdown.capture="openCalendarBelow" />
@@ -79,11 +79,12 @@ import { formatMoney } from "./payrollRules.js"
 import { cellAlign, cellTypeClass } from "../../../composables/reportColumns.js"
 import { useIncrementalRows } from "../../../composables/useIncrementalRows.js"
 import { useInlineFilters } from "../../../composables/useInlineFilters.js"
-import { listRecentProcesses, runWeeklyEmployeeReport, searchPayrollLink } from "./payrollApi.js"
+import { exportPayrollProcessExcel, listRecentProcesses, runWeeklyEmployeeReport, searchPayrollLink } from "./payrollApi.js"
 import PayrollStartDialog from "./PayrollStartDialog.vue"
 import {
-	DAY_WISE, DAY_WISE_CHECKS, LINK_FILTERS, REPORT_VIEWS, STATUS_OPTIONS, STATUS_SEVERITY, cellText, defaultReportFilters,
-	normalizeReportResult, reportFiltersFromQuery, reportRequestFilters, startFormFromFilters, validateReportFilters,
+	DAY_WISE, DAY_WISE_CHECKS, LINK_FILTERS, REPORT_VIEWS, STATUS_OPTIONS, STATUS_SEVERITY, buildWeeklyReportExportRows,
+	cellText, defaultReportFilters, normalizeReportResult, reportFiltersFromQuery, reportRequestFilters,
+	startFormFromFilters, validateReportFilters, weeklyReportExportTitle,
 } from "./weeklyReport.js"
 
 const route = useRoute()
@@ -97,6 +98,7 @@ const recentError = ref("")
 const startVisible = ref(false)
 const filters = reactive({ ...defaultReportFilters(), ...reportFiltersFromQuery(route.query) })
 const running = ref(false)
+const exporting = ref(false)
 const generated = ref(false)
 const generatedFilters = ref(null)
 const reportError = ref("")
@@ -108,6 +110,14 @@ const canStart = computed(() => generated.value && rows.value.length > 0)
 
 const cellValue = (row, column) => row[column.fieldname]
 const inlineFilter = useInlineFilters(rows, columns, { cellValue, cellText: (row, column) => cellText(cellValue(row, column), column) })
+const reportMenuActions = computed(() => [
+	{
+		label: exporting.value ? "Exporting..." : "Export Excel",
+		icon: "pi pi-file-excel",
+		disabled: running.value || exporting.value || !generated.value || !inlineFilter.filteredRows.value.length,
+		command: () => exportExcel(),
+	},
+])
 const { renderedRows, unrenderedCount, sentinel: moreRowsSentinel, renderMoreRows } = useIncrementalRows(inlineFilter.filteredRows, {
 	resetOn: [rows, inlineFilter.keywords],
 })
@@ -146,23 +156,48 @@ async function preselectCompany() {
 	if (companies.length === 1 && !filters.company) filters.company = companies[0].name
 }
 
+let reportSeq = 0
+
 async function generate() {
 	reportError.value = validateReportFilters(filters)
 	if (reportError.value || running.value) return
+	const seq = ++reportSeq
 	running.value = true
 	try {
 		const used = { ...filters }
-		result.value = normalizeReportResult(await runWeeklyEmployeeReport(reportRequestFilters(used)))
+		const data = normalizeReportResult(await runWeeklyEmployeeReport(reportRequestFilters(used)))
+		if (seq !== reportSeq) return
+		result.value = data
 		generatedFilters.value = used
 		generated.value = true
 	} catch (reason) {
-		reportError.value = reason?.message || "Unable to generate the Weekly Employee Report."
+		if (seq === reportSeq) {
+			reportError.value = reason?.message || "Unable to generate the Weekly Employee Report."
+		}
 	} finally {
-		running.value = false
+		if (seq === reportSeq) running.value = false
+	}
+}
+
+async function exportExcel() {
+	const exportSourceRows = inlineFilter.filteredRows.value
+	if (exporting.value || !generated.value || !exportSourceRows.length || !columns.value.length) return
+	exporting.value = true
+	reportError.value = ""
+	try {
+		const title = weeklyReportExportTitle(generatedFilters.value || filters)
+		const exportRows = buildWeeklyReportExportRows(columns.value, exportSourceRows)
+		await exportPayrollProcessExcel(title, exportRows)
+	} catch (reason) {
+		reportError.value = reason?.message || "Unable to export the Weekly Employee Report."
+	} finally {
+		exporting.value = false
 	}
 }
 
 function reset() {
+	reportSeq++
+	running.value = false
 	const company = filters.company
 	Object.assign(filters, defaultReportFilters(), { company })
 	result.value = { columns: [], rows: [] }
