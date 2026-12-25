@@ -102,7 +102,7 @@ def get_scope_production_orders(ppos, lots, categories=None):
 	return frappe.get_list(
 		PPO,
 		filters={"name": ["in", list({name for name in names if name})], **OPEN_PPO_FILTERS},
-		fields=["name", "delivery_date"],
+		fields=["name", "delivery_date", "production_detail"],
 		order_by="name asc",
 		limit_page_length=0,
 	)

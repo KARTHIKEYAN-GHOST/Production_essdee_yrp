@@ -80,8 +80,10 @@ class LotProcesses:
 		lot_of = {order["name"]: order["lot"] for order in packing}
 		result = defaultdict(float)
 		for work_order, version, quantity in rows:
-			combo = 1 if cint(version) >= 2 else self.get_packing_combo(lot_of[work_order])
-			result[work_order] += flt(quantity) * flt(combo)
+			lot = lot_of[work_order]
+			combo = 1 if cint(version) >= 2 else self.get_packing_combo(lot)
+			parts_count = self.metrics.sets.get_parts_count(lot) if hasattr(self.metrics, "sets") else 1
+			result[work_order] += flt(quantity) * flt(combo) * parts_count
 		return result
 
 	@cached_property

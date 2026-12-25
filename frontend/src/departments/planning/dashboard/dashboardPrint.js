@@ -316,7 +316,6 @@ export function formatPrintCell(row, key, { ppos = {}, tableMode = "default", is
 			const left = row.ppo_qty != null ? formatQuantity(row.ppo_qty) : (boxes ? `${formatQuantity(boxes)} boxes` : "—")
 			return {
 				lines: [`${left} / ${formatQuantity(row.qty)}`],
-				sub: row.is_set ? "sets" : "",
 				isNowrap: true,
 				isNumber: true,
 			}

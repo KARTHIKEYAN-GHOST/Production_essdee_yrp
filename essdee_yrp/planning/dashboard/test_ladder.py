@@ -1,9 +1,20 @@
+from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import patch
 
-from essdee_yrp.planning.dashboard import ladder
+from essdee_yrp.planning.dashboard import dashboard, ladder, process_detail, production_orders, tracking
 from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics
+from essdee_yrp.planning.dashboard.processes import LotProcesses
 from essdee_yrp.planning.dashboard.production_orders import get_ppo_quantity
-from essdee_yrp.planning.dashboard.set_quantities import SetQuantities, count_sets, get_major_colour
+from essdee_yrp.planning.dashboard.set_quantities import (
+	SetQuantities,
+	count_pieces,
+	count_sets,
+	get_item_set_parts_counts,
+	get_major_colour,
+	get_order_set_parts_counts,
+	get_set_ipd_info,
+)
 
 
 def facts(**values):
@@ -387,6 +398,374 @@ class TestSetCounts(TestCase):
 	def test_no_rows_no_sets(self):
 		self.assertEqual(self.count([]), 0)
 		self.assertEqual(get_major_colour(""), "")
+
+
+class TestSetPieces(TestCase):
+	"""Set-item quantities convert sets to component pieces using SD YRP IPD Settings default set attribute & part values."""
+
+	ATTRIBUTES = {
+		"TOP-RED-S": {"Part": "Top", "Size": "S"},
+		"BOTTOM-NAVY-S": {"Part": "Bottom", "Size": "S"},
+		"SET-RED-S": {"Size": "S"},
+	}
+	RED = '{"major_colour": "Red", "major_part": "Top"}'
+
+	def test_count_pieces_sums_part_rows_and_multiplies_whole_set_rows(self):
+		self.assertEqual(
+			count_pieces([("TOP-RED-S", self.RED, 450), ("BOTTOM-NAVY-S", self.RED, 400)], self.ATTRIBUTES, "Part", 2),
+			850,
+		)
+		self.assertEqual(
+			count_pieces([("SET-RED-S", self.RED, 250)], self.ATTRIBUTES, "Part", 2),
+			500,
+		)
+
+	def test_get_set_ipd_info_uses_default_set_attribute_and_part_values(self):
+		def fake_get_all(doctype, filters=None, fields=None, **kwargs):
+			if doctype == "YRP Item Production Detail":
+				return [
+					{
+						"name": "IPD-SET-1",
+						"item": "NIGHT-SUIT",
+						"is_set_item": 1,
+						"set_item_attribute": None,
+						"primary_item_attribute": "Size",
+					}
+				]
+			if doctype == "YRP IPD Item Attribute":
+				return [{"parent": "IPD-SET-1", "attribute": "Part", "mapping": "MAP-PART-2"}]
+			if doctype == "YRP Item Item Attribute Mapping Value":
+				return [
+					{"parent": "MAP-PART-2", "attribute_value": "Top"},
+					{"parent": "MAP-PART-2", "attribute_value": "Bottom"},
+				]
+			return []
+
+		with (
+			patch("essdee_yrp.planning.dashboard.set_quantities.get_default_set_item_attribute", return_value="Part"),
+			patch("essdee_yrp.planning.dashboard.set_quantities.frappe.get_all", side_effect=fake_get_all),
+		):
+			info = get_set_ipd_info(["IPD-SET-1"])
+		self.assertEqual(
+			info["IPD-SET-1"],
+			{"part_attribute": "Part", "size_attribute": "Size", "parts_count": 2},
+		)
+
+	def test_get_item_set_parts_counts_falls_back_to_template_item_default_set_attribute(self):
+		def fake_get_all(doctype, filters=None, fields=None, **kwargs):
+			if doctype == "YRP Item Production Detail":
+				return []
+			if doctype == "Item Variant Attribute":
+				return [{"parent": "NIGHT-SUIT-3PC", "attribute": "Part", "mapping": "MAP-PART-3"}]
+			if doctype == "YRP Item Item Attribute Mapping Value":
+				return [
+					{"parent": "MAP-PART-3", "attribute_value": "Top"},
+					{"parent": "MAP-PART-3", "attribute_value": "Bottom"},
+					{"parent": "MAP-PART-3", "attribute_value": "Dupatta"},
+				]
+			return []
+
+		with (
+			patch("essdee_yrp.planning.dashboard.set_quantities.get_default_set_item_attribute", return_value="Part"),
+			patch("essdee_yrp.planning.dashboard.set_quantities.frappe.db.has_column", return_value=True),
+			patch("essdee_yrp.planning.dashboard.set_quantities.frappe.get_all", side_effect=fake_get_all),
+		):
+			counts = get_item_set_parts_counts(["NIGHT-SUIT-3PC"])
+		self.assertEqual(counts, {"NIGHT-SUIT-3PC": 3})
+
+	def test_lot_metrics_and_ppo_qty_convert_set_items_to_pieces(self):
+		lot_row = {
+			"name": "LOT-SET-1",
+			"production_order": "PPO-SET-1",
+			"item": "NIGHT-SUIT",
+			"production_detail": "IPD-SET-1",
+			"packing_combo": 5,
+			"total_quantity": 100,
+			"total_order_quantity": 500,
+		}
+		orders = [
+			{"name": "WO-CUT", "lot": "LOT-SET-1", "process_name": "Cutting", "is_rework": 0, "includes_packing": 0},
+			{"name": "WO-SEW", "lot": "LOT-SET-1", "process_name": "Stitching", "is_rework": 0, "includes_packing": 0},
+			{"name": "WO-PACK", "lot": "LOT-SET-1", "process_name": "Packing", "is_rework": 0, "includes_packing": 1},
+		]
+		sets = SetQuantities({"LOT-SET-1": lot_row}, orders)
+		sets.__dict__.update(
+			info_by_lot={"LOT-SET-1": {"part_attribute": "Part", "size_attribute": "Size", "parts_count": 2}},
+			order_rows={
+				"LOT-SET-1": [
+					("TOP-RED-S", self.RED, 500),
+					("BOTTOM-NAVY-S", self.RED, 500),
+				]
+			},
+			delivered_rows={
+				"WO-CUT": [("TOP-RED-S", self.RED, 500), ("BOTTOM-NAVY-S", self.RED, 500)],
+				"WO-SEW": [("TOP-RED-S", self.RED, 400), ("BOTTOM-NAVY-S", self.RED, 400)],
+				"WO-PACK": [("TOP-RED-S", self.RED, 300), ("BOTTOM-NAVY-S", self.RED, 300)],
+			},
+			received_rows={
+				"WO-CUT": [("TOP-RED-S", self.RED, 400), ("BOTTOM-NAVY-S", self.RED, 400)],
+				"WO-SEW": [("TOP-RED-S", self.RED, 300), ("BOTTOM-NAVY-S", self.RED, 300)],
+				"WO-PACK": [("SET-RED-S", self.RED, 250)],
+			},
+			variant_attributes=self.ATTRIBUTES,
+		)
+		metrics = LotMetrics([lot_row], sewing_processes=["Stitching"], include_dashboard=True)
+		metrics.__dict__.update(
+			orders=orders,
+			sets=sets,
+			packed_order_received={},
+			item_totals={
+				"WO-CUT": {"planned": 1000, "delivered": 1000, "received": 800},
+				"WO-SEW": {"planned": 800, "delivered": 800, "received": 600},
+				"WO-PACK": {"planned": 600, "delivered": 600, "received": 250},
+			},
+			order_quantities={"LOT-SET-1": (1000, 800)},
+			cutting_statuses={"LOT-SET-1": "Completed"},
+			cutting_dates={},
+			lay_sheets={"LOT-SET-1": 1},
+			cutting_delivered={"WO-CUT"},
+			fabric_routes={},
+			purchase_lines={},
+			finishing_plans=[{"name": "FP-1", "lot": "LOT-SET-1", "work_order": "WO-PACK", "pieces_per_box": 5}],
+			alternatives={},
+		)
+		with (
+			patch.object(
+				LotMetrics,
+				"get_batch_tracked_orders",
+				return_value=set(),
+			),
+			patch(
+				"essdee_yrp.planning.dashboard.lot_metrics.frappe.db.sql",
+				side_effect=[
+					[("FP-1", 50, 50)],  # GRN detail: 50 boxes * 5 sets/box * 2 parts = 500 pcs
+					[("FP-1", "TOP-RED-S", self.RED, 300), ("FP-1", "BOTTOM-NAVY-S", self.RED, 300)],  # DC detail: 600 pcs
+				],
+			),
+		):
+			summary = metrics.get_summary("LOT-SET-1")
+
+		self.assertEqual(summary["qty"], 1000.0)
+		self.assertEqual(summary["cut"], 800.0)
+		self.assertEqual(summary["stitch"], 600.0)
+		self.assertEqual(summary["packed"], 500.0)
+		self.assertEqual(summary["dispatch"], 500.0)
+		self.assertEqual(summary["process_delivered"], 600.0)
+		self.assertEqual(summary["process_received"], 500.0)
+		self.assertEqual(summary["process_delivered_uom"], "pcs")
+		self.assertEqual(summary["process_received_uom"], "pcs")
+
+		# Linked PPO qty: 100 boxes * 5 sets/box * 2 parts = 1,000 pcs
+		with (
+			patch.object(
+				production_orders,
+				"get_ppo_items",
+				return_value={"PPO-SET-1": {"boxes": 100.0, "item": "NIGHT-SUIT", "item_name": "Night Suit"}},
+			),
+			patch.object(production_orders, "get_ordered_boxes", return_value={"PPO-SET-1": {"LOT-SET-1": 100.0}}),
+			patch.object(
+				production_orders,
+				"get_set_ipd_info",
+				return_value={"IPD-SET-1": {"part_attribute": "Part", "size_attribute": "Size", "parts_count": 2}},
+			),
+		):
+			details = production_orders.get_ppo_details(
+				[{"name": "PPO-SET-1", "delivery_date": "2027-01-15", "production_detail": "IPD-SET-1"}],
+				[lot_row],
+				{"LOT-SET-1": 1000.0},
+			)
+		self.assertEqual(details["PPO-SET-1"]["pieces"], 1000.0)
+		self.assertEqual(details["PPO-SET-1"]["pieces_per_box"], 10.0)
+		self.assertEqual(details["PPO-SET-1"]["lot_shares"], {"LOT-SET-1": 1000.0})
+
+		# Unlinked PPO qty: 100 boxes * 5 sets/box * 2 parts = 1,000 pcs
+		with (
+			patch.object(dashboard, "get_item_pieces_per_box", return_value={"NIGHT-SUIT": (5.0, "fg item master")}),
+			patch.object(dashboard, "get_order_set_parts_counts", return_value={"PPO-SET-U": 2}),
+		):
+			converted = dashboard.get_unlinked_ppo_pieces(
+				[{"name": "PPO-SET-U", "delivery_date": "2027-01-15"}],
+				{"PPO-SET-U": {"item": "NIGHT-SUIT", "boxes": 100.0, "pieces": None}},
+			)
+		self.assertEqual(converted["PPO-SET-U"], (1000.0, 10.0, "fg item master"))
+
+	def test_set_combination_fallback_filters_only_set_item_combination_details_parentfield(self):
+		def fake_get_all(doctype, filters=None, fields=None, **kwargs):
+			if doctype == "YRP Item Production Detail":
+				return [
+					{
+						"name": "IPD-SET-COMB",
+						"item": "NIGHT-SUIT",
+						"is_set_item": 1,
+						"set_item_attribute": "Part",
+						"primary_item_attribute": "Size",
+					}
+				]
+			if doctype == "SD YRP Item Production Detail Set Item Combination":
+				self.assertEqual((filters or {}).get("parentfield"), "set_item_combination_details")
+				return [
+					{"parent": "IPD-SET-COMB", "set_item_attribute_value": "Top"},
+					{"parent": "IPD-SET-COMB", "set_item_attribute_value": "Bottom"},
+				]
+			return []
+
+		with patch("essdee_yrp.planning.dashboard.set_quantities.frappe.get_all", side_effect=fake_get_all):
+			info = get_set_ipd_info(["IPD-SET-COMB"])
+		self.assertEqual(info["IPD-SET-COMB"]["parts_count"], 2)
+
+	def test_legacy_set_ppo_stored_in_sets_converts_by_parts_count_not_box_multiplier(self):
+		lots = [
+			{
+				"name": "LOT-S1",
+				"packing_combo": 10.0,  # 5 sets/box * 2 parts
+				"total_quantity": 100.0,
+				"_set_parts_count": 2,
+			}
+		]
+		# PPO stores 500 sets directly while lot has 1,000 component pieces (500 Top + 500 Bottom).
+		result = get_ppo_quantity(500.0, lots, {"LOT-S1": 1000.0}, {"LOT-S1": 100.0})
+		self.assertEqual((result["pieces"], result["conversion"]), (1000.0, "stored in pieces"))
+		self.assertEqual(result["lot_shares"], {"LOT-S1": 1000.0})
+
+	def test_process_detail_packing_and_lot_processes_packed_scale_set_items_to_pieces(self):
+		# LotFlowData.parts is an int (never a list), and order_pieces()/planned was divided by data.parts.
+		fake_data = SimpleNamespace(
+			doc=SimpleNamespace(name="LOT-SET-1", production_detail="IPD-SET-1"),
+			ipd=SimpleNamespace(name="IPD-SET-1"),
+			parts=2,
+			packing=lambda _names: {
+				"planned": {"S": 300.0, "M": 200.0},
+				"delivered": {"S": 600.0, "M": 400.0},
+				"received": {"S": 300.0, "M": 200.0},
+				"dispatch": {"S": 250.0, "M": 150.0},
+				"finishing_plans": ["FP-1"],
+			},
+		)
+		with (
+			patch.object(
+				process_detail,
+				"get_set_ipd_info",
+				return_value={"IPD-SET-1": {"part_attribute": "Part", "size_attribute": "Size", "parts_count": 0}},
+			),
+			patch.object(process_detail, "get_alternative_sizes", return_value=[]),
+		):
+			packed = process_detail.get_packing(fake_data, {"WO-PACK"})
+		self.assertEqual(packed["planned"], {"S": 600.0, "M": 400.0})
+		self.assertEqual(packed["delivered"], {"S": 600.0, "M": 400.0})
+		self.assertEqual(packed["received"], {"S": 600.0, "M": 400.0})
+		self.assertEqual(packed["dispatch"], {"S": 500.0, "M": 300.0})
+
+		lot_row = {"name": "LOT-SET-1", "packing_combo": 5, "production_detail": "IPD-SET-1"}
+		orders = [
+			{"name": "WO-LEGACY", "lot": "LOT-SET-1", "includes_packing": 1, "is_rework": 0},
+			{"name": "WO-DYN", "lot": "LOT-SET-1", "includes_packing": 1, "is_rework": 0},
+		]
+		sets = SetQuantities({"LOT-SET-1": lot_row}, orders)
+		sets.__dict__["info_by_lot"] = {
+			"LOT-SET-1": {"part_attribute": "Part", "size_attribute": "Size", "parts_count": 2}
+		}
+		metrics = LotMetrics([lot_row], sewing_processes=[])
+		metrics.__dict__.update(orders=orders, sets=sets)
+		processes = LotProcesses(metrics)
+		with patch(
+			"essdee_yrp.planning.dashboard.processes.frappe.db.sql",
+			return_value=[("WO-LEGACY", 0, 50), ("WO-DYN", 2, 250)],
+		):
+			packed_totals = processes.packed
+		# Legacy: 50 boxes * 5 sets/box * 2 parts = 500 pcs; Dynamic v2: 250 sets * 2 parts = 500 pcs
+		self.assertEqual(packed_totals["WO-LEGACY"], 500.0)
+		self.assertEqual(packed_totals["WO-DYN"], 500.0)
+
+	def test_lot_pieces_fallback_does_not_double_multiply_total_order_quantity(self):
+		lot_row = {"name": "LOT-S2", "production_detail": "IPD-SET-1", "total_order_quantity": 1000}
+		sets = SetQuantities({"LOT-S2": lot_row}, [])
+		sets.__dict__.update(
+			info_by_lot={"LOT-S2": {"part_attribute": "Part", "size_attribute": "Size", "parts_count": 2}},
+			order_rows={},
+		)
+		self.assertEqual(sets.get_lot_pieces("LOT-S2"), 1000.0)
+
+	def test_explicit_non_set_ipd_does_not_fall_back_to_item_set_parts(self):
+		def fake_get_all(doctype, filters=None, fields=None, **kwargs):
+			if doctype == "YRP Item Production Detail":
+				return [{"name": "IPD-SINGLE", "is_set_item": 0}]
+			return []
+
+		with (
+			patch("essdee_yrp.planning.dashboard.set_quantities.frappe.get_all", side_effect=fake_get_all),
+			patch(
+				"essdee_yrp.planning.dashboard.set_quantities.get_item_set_parts_counts",
+				return_value={"NIGHT-SUIT": 2},
+			) as item_lookup,
+		):
+			counts = get_order_set_parts_counts(
+				[{"name": "PPO-SINGLE", "production_detail": "IPD-SINGLE"}],
+				{"PPO-SINGLE": {"item": "NIGHT-SUIT"}},
+			)
+		self.assertEqual(counts, {})
+		item_lookup.assert_not_called()
+
+	def test_tracking_scope_fetches_production_detail_for_ppo_fallback(self):
+		with patch("essdee_yrp.planning.dashboard.tracking.frappe.get_list", return_value=[]) as get_list:
+			tracking.get_scope_production_orders(["PPO-1"], [])
+		self.assertIn("production_detail", get_list.call_args.kwargs["fields"])
+
+	def test_whole_set_sewing_rows_and_legacy_packing_grn_report_pieces_consistently(self):
+		lot_row = {
+			"name": "LOT-S3",
+			"production_order": "PPO-S3",
+			"item": "NIGHT-SUIT",
+			"production_detail": "IPD-SET-1",
+			"packing_combo": 5,
+			"total_order_quantity": 1000,
+		}
+		sew_orders = [
+			{"name": "WO-SEW", "lot": "LOT-S3", "process_name": "Stitching", "is_rework": 0, "includes_packing": 0}
+		]
+		sets = SetQuantities({"LOT-S3": lot_row}, sew_orders)
+		sets.__dict__.update(
+			info_by_lot={"LOT-S3": {"part_attribute": "Part", "size_attribute": "Size", "parts_count": 2}},
+			order_rows={"LOT-S3": [("TOP-RED-S", self.RED, 500), ("BOTTOM-NAVY-S", self.RED, 500)]},
+			delivered_rows={"WO-SEW": [("SET-RED-S", self.RED, 500)]},
+			received_rows={"WO-SEW": [("SET-RED-S", self.RED, 480)]},
+			variant_attributes=self.ATTRIBUTES,
+		)
+		metrics = LotMetrics([lot_row], sewing_processes=["Stitching"], include_dashboard=True)
+		metrics.__dict__.update(
+			orders=sew_orders,
+			sets=sets,
+			item_totals={"WO-SEW": {"planned": 500, "delivered": 500, "received": 480}},
+			order_quantities={"LOT-S3": (1000, 1000)},
+			cutting_statuses={"LOT-S3": "Completed"},
+			cutting_dates={},
+			lay_sheets={"LOT-S3": 1},
+			cutting_delivered=set(),
+			fabric_routes={},
+			purchase_lines={},
+			finishing_plans=[],
+			alternatives={},
+		)
+		summary = metrics.get_summary("LOT-S3")
+		self.assertEqual(summary["status"], "Ready for packing")
+		self.assertEqual(summary["stitch"], 960.0)
+		self.assertEqual(summary["process_delivered"], 1000.0)
+		self.assertEqual(summary["process_received"], 960.0)
+
+		# Legacy (version=0) includes_packing=1 WO with 50 boxes GRN = 50 * 5 sets/box * 2 parts = 500 pcs
+		pack_orders = [
+			{"name": "WO-PACK", "lot": "LOT-S3", "process_name": "Packing", "is_rework": 0, "includes_packing": 1}
+		]
+		pack_metrics = LotMetrics([lot_row], sewing_processes=["Stitching"])
+		pack_metrics.__dict__.update(
+			orders=pack_orders,
+			sets=sets,
+			item_totals={"WO-PACK": {"planned": 1000, "delivered": 600, "received": 100}},
+		)
+		with patch(
+			"essdee_yrp.planning.dashboard.lot_metrics.frappe.db.sql",
+			return_value=[("WO-PACK", 0, 50)],
+		):
+			self.assertEqual(pack_metrics.get_received("LOT-S3", pack_orders), 500.0)
 
 
 class TestPpoQuantity(TestCase):

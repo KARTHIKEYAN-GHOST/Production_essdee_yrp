@@ -252,17 +252,21 @@ def is_near(value, reference):
 	return bool(reference) and abs(flt(value) / flt(reference) - 1) <= MATCH_TOLERANCE
 
 
-def get_ppo_pieces(boxes, pieces_per_box, lot_pieces):
+def get_ppo_pieces(boxes, pieces_per_box, lot_pieces, parts_count=1):
 	"""(pieces, unit) of a PPO: boxes × pieces per box, or the quantity itself when it already matches its lots' pieces.
 
-	Some PPOs store pieces in their box quantity: the quantity is then within 10% of the lots' pieces and boxes × pieces
-	per box is not. (None, "") without pieces per box.
+	Some PPOs store pieces (or sets for set items) in their box quantity: the quantity (or quantity × parts_count)
+	is then within 10% of the lots' pieces while boxes × pieces per box is not. (None, "") without pieces per box.
 	"""
 	if not pieces_per_box:
 		return None, ""
 	as_boxes = flt(boxes) * pieces_per_box
-	if pieces_per_box != 1 and is_near(boxes, lot_pieces) and not is_near(as_boxes, lot_pieces):
-		return flt(boxes), "pieces"
+	if pieces_per_box != 1 and not is_near(as_boxes, lot_pieces):
+		if is_near(boxes, lot_pieces):
+			return flt(boxes), "pieces"
+		parts = max(cint(parts_count), 1)
+		if parts > 1 and is_near(flt(boxes) * parts, lot_pieces):
+			return flt(boxes) * parts, "pieces"
 	return as_boxes, "boxes"
 
 

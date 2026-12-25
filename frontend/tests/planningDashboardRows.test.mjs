@@ -193,7 +193,7 @@ test("tiles say their formula in a hover card, name unconverted and over-planned
 	assert.equal(byKey.balance.help.lines[0], "= 1,000 pcs − 500 pcs (PPO Qty already excludes pieces moved to alternative).")
 	const withSet = dashboardTiles(dashboardTotals({ ...data, lots: [...rows, lot({ lot: "S-1", ppo: "PPO-3", item: "C", status: "In cutting", qty: 10, ppo_qty: 10, is_set: true })] }, empty))
 	const lotQty = withSet.find((tile) => tile.key === "lotQty")
-	assert.ok(lotQty.help.lines.some((line) => line.includes("1 set-item lot counted in sets")))
+	assert.ok(lotQty.help.lines.some((line) => line.includes("1 set-item lot converted to component pieces")))
 	assert.ok(withSet.find((tile) => tile.key === "ppoQty").help.lines.some((line) => line.includes("PPO-3 (1,000 → 1,000 pcs, stored in pieces)")))
 })
 

@@ -2,9 +2,10 @@ from collections import defaultdict
 
 import frappe
 from frappe.model.db_query import DatabaseQuery
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from essdee_yrp.planning.dashboard import ladder
+from essdee_yrp.planning.dashboard.set_quantities import get_order_set_parts_counts, get_set_ipd_info
 from essdee_yrp.planning.reports.production_quantities import child_rows
 
 PPO = "YRP Production Order"
@@ -775,7 +776,7 @@ def get_conversion(unit, pieces_per_box, combos):
 	return "packing combo" if combos == {pieces_per_box} else "lots' pieces per box"
 
 
-def get_ppo_quantity(boxes, lots, lot_quantities, ordered, fallback_ppb=None):
+def get_ppo_quantity(boxes, lots, lot_quantities, ordered, fallback_ppb=None, parts_count=None):
 	"""{pieces_per_box, pieces, conversion, lot_shares} of one PPO over its open `lots`; pieces None when it cannot be converted."""
 	lot_pieces = sum(lot_quantities[lot["name"]] for lot in lots)
 	combos = {flt(lot.get("packing_combo")) for lot in lots if flt(lot.get("packing_combo"))}
@@ -785,7 +786,10 @@ def get_ppo_quantity(boxes, lots, lot_quantities, ordered, fallback_ppb=None):
 	fallback_conversion = None
 	if not pieces_per_box and fallback_ppb and flt(fallback_ppb[0]) > 0:
 		pieces_per_box, fallback_conversion = flt(fallback_ppb[0]), fallback_ppb[1]
-	pieces, unit = ladder.get_ppo_pieces(boxes, pieces_per_box, lot_pieces)
+	if parts_count is None:
+		set_counts = {cint(lot.get("_set_parts_count")) for lot in lots if cint(lot.get("_set_parts_count")) > 1}
+		parts_count = next(iter(set_counts)) if len(set_counts) == 1 else 1
+	pieces, unit = ladder.get_ppo_pieces(boxes, pieces_per_box, lot_pieces, parts_count=parts_count)
 	weights = {lot["name"]: ordered.get(lot["name"], 0.0) for lot in lots}
 	if not any(weights.values()):
 		weights = {lot["name"]: lot_quantities[lot["name"]] for lot in lots}
@@ -833,7 +837,10 @@ def get_approved_ipd_combos(ipd_names):
 
 
 def resolve_fallback_pieces_per_box(orders, items_by_ppo):
-	"""{PPO: (pieces_per_box, conversion)} using FG Item Master -> Item master -> PPO approved IPD -> single approved IPD -> Box UOM."""
+	"""{PPO: (pieces_per_box, conversion)} using FG Item Master -> Item master -> PPO approved IPD -> single approved IPD -> Box UOM.
+
+	For set items, multiplies the box pack count (sets per box) by the set item's part count to convert to component pieces per box.
+	"""
 	single_items = [
 		items_by_ppo[order["name"]]["item"]
 		for order in orders
@@ -848,29 +855,27 @@ def resolve_fallback_pieces_per_box(orders, items_by_ppo):
 		not in ("fg item master", "item master")
 	]
 	ipd_combos = get_approved_ipd_combos(direct_ipd_names)
+	set_parts = get_order_set_parts_counts(orders, items_by_ppo)
 	result = {}
 	for order in orders:
 		name = order["name"]
+		parts_count = set_parts.get(name, 1)
 		entry = item_ppb.get(items_by_ppo[name].get("item"))
 		if entry and entry[1] in ("fg item master", "item master"):
-			result[name] = entry
+			result[name] = (flt(entry[0]) * parts_count, entry[1])
 			continue
 		direct_combo = flt(ipd_combos.get(order.get("production_detail")))
 		if direct_combo > 0:
-			result[name] = (direct_combo, "packing combo")
+			result[name] = (direct_combo * parts_count, "packing combo")
 		elif entry:
-			result[name] = entry
+			result[name] = (flt(entry[0]) * parts_count, entry[1])
 	return result
 
 
-def get_ppo_details(production_orders, lots, lot_quantities):
-	"""{PPO: {delivery, item, item_name, boxes, pieces_per_box, pieces, conversion, lot_shares}}; `production_orders` are PPO rows.
-
-	`lot_quantities` holds each lot's pieces (sets for set items); every PPO's pieces are split over its open lots.
-	"""
-	names = [row["name"] for row in production_orders]
-	items = get_ppo_items(names)
-	ordered_boxes = get_ordered_boxes(names)
+def enrich_lot_packing_combos(lots):
+	"""Return lot dicts with missing packing_combo filled from IPD and set-item combos scaled by their part count."""
+	if not lots:
+		return []
 	missing_combo_ipds = sorted(
 		{
 			lot.get("production_detail")
@@ -891,14 +896,36 @@ def get_ppo_details(production_orders, lots, lot_quantities):
 		if missing_combo_ipds
 		else {}
 	)
-	by_ppo = defaultdict(list)
+	set_ipd_info = get_set_ipd_info(lot.get("production_detail") for lot in lots)
+	enriched_lots = []
 	for lot in lots:
-		enriched = (
-			{**lot, "packing_combo": flt(lot_ipd_combos[lot["production_detail"]])}
-			if not flt(lot.get("packing_combo")) and lot.get("production_detail") in lot_ipd_combos
-			else lot
-		)
-		by_ppo[lot["production_order"]].append(enriched)
+		ipd = lot.get("production_detail")
+		combo = flt(lot.get("packing_combo"))
+		if not combo and ipd in lot_ipd_combos:
+			combo = flt(lot_ipd_combos[ipd])
+		parts_count = (set_ipd_info.get(ipd) or {}).get("parts_count") or 1
+		if combo and parts_count > 1:
+			combo = flt(combo * parts_count, 3)
+		updates = {}
+		if combo != flt(lot.get("packing_combo")):
+			updates["packing_combo"] = combo
+		if parts_count > 1:
+			updates["_set_parts_count"] = parts_count
+		enriched_lots.append({**lot, **updates} if updates else lot)
+	return enriched_lots
+
+
+def get_ppo_details(production_orders, lots, lot_quantities):
+	"""{PPO: {delivery, item, item_name, boxes, pieces_per_box, pieces, conversion, lot_shares}}; `production_orders` are PPO rows.
+
+	`lot_quantities` holds each lot's component pieces; every PPO's pieces are split over its open lots.
+	"""
+	names = [row["name"] for row in production_orders]
+	items = get_ppo_items(names)
+	ordered_boxes = get_ordered_boxes(names)
+	by_ppo = defaultdict(list)
+	for lot in enrich_lot_packing_combos(lots):
+		by_ppo[lot["production_order"]].append(lot)
 	result = {}
 	needs_fallback = []
 	for row in production_orders:

@@ -76,7 +76,7 @@
 							<template v-if="row.ppo_qty != null">{{ formatQuantity(row.ppo_qty) }}</template>
 							<template v-else-if="boxes(row)">{{ formatQuantity(boxes(row)) }} boxes</template>
 							<span v-else class="pd-muted">—</span>
-							/ {{ formatQuantity(row.qty) }}<small v-if="row.is_set" class="pd-sub" data-set>sets</small>
+							/ {{ formatQuantity(row.qty) }}
 						</td>
 						<td class="pd-date" data-col="delivery">
 							<template v-if="row.delivery">{{ formatDisplayDate(row.delivery) }}</template>
@@ -222,10 +222,10 @@ const PPO_LOT_QTY_COLUMN = {
 	key: "ppo_qty",
 	label: "PPO/Lot Qty",
 	isNumber: true,
-	title: "PPO Qty (lot's share of its PPO's pieces) / Lot Qty (lot order pieces); set items count sets",
+	title: "PPO Qty (lot's share of its PPO's pieces) / Lot Qty (lot order pieces)",
 }
 const DEFAULT_PROGRESS_FIELDS = ["cut", "stitch", "dispatch"]
-const CUT_COLUMN = { key: "cut", label: "Cut", isNumber: true, title: "Pieces received from Cutting Work Orders; a set item counts complete sets (the fewest of its parts per colour and size)" }
+const CUT_COLUMN = { key: "cut", label: "Cut", isNumber: true, title: "Pieces received from Cutting Work Orders" }
 const STITCH_COLUMN = { key: "stitch", label: "Stitch", isNumber: true, title: "" }
 const BALANCE_COLUMN = { key: "balance", label: "Balance", isNumber: true, title: "PPO Qty − Dispatched; PPO Qty already excludes pieces moved to an alternative lot" }
 const CUTTING_DATE_COLUMNS = [

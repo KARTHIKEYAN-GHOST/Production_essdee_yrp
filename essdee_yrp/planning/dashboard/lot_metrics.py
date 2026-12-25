@@ -7,7 +7,7 @@ from frappe.utils import cint, flt
 from essdee_yrp.finishing.alternative_transfers import get_alternative_transfers
 from essdee_yrp.planning.dashboard import ladder
 from essdee_yrp.planning.dashboard.production_orders import get_iso_date
-from essdee_yrp.planning.dashboard.set_quantities import SetQuantities, count_sets, get_variant_attributes
+from essdee_yrp.planning.dashboard.set_quantities import SetQuantities, count_pieces, get_variant_attributes
 from essdee_yrp.purchase_order_approval import get_approval_item_groups
 
 WORK_ORDER = "YRP Work Order"
@@ -101,17 +101,97 @@ class LotMetrics:
 	def sets(self):
 		return SetQuantities(self.lots, self.orders)
 
+	@cached_property
+	def packed_order_received(self):
+		"""{work order: packed pieces} from non-return packing GRNs; matches LotProcesses.packed.
+
+		For legacy (`packing_calculation_version < 2`) packing WOs, GRN items record boxes so they
+		are multiplied by `packing_combo`; version >= 2 GRNs record packed sets/pieces. Set items
+		are multiplied by `parts_count`.
+		"""
+		packing = [order for order in self.orders if cint(order.get("includes_packing"))]
+		names = [order["name"] for order in packing]
+		if not names:
+			return {}
+		rows = frappe.db.sql(
+			"""select g.against_id, g.packing_calculation_version, sum(gi.quantity)
+			from `tabYRP Goods Received Note` g join `tabYRP Goods Received Note Item` gi on gi.parent=g.name
+			where g.against='YRP Work Order' and g.docstatus=1 and g.is_return=0 and g.against_id in %(names)s
+			group by g.against_id, g.packing_calculation_version""",
+			{"names": tuple(names)},
+		)
+		if not rows:
+			return {}
+		lot_of = {order["name"]: order["lot"] for order in packing}
+		missing_combo_ipds = sorted(
+			{
+				self.lots[lot].get("production_detail")
+				for lot in set(lot_of.values())
+				if lot in self.lots
+				and not flt(self.lots[lot].get("packing_combo"))
+				and self.lots[lot].get("production_detail")
+			}
+		)
+		ipd_combos = (
+			dict(
+				frappe.get_all(
+					"YRP Item Production Detail",
+					filters={"name": ["in", missing_combo_ipds]},
+					fields=["name", "packing_combo"],
+					as_list=True,
+					limit_page_length=0,
+				)
+			)
+			if missing_combo_ipds
+			else {}
+		)
+		result = defaultdict(float)
+		for work_order, version, quantity in rows:
+			lot = lot_of[work_order]
+			lot_row = self.lots.get(lot) or {}
+			combo = (
+				1
+				if cint(version) >= 2
+				else (flt(lot_row.get("packing_combo")) or flt(ipd_combos.get(lot_row.get("production_detail"))))
+			)
+			parts_count = self.sets.get_parts_count(lot)
+			result[work_order] += flt(quantity) * flt(combo) * parts_count
+		return dict(result)
+
 	def get_lot_quantity(self, lot):
-		"""Lot order pieces; a set-item lot counts complete sets."""
+		"""Lot order pieces; a set-item lot sums all its component part pieces."""
 		if self.sets.is_set(lot):
-			return self.sets.get_lot_sets(lot)
+			return self.sets.get_lot_pieces(lot)
 		return flt(self.lots[lot].get("total_order_quantity"))
 
 	def get_received(self, lot, orders):
-		"""Pieces the Work Orders received; a set-item lot counts complete sets."""
+		"""Pieces the Work Orders received; packing WOs with GRNs use GRN packed pieces, and set lots convert whole-set rows."""
+		if not orders:
+			return 0.0
+		total = 0.0
+		calc_orders = orders
+		if any(cint(order.get("includes_packing")) for order in orders):
+			packed_grns = self.packed_order_received
+			if packed_grns:
+				calc_orders = []
+				for order in orders:
+					if cint(order.get("includes_packing")) and order["name"] in packed_grns:
+						total += packed_grns[order["name"]]
+					else:
+						calc_orders.append(order)
+		if not calc_orders:
+			return total
 		if self.sets.is_set(lot):
-			return self.sets.get_received_sets(lot, orders)
-		return sum(self.get_order_total(order, "received") for order in orders)
+			return total + self.sets.get_received_pieces(lot, calc_orders)
+		return total + sum(self.get_order_total(order, "received") for order in calc_orders)
+
+	def get_delivered(self, lot, orders):
+		"""Pieces delivered to the Work Orders; a set-item lot converts whole-set rows to component pieces."""
+		if not orders:
+			return 0.0
+		if self.sets.is_set(lot) and any(order["name"] in self.sets.delivered_rows for order in orders):
+			return self.sets.get_delivered_pieces(lot, orders)
+		return sum(self.get_order_total(order, "delivered") for order in orders)
 
 	@cached_property
 	def order_quantities(self):
@@ -358,8 +438,8 @@ class LotMetrics:
 		"""{lot: (received_pcs, dispatched_pcs)} from SD YRP Finishing Plan GRN Detail.
 
 		Non-batch-tracked Finishing Plans store GRN quantity/dispatched in boxes while
-		batch-tracked plans store pieces; `multiplier` converts both to pieces (or sets
-		for set-item lots, where pack-out variants have no part attribute).
+		batch-tracked plans store sets/pieces; `multiplier` converts both to component
+		pieces (multiplying set-item lots by their configured part count).
 		"""
 		plans = self.finishing_plans
 		if not plans:
@@ -383,8 +463,9 @@ class LotMetrics:
 				continue
 			lot = plan["lot"]
 			entry = result.setdefault(lot, [0.0, 0.0])
-			multiplier = ladder.get_dispatch_multiplier(
-				plan.get("work_order") in tracked, plan["pieces_per_box"]
+			multiplier = (
+				ladder.get_dispatch_multiplier(plan.get("work_order") in tracked, plan["pieces_per_box"])
+				* self.sets.get_parts_count(lot)
 			)
 			received_raw, dispatched_raw = grn_by_plan[plan["name"]]
 			entry[0] += received_raw * multiplier
@@ -393,12 +474,10 @@ class LotMetrics:
 
 	@cached_property
 	def finishing_plan_dc_totals(self):
-		"""{lot: delivered} from SD YRP Finishing Plan Detail (`dc_qty`).
+		"""{lot: delivered} from SD YRP Finishing Plan Detail (`dc_qty`) in garment pieces.
 
-		`SD YRP Finishing Plan Detail.dc_qty` is always recorded in garment pieces from
-		packing Delivery Challans (never boxes), so non-set plans sum `dc_qty` directly.
-		Set-item plans store one row per part, so complete sets are counted via `SetQuantities`
-		to match GRN received/dispatched sets.
+		`SD YRP Finishing Plan Detail.dc_qty` is recorded in component pieces (one row per part
+		for set items); any whole-set variant without a part attribute is multiplied by its part count.
 		"""
 		plans = self.finishing_plans
 		if not plans:
@@ -431,13 +510,13 @@ class LotMetrics:
 				}
 				attributes = {**known, **get_variant_attributes(missing)} if missing else known
 				for lot, rows in rows_by_lot.items():
-					part_attr, size_attr = self.sets.attributes_by_lot[lot]
-					result[lot] += count_sets(rows, attributes, part_attr, size_attr, self.sets.get_parts(lot))
+					part_attr, _size_attr = self.sets.attributes_by_lot[lot]
+					result[lot] += count_pieces(rows, attributes, part_attr, self.sets.get_parts_count(lot))
 		return {plan["lot"]: flt(result.get(plan["lot"], 0.0), 3) for plan in plans}
 
 	@cached_property
 	def finishing_plan_totals(self):
-		"""{lot: {delivered, received, dispatch}} for Dashboard packing/dispatch totals (in pcs, or sets for set items)."""
+		"""{lot: {delivered, received, dispatch}} for Dashboard packing/dispatch totals in component pieces."""
 		plans = self.finishing_plans
 		if not plans:
 			return {}
@@ -499,9 +578,9 @@ class LotMetrics:
 			"cut": cut,
 			"dispatch": self.dispatch.get(lot, 0.0),
 			"to_alternative": self.get_alternative_quantity(lot),
-			"pack_delivered": sum(self.get_order_total(order, "delivered") for order in packing),
-			"sewing_delivered": sum(self.get_order_total(order, "delivered") for order in sewing),
-			"sewing_received": sum(self.get_order_total(order, "received") for order in sewing),
+			"pack_delivered": self.get_delivered(lot, packing),
+			"sewing_delivered": self.get_delivered(lot, sewing),
+			"sewing_received": self.get_received(lot, sewing),
 			"cutting_status": self.cutting_statuses.get(lot, ""),
 			"lay_sheets": self.lay_sheets.get(lot, 0),
 			"has_work_order": bool(self.orders_by_lot[lot]),
@@ -564,7 +643,7 @@ class LotMetrics:
 			return delivered, received, "Kg", "Kg"
 		facts = facts or {}
 		quantities = quantities or {}
-		piece_uom = "sets" if is_set else "pcs"
+		piece_uom = "pcs"
 		if status in ("In cutting", "Waiting for sewing"):
 			delivered = self.process_deliverables_received.get((lot, ladder.CUTTING_PROCESS), (0.0, 0.0))[0]
 			return flt(delivered, 3), flt(quantities.get("cut"), 3), "Kg", piece_uom

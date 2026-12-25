@@ -9,6 +9,7 @@ from essdee_yrp.planning.dashboard.production_orders import (
 	LOT,
 	OPEN_PPO_FILTERS,
 	PPO,
+	enrich_lot_packing_combos,
 	get_delivery_challan_details,
 	get_goods_received_note_details,
 	get_iso_date,
@@ -31,6 +32,7 @@ from essdee_yrp.planning.dashboard.production_orders import (
 	get_time_and_action_summaries,
 	resolve_fallback_pieces_per_box,
 )
+from essdee_yrp.planning.dashboard.set_quantities import get_order_set_parts_counts
 
 ZERO_FIGURES = ("planned", "cut", "stitch", "packed", "total", "dispatch", "to_alternative")
 
@@ -218,6 +220,7 @@ def get_unlinked_ppo_pieces(unlinked_orders, ppos):
 		if ppos[order["name"]].get("item") and "," not in ppos[order["name"]]["item"]
 	]
 	item_ppb = get_item_pieces_per_box(single_items) if single_items else {}
+	set_parts = get_order_set_parts_counts(need, ppos)
 	ipd_names = sorted(
 		{
 			order.get("production_detail")
@@ -249,6 +252,7 @@ def get_unlinked_ppo_pieces(unlinked_orders, ppos):
 	for order in need:
 		name = order["name"]
 		boxes = flt(ppos[name].get("boxes"))
+		parts_count = set_parts.get(name, 1)
 		entry = item_ppb.get(ppos[name].get("item"))
 		if entry and entry[1] in ("fg item master", "item master"):
 			ppb, conv = entry
@@ -260,7 +264,8 @@ def get_unlinked_ppo_pieces(unlinked_orders, ppos):
 				ppb, conv = entry
 			else:
 				continue
-		result[name] = (flt(boxes * ppb, 3), flt(ppb, 3), conv)
+		effective_ppb = flt(ppb * parts_count, 3)
+		result[name] = (flt(boxes * effective_ppb, 3), effective_ppb, conv)
 	return result
 
 
@@ -309,14 +314,16 @@ def get_closed_ppo_quantities(orders, linked, ppos, sewing=None):
 	if not closed_lots:
 		return {}
 	by_name = {lot["name"]: lot for lot in closed_lots}
+	enriched_by_name = {lot["name"]: lot for lot in enrich_lot_packing_combos(closed_lots)}
 	started = get_lots_with_work_orders(list(by_name))
 	metrics = LotMetrics(closed_lots, sewing)
 	lot_quantities = {lot["name"]: metrics.get_lot_quantity(lot["name"]) for lot in closed_lots}
 	ordered_boxes = get_ordered_boxes([order["name"] for order in orders])
-	result = {}
+	initial = {}
+	needs_fallback = []
 	for order in orders:
 		name = order["name"]
-		ppo_lots = [by_name[lot] for lot in sorted(linked.get(name, ())) if lot in by_name]
+		ppo_lots = [enriched_by_name[lot] for lot in sorted(linked.get(name, ())) if lot in enriched_by_name]
 		if not ppo_lots:
 			continue
 		totals = dict.fromkeys(ZERO_FIGURES, 0.0)
@@ -332,16 +339,20 @@ def get_closed_ppo_quantities(orders, linked, ppos, sewing=None):
 		closed_qty_info = get_ppo_quantity(
 			ppos[name]["boxes"], ppo_lots, lot_quantities, ordered_boxes.get(name, {})
 		)
+		initial[name] = (order, ppo_lots, qty, is_set, totals, closed_qty_info)
 		if closed_qty_info["pieces"] is None and flt(ppos[name].get("boxes")) > 0:
-			fallback = resolve_fallback_pieces_per_box([order], ppos).get(name)
-			if fallback:
-				closed_qty_info = get_ppo_quantity(
-					ppos[name]["boxes"],
-					ppo_lots,
-					lot_quantities,
-					ordered_boxes.get(name, {}),
-					fallback_ppb=fallback,
-				)
+			needs_fallback.append(order)
+	fallbacks = resolve_fallback_pieces_per_box(needs_fallback, ppos) if needs_fallback else {}
+	result = {}
+	for name, (order, ppo_lots, qty, is_set, totals, closed_qty_info) in initial.items():
+		if closed_qty_info["pieces"] is None and name in fallbacks:
+			closed_qty_info = get_ppo_quantity(
+				ppos[name]["boxes"],
+				ppo_lots,
+				lot_quantities,
+				ordered_boxes.get(name, {}),
+				fallback_ppb=fallbacks[name],
+			)
 		closed_ppo_qty = closed_qty_info["pieces"]
 		ppo_qty = closed_ppo_qty if closed_ppo_qty is not None else ppos[name]["pieces"]
 		if closed_ppo_qty is not None and ppos[name].get("pieces") is None:

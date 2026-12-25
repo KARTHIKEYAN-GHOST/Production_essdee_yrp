@@ -2,6 +2,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
+from frappe.utils import cint, flt
 
 from essdee_yrp.finishing.alternative_transfers import get_alternative_transfers
 from essdee_yrp.merch import lot_process_rules as rules
@@ -10,6 +11,7 @@ from essdee_yrp.merch.lot_process_flow import cutting_cloth, item_identity
 from essdee_yrp.planning.dashboard.lot_metrics import LotMetrics
 from essdee_yrp.planning.dashboard.processes import LotProcesses
 from essdee_yrp.planning.dashboard.production_orders import LOT_FIELDS
+from essdee_yrp.planning.dashboard.set_quantities import get_set_ipd_info
 
 
 def get_process_row(lot, process):
@@ -56,8 +58,26 @@ def get_process_detail(lot, process):
 
 def get_packing(data, names):
 	packing = data.packing(names)
+	ipd = getattr(data, "ipd", None)
+	ipd_name = getattr(ipd, "name", None) or getattr(getattr(data, "doc", None), "production_detail", None)
+	data_parts = cint(getattr(data, "parts", 1)) or 1
+	parts_count = 1
+	if ipd_name:
+		info = get_set_ipd_info([ipd_name]).get(ipd_name)
+		if info:
+			parts_count = cint(info.get("parts_count")) or data_parts
+
+	def scale(values, factor):
+		if factor <= 1 or not isinstance(values, dict):
+			return values
+		return {size: flt(quantity * factor, 3) for size, quantity in values.items()}
+
 	return {
-		**{key: packing[key] for key in ("planned", "delivered", "received", "dispatch", "finishing_plans")},
+		"planned": scale(packing["planned"], data_parts),
+		"delivered": packing["delivered"],
+		"received": scale(packing["received"], parts_count),
+		"dispatch": scale(packing["dispatch"], parts_count),
+		"finishing_plans": packing["finishing_plans"],
 		"alternatives": get_alternative_sizes(data),
 	}
 

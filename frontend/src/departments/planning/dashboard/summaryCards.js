@@ -3,9 +3,9 @@ import { formatQuantity, plural } from "./dashboardFormat.js"
 const pcs = (value) => `${formatQuantity(value)} pcs`
 const names = (list, detail) => list.map((entry) => `${entry.name} (${detail(entry)})`).join(", ")
 
-/** Hover line naming set lots, which count complete sets. */
+/** Hover line naming set lots, which count individual component pieces. */
 function setLine(totals) {
-	return totals.setLots ? [`${plural(totals.setLots, "set-item lot")} counted in sets (1 set = 1 piece; parts never added).`] : []
+	return totals.setLots ? [`${plural(totals.setLots, "set-item lot")} converted to component pieces.`] : []
 }
 
 /** PPO Qty, Lot Qty and Not Planned tiles over the table's lots; `count` is how many PPOs they cover. */
@@ -38,7 +38,7 @@ export function quantityTiles(totals, count) {
 	return [
 		{
 			key: "cut", label: "Cut", value: formatQuantity(totals.cut), foot: `pcs received from Cutting WOs · ${plural(count, "lot")}`,
-			help: { formula: "Cut = Σ Cut Qty of the lots in the table", lines: ["Pieces received from Cutting Work Orders.", ...(totals.setLots ? ["A set counts once all its parts are cut: the fewest of its parts per colour and size."] : [])] },
+			help: { formula: "Cut = Σ Cut Qty of the lots in the table", lines: ["Pieces received from Cutting Work Orders.", ...setLine(totals)] },
 		},
 		{
 			key: "dispatched", label: "Dispatched", value: formatQuantity(dispatched), foot: totals.moved ? `pcs · incl. ${pcs(totals.moved)} moved to alternative` : `pcs · ${plural(count, "lot")}`,
